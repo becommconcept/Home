@@ -31,10 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role as RoleAcces
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
+import maison.regles.Alertes
 import maison.socle.Central
 import maison.socle.Lien
 import maison.socle.Noeud
@@ -73,7 +75,7 @@ fun Racine(app: Maison, noeud: Noeud) {
 fun Navigation(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String = ACCUEIL, demande: String? = null, vue: (String) -> Unit = {}, reglages: @Composable (() -> Unit) -> Unit) {
     var page by rememberSaveable { mutableStateOf(depart) }
     // Page demandée en touchant une notification.
-    LaunchedEffect(demande) { if (modules.any { it.module.id == demande }) page = demande!! }
+    LaunchedEffect(demande) { if (demande == ACCUEIL || modules.any { it.module.id == demande }) page = demande!! }
     LaunchedEffect(page) { vue(page) }
     val retour = { page = modules.find { it.module.id == page }?.let { m -> m.module.onglet.name.takeIf { o -> plusieurs(modules, o) } } ?: ACCUEIL }
     BackHandler(page != ACCUEIL) { retour() }
@@ -119,6 +121,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     }
     Hors(lien)
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20)).padding(top = d(20, 16))) {
+        Alertes.actives(x.docs).forEach { Alerte(it.texte("texte")); Espace(20, 12) }
         Tuiles(x, modules, ouvrir)
         Espace(24, 14)
     }
@@ -157,6 +160,10 @@ private fun Hors(lien: Lien) {
 }
 
 @Composable
+private fun Alerte(texte: String) =
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(d(30, 16))).background(Color(0xFFFFDDB5)).padding(d(28, 14))) { Corps(texte, graisse = 700, couleur = Color(0xFF4A2600)) }
+
+@Composable
 private fun Barre(entrees: List<Entree>, choisi: String, ouvrir: (String) -> Unit) = Row(
     Modifier.fillMaxWidth().padding(horizontal = d(40, 14), vertical = d(18, 10)).clip(RoundedCornerShape(d(50, 24))).background(c.carte.copy(alpha = .6f)).padding(d(8, 5)),
     Arrangement.spacedBy(d(6, 4)),
@@ -165,7 +172,7 @@ private fun Barre(entrees: List<Entree>, choisi: String, ouvrir: (String) -> Uni
         val actif = e.id == choisi
         val encre = if (actif) c.surFort else c.discret
         val forme = if (grand) CircleShape else RoundedCornerShape(d(42, 18))
-        val base = Modifier.weight(1f).heightIn(min = d(88, 54)).clip(forme).background(if (actif) c.fort else androidx.compose.ui.graphics.Color.Transparent)
+        val base = Modifier.weight(1f).heightIn(min = d(88, 54)).clip(forme).background(if (actif) c.fort else Color.Transparent)
             .selectable(actif, role = RoleAcces.Tab) { ouvrir(e.id) }
         if (grand) Row(base, Arrangement.spacedBy(d(12, 0), Alignment.CenterHorizontally), Alignment.CenterVertically) {
             Icone(e.icone, d(36, 0), couleur = encre); Texte(e.nom, t(28, 0), graisse = 700, couleur = encre, lignes = 1)

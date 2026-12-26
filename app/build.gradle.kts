@@ -12,8 +12,8 @@ android {
         applicationId = "fr.maison.centre"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
 
     // Même clé à chaque version : sans elle, une mise à jour obligerait à désinstaller l'application.

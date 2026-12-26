@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
+import maison.regles.Alertes
 import maison.regles.Taches
 import maison.socle.Central
 import maison.socle.Lien
@@ -67,10 +68,11 @@ class AvisTest {
     }
 
     @Test fun `la nuit le message est discret et le rappel attend le matin`() {
+        foyer.ecrire(Taches.TYPE, "t", "nom" to "Poubelles", "jour" to 7, "qui" to "1")
         maintenant = a(23, 0); ecrire("b", "2", "Bonne nuit")
         assertEquals(Avis.DISCRET, avis(Avis.ID_MESSAGES).channelId)
         maintenant += 2 * 3_600_000; avis.examiner(); assertNull(avis(Avis.ID_RAPPEL))
-        maintenant += 6 * 3_600_000 + 1; avis.examiner(); assertEquals("1 message non lu", texte(Avis.ID_RAPPEL))
+        maintenant += 6 * 3_600_000 + 1; avis.examiner(); assertEquals("Poubelles", texte(Avis.ID_RAPPEL))
     }
 
     @Test fun `le rappel revient a la frequence choisie jusqu a ce que ce soit fait`() {
@@ -83,6 +85,36 @@ class AvisTest {
         maintenant += 29 * 60_000; avis.examiner(); assertNull(avis(Avis.ID_RAPPEL))
         maintenant += 60_000; avis.examiner(); assertNotNull(avis(Avis.ID_RAPPEL))
         foyer.ecrire(Taches.TYPE, "t", "fait" to "2026-12-26"); suite(); assertNull(avis(Avis.ID_RAPPEL))
+    }
+
+    @Test fun `un message n est jamais rappele`() {
+        ecrire("b", "2", "Une fois"); systeme.cancel(Avis.ID_MESSAGES)
+        repeat(5) { maintenant += 3_600_000; avis.examiner() }
+        assertTrue(shadowOf(systeme).allNotifications.isEmpty())
+    }
+
+    @Test fun `une relance de l application garde la notification sans la refaire`() {
+        ecrire("b", "2", "Toujours là")
+        avis = Avis(app) { maintenant }; avis.suivre(foyer, lien); suite()
+        assertNotNull(avis(Avis.ID_MESSAGES))
+        systeme.cancel(Avis.ID_MESSAGES)
+        avis = Avis(app) { maintenant }; avis.suivre(foyer, lien); suite()
+        assertNull(avis(Avis.ID_MESSAGES))
+    }
+
+    @Test fun `un probleme est notifie une fois puis disparait une fois regle`() {
+        fun alerte() = shadowOf(systeme).getNotification("batterie-central", Avis.ID_ALERTE)
+        Alertes.batterie(foyer, 20, false, maintenant); suite()
+        assertEquals("Écran central : batterie à 20 %. Branchez la tablette.", alerte().extras.getCharSequence("android.text").toString())
+        assertEquals(Avis.ALERTES, alerte().channelId)
+        systeme.cancel("batterie-central", Avis.ID_ALERTE)
+        Alertes.batterie(foyer, 19, false, maintenant + 1); suite(); maintenant += 7_200_000; avis.examiner()
+        assertNull(alerte())
+        Alertes.batterie(foyer, 19, true, maintenant); suite(); assertTrue(Alertes.actives(foyer.docs.value).isEmpty())
+        maintenant = a(23, 0); Alertes.batterie(foyer, 15, false, maintenant); suite(); assertEquals(Avis.DISCRET, alerte().channelId)
+        Alertes.batterie(foyer, 15, true, maintenant); suite(); assertNull(alerte())
+        Alertes.signaler(foyer, "fumee", "Fumée détectée", maintenant, grave = true); suite()
+        assertEquals(Avis.ALERTES, shadowOf(systeme).getNotification("fumee", Avis.ID_ALERTE).channelId)
     }
 
     @Test fun `tout peut etre coupe`() {

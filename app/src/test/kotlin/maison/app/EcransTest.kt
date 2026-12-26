@@ -158,6 +158,11 @@ class EcransTest {
         regle.onNodeWithText("Nouveau code").performClick(); assertTrue(invite)
     }
 
+    @Test fun telAlerte() {
+        exemple(); maison.regles.Alertes.batterie(central, 20, false, 1); afficher(Role.TELEPHONE); photo("tel-alerte")
+        regle.onNodeWithText("Écran central : batterie à 20 %. Branchez la tablette.").assertExists()
+    }
+
     @Test fun reglagesAvis() {
         var r by androidx.compose.runtime.mutableStateOf(maison.regles.ReglageAvis())
         regle.setContent {
@@ -167,6 +172,6 @@ class EcransTest {
         }
         photo("tel-avis")
         regle.onNodeWithText("2 h").performClick(); assertEquals(120, r.rappel)
-        regle.onNodeWithText("Messages dès leur arrivée").performClick(); assertTrue(!r.messages)
+        regle.onNodeWithText("Messages").performClick(); assertTrue(!r.messages)
     }
 }

@@ -8,17 +8,20 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
+import maison.regles.Alertes
 import maison.socle.Role
 import maison.socle.Telephone
 
@@ -26,6 +29,7 @@ import maison.socle.Telephone
 class ServiceLiaison : Service() {
     private var eveil: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
+    private var batterie: BroadcastReceiver? = null
     private var reseau: ConnectivityManager.NetworkCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -45,7 +49,7 @@ class ServiceLiaison : Service() {
             .build()
         ServiceCompat.startForeground(this, 1, avis, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         when (maison.role) {
-            Role.CENTRAL -> resterEveille()
+            Role.CENTRAL -> { resterEveille(); surveillerBatterie() }
             Role.TELEPHONE -> guetterWifi()
             null -> { stopSelf(); return START_NOT_STICKY }
         }
@@ -59,6 +63,19 @@ class ServiceLiaison : Service() {
         @Suppress("DEPRECATION")
         wifi = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "maison:central").apply { acquire() }
+    }
+
+    private fun surveillerBatterie() {
+        if (batterie != null) return
+        val suivi = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val noeud = maison.noeud.value ?: return
+                val niveau = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1).takeIf { it >= 0 && i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true) }
+                Alertes.batterie(noeud, niveau, i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0, System.currentTimeMillis())
+            }
+        }
+        registerReceiver(suivi, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        batterie = suivi
     }
 
     /** Le téléphone ne reste pas éveillé : il se reconnecte dès qu'il retrouve un Wi-Fi. */
@@ -75,6 +92,7 @@ class ServiceLiaison : Service() {
     override fun onDestroy() {
         eveil?.release()
         wifi?.release()
+        batterie?.let(::unregisterReceiver)
         reseau?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         super.onDestroy()
     }

@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import maison.app.modules.MessagesApp
+import maison.app.modules.TachesApp
+import maison.regles.Alertes
 import maison.regles.ReglageAvis
 import maison.regles.SuiviMessages
 import maison.socle.Lien
@@ -28,7 +30,7 @@ import maison.socle.Role
 import maison.socle.Telephone
 import maison.socle.json
 
-/** Notifications d'un téléphone : chaque message dès son arrivée, puis un rappel régulier de ce qui reste en attente. */
+/** Notifications d'un téléphone : chaque message et chaque problème une seule fois, dès son arrivée ; les tâches du jour par un rappel régulier. */
 class Avis(private val app: Maison, private val horloge: () -> Long = System::currentTimeMillis) {
     private val prefs = app.getSharedPreferences("avis", Context.MODE_PRIVATE)
     private val systeme = app.getSystemService(NotificationManager::class.java)
@@ -36,6 +38,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
     private val _reglage = MutableStateFlow(lire("reglage") ?: ReglageAvis())
     val reglage: StateFlow<ReglageAvis> = _reglage.asStateFlow()
     private var suivi = lire<SuiviMessages>("suivi") ?: SuiviMessages()
+    private var suiviAlertes = lire<SuiviMessages>("alertes") ?: SuiviMessages()
     private var dernierRappel = prefs.getLong("rappel", 0)
     private var texteRappel = ""
 
@@ -51,6 +54,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
     init {
         fun canal(id: String, nom: String, importance: Int) = systeme.createNotificationChannel(NotificationChannel(id, nom, importance))
         canal(MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH)
+        canal(ALERTES, "Problèmes sur un appareil", NotificationManager.IMPORTANCE_HIGH)
         canal(RAPPELS, "Rappels", NotificationManager.IMPORTANCE_DEFAULT)
         canal(DISCRET, "Pendant les heures de silence", NotificationManager.IMPORTANCE_LOW)
     }
@@ -58,7 +62,8 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
     fun suivre(t: Telephone) = suivre(t, t.lien)
 
     internal fun suivre(n: Noeud, l: StateFlow<Lien>) {
-        arreter()
+        // Les notifications déjà affichées restent : Android peut relancer l'application à tout moment.
+        ecoute?.cancel()
         telephone = n
         lien = l
         ecoute = CoroutineScope(Dispatchers.Main).launch {
@@ -69,8 +74,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
     fun arreter() {
         ecoute?.cancel()
         telephone = null
-        systeme.cancel(ID_MESSAGES)
-        systeme.cancel(ID_RAPPEL)
+        systeme.cancelAll()
         alarmes().cancel(reveil())
     }
 
@@ -113,29 +117,38 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
                 ID_MESSAGES, if (r.enSilence(maintenant, zone)) DISCRET else MESSAGES, MessagesApp.module.id,
                 if (lignes.size == 1) "Nouveau message" else "${lignes.size} messages non lus", lignes,
             )
-            rappele(maintenant)
         }
+        alerter(x, r, maintenant, zone)
 
-        val attente = listOfNotNull(
-            when (nonLus.size) { 0 -> null; 1 -> "1 message non lu"; else -> "${nonLus.size} messages non lus" },
-        ) + modules.flatMap { it.attente(x) }
-        rappeler(attente, nonLus.isNotEmpty(), r, maintenant, zone)
+        val attente = modules.flatMap { it.attente(x) }
+        rappeler(attente, r, maintenant, zone)
         programmer(attente.isNotEmpty(), r, maintenant)
     }
 
-    private fun rappeler(attente: List<String>, messages: Boolean, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+    private fun alerter(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        val actives = Alertes.actives(x.docs)
+        val nouvelles = suiviAlertes.nouveaux(actives)
+        suiviAlertes = suiviAlertes.signaler(actives)
+        prefs.edit().putString("alertes", json.encodeToString(suiviAlertes)).apply()
+        systeme.activeNotifications.filter { it.id == ID_ALERTE && actives.none { a -> a.id == it.tag } }.forEach { systeme.cancel(it.tag, ID_ALERTE) }
+        if (r.alertes) nouvelles.forEach { a ->
+            val canal = if (r.enSilence(maintenant, zone) && !a.oui("grave")) DISCRET else ALERTES
+            notifier(ID_ALERTE, canal, ACCUEIL, "Problème sur un appareil", listOf(a.texte("texte")), etiquette = a.id)
+        }
+    }
+
+    private fun rappeler(attente: List<String>, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
         if (attente.isEmpty() || r.rappel == 0) { systeme.cancel(ID_RAPPEL); return }
         val du = r.rappelDu(dernierRappel, maintenant, zone) && !devant
         val affiche = systeme.activeNotifications.any { it.id == ID_RAPPEL }
         // Entre deux rappels, une liste qui change se met à jour sans bruit.
         if (!du && !(affiche && texteRappel != attente.toString())) return
         texteRappel = attente.toString()
-        val page = if (messages) MessagesApp.module.id else "taches"
-        notifier(ID_RAPPEL, RAPPELS, page, if (attente.size == 1) "À ne pas oublier" else "${attente.size} choses en attente", attente, muet = !du)
+        notifier(ID_RAPPEL, RAPPELS, TachesApp.module.id, if (attente.size == 1) "Tâche à faire" else "${attente.size} tâches à faire", attente, muet = !du)
         if (du) rappele(maintenant)
     }
 
-    private fun notifier(id: Int, canal: String, page: String, titre: String, lignes: List<String>, muet: Boolean = false) {
+    private fun notifier(id: Int, canal: String, page: String, titre: String, lignes: List<String>, muet: Boolean = false, etiquette: String? = null) {
         if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) return
         val ouvrir = PendingIntent.getActivity(
             app, id, Intent(app, Principale::class.java).putExtra(PAGE, page), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -144,7 +157,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         // Sans ce court maintien, le téléphone peut se rendormir avant l'affichage.
         app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "maison:avis").acquire(3_000)
         systeme.notify(
-            id,
+            etiquette, id,
             NotificationCompat.Builder(app, canal)
                 .setSmallIcon(R.drawable.ic_maison)
                 .setContentTitle(titre)
@@ -184,6 +197,8 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         const val PAGE = "page"
         internal const val ID_MESSAGES = 10
         internal const val ID_RAPPEL = 11
+        internal const val ID_ALERTE = 12
+        internal const val ALERTES = "alertes"
         internal const val MESSAGES = "messages"
         internal const val RAPPELS = "rappels"
         internal const val DISCRET = "discret"

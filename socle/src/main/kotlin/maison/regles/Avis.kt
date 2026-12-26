@@ -11,6 +11,7 @@ import maison.socle.deType
 @Serializable
 data class ReglageAvis(
     val messages: Boolean = true,
+    val alertes: Boolean = true,
     val rappel: Int = 60,
     val silence: Boolean = true,
     val silenceDe: Int = 22 * 60,
@@ -26,7 +27,7 @@ data class ReglageAvis(
 }
 
 /**
- * Messages déjà signalés et déjà lus sur ce téléphone. On compare des identités et non des heures :
+ * Messages ou alertes déjà signalés et déjà lus sur ce téléphone. On compare des identités et non des heures :
  * un message écrit hors ligne peut arriver après un message plus récent.
  */
 @Serializable

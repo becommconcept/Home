@@ -61,11 +61,19 @@ fun ChoixAvis(
     }
     Column {
         Trait()
-        Coche(r.messages, { change(r.copy(messages = it)) }, Modifier.fillMaxWidth()) { Corps("Messages dès leur arrivée") }
+        Coche(r.messages, { change(r.copy(messages = it)) }, Modifier.fillMaxWidth()) {
+            Corps("Messages")
+            Note("Une notification dès l’arrivée, sans rappel.")
+        }
+        Trait()
+        Coche(r.alertes, { change(r.copy(alertes = it)) }, Modifier.fillMaxWidth()) {
+            Corps("Problèmes sur un appareil")
+            Note("Une notification dès le problème, sans rappel.")
+        }
         Trait()
     }
-    Corps("Rappel de ce qui est en attente")
-    Note("Messages non lus et tâches du jour, jusqu’à ce qu’ils soient lus ou faits.")
+    Corps("Rappel des tâches du jour")
+    Note("Il revient jusqu’à ce qu’elles soient faites.")
     FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
         listOf(0 to "Jamais", 30 to "30 min", 60 to "1 h", 120 to "2 h", 240 to "4 h").forEach { (n, texte) ->
             Bouton(texte, fort = r.rappel == n) { change(r.copy(rappel = n)) }
@@ -75,7 +83,7 @@ fun ChoixAvis(
         Trait()
         Coche(r.silence, { change(r.copy(silence = it)) }, Modifier.fillMaxWidth()) {
             Corps("Heures de silence")
-            Note("Les messages arrivent sans son et les rappels attendent.")
+            Note("Notifications sans son, sauf problème grave. Les rappels attendent.")
         }
     }
     if (r.silence) Row(Modifier.fillMaxWidth(), espace, Alignment.CenterVertically) {
