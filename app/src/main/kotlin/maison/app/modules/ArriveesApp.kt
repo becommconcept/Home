@@ -47,7 +47,7 @@ object ArriveesApp : ModuleApp {
     override fun resume(x: Contexte): Pair<String, String> {
         val prevues = x.profils.mapNotNull { p -> Arrivees.du(x.docs, p.id, x.aujourdhui).heure?.let { p.texte("nom") to it } }.sortedBy { it.second }
         if (prevues.isEmpty()) return "Aucune heure prévue" to "Régler la semaine"
-        return prevues.joinToString { (nom, h) -> "$nom ${Arrivees.texte(h)}" } to "Aujourd’hui"
+        return prevues.joinToString { (nom, h) -> "$nom\u00A0${Arrivees.texte(h)}" } to "Aujourd’hui"
     }
 
     @Composable

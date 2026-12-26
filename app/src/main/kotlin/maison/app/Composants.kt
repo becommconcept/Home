@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun Texte(texte: String, taille: TextUnit, modifier: Modifier = Modifier, graisse: Int = 500, couleur: Color = c.encre, lignes: Int = Int.MAX_VALUE) =
-    Text(texte, modifier, couleur, taille, fontWeight = FontWeight(graisse), fontFamily = Manrope, lineHeight = taille * 1.28f, maxLines = lignes, overflow = TextOverflow.Ellipsis)
+    Text(texte, modifier, couleur, fontSize = taille, fontWeight = FontWeight(graisse), fontFamily = Manrope, lineHeight = taille * 1.28f, maxLines = lignes, overflow = TextOverflow.Ellipsis)
 
 @Composable fun Titre(texte: String, modifier: Modifier = Modifier) =
     Texte(texte, t(40, 19), modifier.semantics { heading() }, 800)
@@ -162,7 +162,7 @@ fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = nul
         )
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
-                .padding(start = d(48, 20), end = d(48, 20), top = d(36, 14), bottom = if (maison) 0.dp else d(48, 26)),
+                .padding(start = d(48, 20), end = d(48, 20), top = d(36, 14), bottom = if (maison) 0.dp else d(104, 58)),
             Arrangement.spacedBy(d(22, 12)), Alignment.CenterVertically,
         ) {
             if (retour != null) BoutonRond(R.drawable.ic_retour, "Retour", clic = retour)

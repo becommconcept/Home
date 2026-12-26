@@ -1,10 +1,10 @@
 package maison.app
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -77,7 +77,10 @@ class EcransTest {
     private fun photo(nom: String) {
         regle.waitForIdle()
         val f = File("build/photos/$nom.png").apply { parentFile!!.mkdirs() }
-        f.outputStream().use { regle.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val vue = (regle.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+        val image = Bitmap.createBitmap(vue.width, vue.height, Bitmap.Config.ARGB_8888)
+        regle.runOnUiThread { vue.draw(Canvas(image)) }
+        f.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun telAccueil() { exemple(); afficher(Role.TELEPHONE); photo("tel-accueil") }
