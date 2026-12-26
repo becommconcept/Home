@@ -1,0 +1,179 @@
+package maison.app
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun Texte(texte: String, taille: TextUnit, modifier: Modifier = Modifier, graisse: Int = 500, couleur: Color = c.encre, lignes: Int = Int.MAX_VALUE) =
+    Text(texte, modifier, couleur, taille, fontWeight = FontWeight(graisse), fontFamily = Manrope, lineHeight = taille * 1.28f, maxLines = lignes, overflow = TextOverflow.Ellipsis)
+
+@Composable fun Titre(texte: String, modifier: Modifier = Modifier) =
+    Texte(texte, t(40, 19), modifier.semantics { heading() }, 800)
+@Composable fun Corps(texte: String, modifier: Modifier = Modifier, graisse: Int = 600, couleur: Color = c.encre) =
+    Texte(texte, t(34, 17), modifier, graisse, couleur)
+@Composable fun Note(texte: String, modifier: Modifier = Modifier, couleur: Color = c.discret) =
+    Texte(texte, t(28, 14), modifier, 500, couleur)
+
+@Composable fun Icone(@DrawableRes id: Int, taille: Dp, description: String? = null, couleur: Color = c.encre) =
+    Icon(painterResource(id), description, Modifier.size(taille), couleur)
+
+@Composable
+fun Carte(modifier: Modifier = Modifier, clic: (() -> Unit)? = null, contenu: @Composable ColumnScope.() -> Unit) {
+    val forme = RoundedCornerShape(d(36, 20))
+    Column(
+        modifier.shadow(if (LocalNuit.current) 0.dp else 5.dp, forme, ambientColor = Color(0x44122A44), spotColor = Color(0x44122A44))
+            .clip(forme).background(Brush.verticalGradient(listOf(c.carte, c.carteBas)))
+            .then(if (clic != null) Modifier.clickable(role = Role.Button, onClick = clic) else Modifier)
+            .padding(d(30, 16)),
+        content = contenu,
+    )
+}
+
+@Composable
+fun Bouton(texte: String, modifier: Modifier = Modifier, fort: Boolean = false, actif: Boolean = true, @DrawableRes icone: Int? = null, clic: () -> Unit) {
+    val fond = if (fort) c.fort else c.carte
+    val encre = if (fort) c.surFort else c.encre
+    Row(
+        modifier.alpha(if (actif) 1f else .45f).heightIn(min = d(84, 48)).clip(CircleShape).background(fond)
+            .clickable(actif, role = Role.Button, onClick = clic).padding(horizontal = d(34, 18), vertical = d(10, 6)),
+        Arrangement.spacedBy(d(14, 8), Alignment.CenterHorizontally), Alignment.CenterVertically,
+    ) {
+        if (icone != null) Icone(icone, d(36, 21), couleur = encre)
+        Texte(texte, t(30, 16), graisse = 700, couleur = encre, lignes = 1)
+    }
+}
+
+@Composable
+fun BoutonRond(@DrawableRes icone: Int, description: String, modifier: Modifier = Modifier, fort: Boolean = false, fond: Color? = null, clic: () -> Unit) = Box(
+    modifier.size(d(88, 48)).clip(CircleShape).background(fond ?: if (fort) c.fort else c.carte).clickable(role = Role.Button, onClick = clic),
+    Alignment.Center,
+) { Icone(icone, d(40, 23), description, if (fort) c.surFort else c.encre) }
+
+/** Ligne à cocher : toute la ligne se touche, pas seulement la case. */
+@Composable
+fun Coche(cochee: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier, contenu: @Composable ColumnScope.() -> Unit) = Row(
+    modifier.heightIn(min = d(100, 56)).toggleable(cochee, role = Role.Checkbox, onValueChange = change),
+    Arrangement.spacedBy(d(24, 13)), Alignment.CenterVertically,
+) {
+    val forme = RoundedCornerShape(d(16, 9))
+    Box(Modifier.size(d(56, 30)).clip(forme).background(if (cochee) c.fort else Color.Transparent).border(BorderStroke(d(4, 2), c.fort), forme), Alignment.Center) {
+        if (cochee) Icone(R.drawable.ic_coche, d(36, 20), couleur = c.surFort)
+    }
+    Column(Modifier.weight(1f), content = contenu)
+}
+
+@Composable
+fun Champ(
+    valeur: String, change: (String) -> Unit, indication: String, modifier: Modifier = Modifier,
+    majuscules: KeyboardCapitalization = KeyboardCapitalization.Sentences, action: ImeAction = ImeAction.Done, valider: () -> Unit = {},
+) {
+    val forme = RoundedCornerShape(d(44, 25))
+    BasicTextField(
+        valeur, change, modifier.semantics { contentDescription = indication },
+        textStyle = TextStyle(color = c.encre, fontSize = t(34, 17), fontFamily = Manrope, fontWeight = FontWeight(600)),
+        singleLine = true, cursorBrush = SolidColor(c.info),
+        keyboardOptions = KeyboardOptions(capitalization = majuscules, imeAction = action),
+        keyboardActions = KeyboardActions { valider() },
+    ) { champ ->
+        Box(
+            Modifier.heightIn(min = d(92, 50)).clip(forme).background(c.carte).border(BorderStroke(d(2, 1), c.discret), forme).padding(horizontal = d(32, 18)),
+            Alignment.CenterStart,
+        ) {
+            if (valeur.isEmpty()) Corps(indication, graisse = 500, couleur = c.discret)
+            champ()
+        }
+    }
+}
+
+@Composable fun Trait() = Box(Modifier.fillMaxWidth().height(d(2, 1)).background(c.trait))
+
+fun initiales(nom: String): String =
+    nom.trim().split(Regex("[\\s-]+")).filter { it.isNotEmpty() }.let { m -> if (m.size > 1) "${m[0][0]}${m[1][0]}" else m.firstOrNull()?.take(2).orEmpty() }.uppercase()
+
+@Composable
+fun Pastille(nom: String, taille: Dp, choisi: Boolean = false) = Box(
+    Modifier.size(taille).clip(CircleShape).background(if (choisi) c.fort else c.doux), Alignment.Center,
+) { Texte(initiales(nom), if (grand) t(28, 14) else t(28, 14), graisse = 700, couleur = if (choisi) c.surFort else c.encre, lignes = 1) }
+
+/** Paysage de vignes en tête d'écran. Le texte posé dessus prend la couleur adaptée au jour ou à la nuit. */
+@Composable
+fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = null, maison: Boolean = false, droite: @Composable RowScope.() -> Unit = {}) {
+    val image = when {
+        maison -> if (LocalNuit.current) R.drawable.central_nuit else R.drawable.central_jour
+        else -> if (LocalNuit.current) R.drawable.tel_nuit else R.drawable.tel_jour
+    }
+    val encre = if (LocalNuit.current) Color.White else Color(0xFF122033)
+    Box(Modifier.fillMaxWidth()) {
+        Image(
+            painterResource(image), null,
+            if (maison) Modifier.fillMaxWidth().aspectRatio(1080f / 780f) else Modifier.matchParentSize(),
+            contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter,
+        )
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+                .padding(start = d(48, 20), end = d(48, 20), top = d(36, 14), bottom = if (maison) 0.dp else d(48, 26)),
+            Arrangement.spacedBy(d(22, 12)), Alignment.CenterVertically,
+        ) {
+            if (retour != null) BoutonRond(R.drawable.ic_retour, "Retour", clic = retour)
+            Column(Modifier.weight(1f)) {
+                Texte(titre, t(62, 27), Modifier.semantics { heading() }, 700, encre, 1)
+                if (sousTitre != null) Texte(sousTitre, t(34, 16), graisse = 600, couleur = encre)
+            }
+            droite()
+        }
+    }
+}
+
+@Composable fun Vide(texte: String) = Note(texte, Modifier.padding(vertical = d(20, 12)))
+@Composable fun Espace(central: Int, tel: Int) = Spacer(Modifier.size(d(central, tel)))

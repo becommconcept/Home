@@ -1,0 +1,54 @@
+plugins {
+    id("com.android.application")
+    kotlin("android")
+    kotlin("plugin.compose")
+}
+
+android {
+    namespace = "maison.app"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "fr.maison.centre"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1"
+    }
+
+    // Même clé à chaque version : sans elle, une mise à jour obligerait à désinstaller l'application.
+    signingConfigs {
+        create("maison") {
+            storeFile = rootProject.file("maison.jks")
+            storePassword = System.getenv("MAISON_CLE") ?: ""
+            keyAlias = "maison"
+            keyPassword = System.getenv("MAISON_CLE") ?: ""
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("maison")
+        }
+    }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    testOptions { unitTests.isIncludeAndroidResources = true }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+dependencies {
+    implementation(project(":socle"))
+    implementation(platform("androidx.compose:compose-bom:2025.10.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    testImplementation(platform("androidx.compose:compose-bom:2025.10.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("junit:junit:4.13.2")
+}

@@ -9,4 +9,4 @@ dependencyResolutionManagement {
         } }
 }
 rootProject.name = "maison"
-include(":socle")
+include(":socle", ":app")

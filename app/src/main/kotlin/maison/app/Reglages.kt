@@ -1,0 +1,121 @@
+package maison.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import maison.socle.Appareil
+import maison.socle.Central
+import maison.socle.Invitation
+import maison.socle.Role
+import maison.socle.supprimer
+
+@Composable
+fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) {
+    var aConfirmer by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
+    Column(Modifier.fillMaxSize().background(c.fond).imePadding().verticalScroll(rememberScrollState())) {
+        Entete("Réglages", if (x.role == Role.CENTRAL) "Écran central" else "Ce téléphone", retour)
+        Column(Modifier.padding(d(48, 20)).navigationBarsPadding(), Arrangement.spacedBy(d(44, 26))) {
+            (x.noeud as? Central)?.let { central ->
+                val invitation by central.invitation.collectAsState()
+                val appareils by central.appareils.collectAsState()
+                val connectes by central.connectes.collectAsState()
+                Appareils(appareils, connectes, invitation, remember(invitation) { Decouverte.adresseLocale() }, central::inviter, central::annulerInvitation) { a ->
+                    aConfirmer = Triple("Retirer ${a.nom} ?", "Ce téléphone devra être relié avec un nouveau code.") { central.oublier(a.id) }
+                }
+                Personnes(x) { id, nom ->
+                    aConfirmer = Triple("Retirer $nom ?", "La personne disparaît des arrivées et des tâches, sur tous les appareils.") { x.noeud.supprimer("profil", id) }
+                }
+            }
+            ModulesActifs(x.role, coupes, app::activer)
+            if (x.role == Role.TELEPHONE) Section("Profil") {
+                Corps(x.moi?.let(x::nom).orEmpty())
+                Bouton("Changer de personne", Modifier.fillMaxWidth()) { app.choisirProfil(null) }
+            }
+        }
+    }
+    aConfirmer?.let { (titre, texte, action) ->
+        AlertDialog(
+            { aConfirmer = null },
+            confirmButton = { Bouton("Retirer", fort = true) { action(); aConfirmer = null } },
+            dismissButton = { Bouton("Annuler") { aConfirmer = null } },
+            title = { Titre(titre) }, text = { Corps(texte, graisse = 500) },
+        )
+    }
+}
+
+@Composable
+private fun Section(titre: String, contenu: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(d(16, 10))) { Titre(titre); contenu() }
+
+@Composable
+fun Appareils(
+    appareils: List<Appareil>, connectes: Set<String>, invitation: Invitation?, adresse: String?,
+    inviter: () -> Unit, annuler: () -> Unit, retirer: (Appareil) -> Unit,
+) = Section("Téléphones") {
+    if (appareils.isEmpty() && invitation == null) Vide("Aucun téléphone relié pour l’instant.")
+    appareils.forEach { a ->
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(16, 10)), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Corps(a.nom)
+                val la = a.id in connectes
+                Note(if (la) "Connecté" else "Non connecté", couleur = if (la) c.info else c.discret)
+            }
+            Bouton("Retirer") { retirer(a) }
+        }
+    }
+    if (invitation != null) Carte(Modifier.fillMaxWidth()) {
+        Note("Code à saisir sur le téléphone, valable 10 minutes")
+        Texte(invitation.affiche, t(92, 38), graisse = 800)
+        if (adresse != null) Note("Si l’écran central n’est pas trouvé, adresse : $adresse")
+        Espace(16, 10)
+        Row(horizontalArrangement = Arrangement.spacedBy(d(12, 8))) {
+            Bouton("Nouveau code", clic = inviter)
+            Bouton("Fermer", clic = annuler)
+        }
+    } else Bouton("Ajouter un téléphone", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_plus, clic = inviter)
+}
+
+@Composable
+private fun Personnes(x: Contexte, retirer: (String, String) -> Unit) = Section("Personnes de la maison") {
+    var nom by rememberSaveable { mutableStateOf("") }
+    fun ajouter() { if (nom.isNotBlank()) x.noeud.creerProfil(nom); nom = "" }
+    x.profils.forEach { p ->
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(20, 12)), Alignment.CenterVertically) {
+            Pastille(p.texte("nom"), d(76, 44))
+            Corps(p.texte("nom"), Modifier.weight(1f))
+            Bouton("Retirer") { retirer(p.id, p.texte("nom")) }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(d(16, 10)), verticalAlignment = Alignment.CenterVertically) {
+        Champ(nom, { nom = it }, "Ajouter un prénom", Modifier.weight(1f), KeyboardCapitalizationMots, valider = ::ajouter)
+        BoutonRond(R.drawable.ic_plus, "Ajouter", fort = true, clic = ::ajouter)
+    }
+}
+
+@Composable
+fun ModulesActifs(role: Role, coupes: Set<String>, change: (String, Boolean) -> Unit) = Section("Modules sur cet appareil") {
+    Note("Un module décoché disparaît seulement ici. Ses données restent partagées.")
+    Column {
+        modulesPour(role, emptySet()).forEach { m ->
+            Trait()
+            Coche(m.module.id !in coupes, { change(m.module.id, it) }, Modifier.fillMaxWidth()) { Corps(m.module.nom) }
+        }
+    }
+}

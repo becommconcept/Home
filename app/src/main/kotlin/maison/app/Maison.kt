@@ -1,0 +1,96 @@
+package maison.app
+
+import android.app.Application
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import maison.socle.Adresse
+import maison.socle.Central
+import maison.socle.Noeud
+import maison.socle.Role
+import maison.socle.Telephone
+import maison.socle.json
+
+/** Point d'entrée unique : garde le rôle de l'appareil et son nœud ouverts tant que l'application vit. */
+class Maison : Application() {
+    private val prefs by lazy { getSharedPreferences("appareil", Context.MODE_PRIVATE) }
+    val decouverte by lazy { Decouverte(this) }
+
+    private val _noeud = MutableStateFlow<Noeud?>(null)
+    val noeud: StateFlow<Noeud?> = _noeud.asStateFlow()
+
+    val role: Role? get() = prefs.getString("role", null)?.let(Role::valueOf)
+
+    private val _moi = MutableStateFlow<String?>(null)
+    /** Profil de la personne qui utilise ce téléphone. Toujours nul sur l'écran central, commun à tous. */
+    val moi: StateFlow<String?> = _moi.asStateFlow()
+
+    private val _coupes = MutableStateFlow(emptySet<String>())
+    val modulesCoupes: StateFlow<Set<String>> = _coupes.asStateFlow()
+
+    override fun onCreate() {
+        super.onCreate()
+        _moi.value = prefs.getString("moi", null)
+        _coupes.value = prefs.getStringSet("coupes", null).orEmpty().toSet()
+        when (role) {
+            Role.CENTRAL -> demarrerCentral()
+            Role.TELEPHONE -> if (Telephone.estInscrit(dossierTelephone)) demarrerTelephone()
+            null -> Unit
+        }
+    }
+
+    private val dossierCentral get() = File(filesDir, "central")
+    private val dossierTelephone get() = File(filesDir, "telephone").apply { mkdirs() }
+
+    fun devenirCentral() {
+        prefs.edit().putString("role", Role.CENTRAL.name).apply()
+        demarrerCentral()
+    }
+
+    /** À appeler hors du fil principal : contacte l'écran central. */
+    fun rejoindre(adresse: Adresse, nom: String, code: String) {
+        Telephone.inscrire(dossierTelephone, adresse, nom, code)
+        prefs.edit().putString("role", Role.TELEPHONE.name).putString("adresse", json.encodeToString(adresse)).apply()
+        Handler(Looper.getMainLooper()).post { demarrerTelephone() }
+    }
+
+    fun choisirProfil(id: String?) { prefs.edit().putString("moi", id).apply(); _moi.value = id }
+
+    fun activer(module: String, oui: Boolean) {
+        val suite = if (oui) _coupes.value - module else _coupes.value + module
+        prefs.edit().putStringSet("coupes", suite).apply()
+        _coupes.value = suite
+    }
+
+    /** Le téléphone n'est plus reconnu : il revient à la saisie du code. Ses données partagées restent sur l'écran central. */
+    fun quitterFoyer() {
+        _noeud.value?.fermer()
+        decouverte.arreter()
+        dossierTelephone.deleteRecursively()
+        prefs.edit().remove("role").remove("moi").remove("adresse").apply()
+        _moi.value = null
+        _noeud.value = null
+    }
+
+    private fun demarrerCentral() {
+        val n = Central(dossierCentral)
+        _noeud.value = n
+        decouverte.annoncer(n.port)
+    }
+
+    private fun demarrerTelephone() {
+        decouverte.chercher()
+        _noeud.value = Telephone(dossierTelephone) {
+            // L'adresse trouvée sur le réseau l'emporte : celle de l'écran central peut changer.
+            val vue = decouverte.trouve.value
+            if (vue != null) prefs.edit().putString("adresse", json.encodeToString(vue)).apply()
+            vue ?: prefs.getString("adresse", null)?.let { json.decodeFromString<Adresse>(it) }
+        }
+    }
+}
+
+val Context.maison get() = applicationContext as Maison

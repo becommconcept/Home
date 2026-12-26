@@ -1,0 +1,209 @@
+package maison.app
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role as RoleAcces
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import maison.socle.Central
+import maison.socle.Lien
+import maison.socle.Noeud
+import maison.socle.Onglet
+import maison.socle.Role
+import maison.socle.Telephone
+
+private data class Entree(val id: String, val nom: String, @DrawableRes val icone: Int)
+
+private fun Onglet.entree() = when (this) {
+    Onglet.MAISON -> Entree(name, "Maison", R.drawable.ic_reglages)
+    Onglet.FAMILLE -> Entree(name, "Famille", R.drawable.ic_famille)
+    Onglet.TACHES -> Entree(name, "Tâches", R.drawable.ic_taches)
+    Onglet.LOISIRS -> Entree(name, "Loisirs", R.drawable.ic_loisirs)
+}
+
+@Composable
+fun Racine(app: Maison, noeud: Noeud) {
+    val docs by noeud.docs.collectAsState()
+    val moi by app.moi.collectAsState()
+    val coupes by app.modulesCoupes.collectAsState()
+    val lien by remember(noeud) { (noeud as? Telephone)?.lien ?: MutableStateFlow(Lien.CONNECTE) }.collectAsState()
+    val role = if (noeud is Central) Role.CENTRAL else Role.TELEPHONE
+    val x = Contexte(noeud, docs, role, moi, LocalMaintenant.current.toLocalDate())
+
+    if (lien == Lien.OUBLIE) return LienPerdu(app::quitterFoyer)
+    // Un téléphone sans profil, ou dont le profil a été retiré, demande d'abord qui l'utilise.
+    if (role == Role.TELEPHONE && x.profils.none { it.id == moi }) {
+        return ChoixProfil(x, lien == Lien.CONNECTE, app::choisirProfil)
+    }
+    Navigation(x, modulesPour(role, coupes), lien) { retour -> Reglages(app, x, coupes, retour) }
+}
+
+@Composable
+fun Navigation(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String = ACCUEIL, reglages: @Composable (() -> Unit) -> Unit) {
+    var page by rememberSaveable { mutableStateOf(depart) }
+    val retour = { page = modules.find { it.module.id == page }?.let { m -> m.module.onglet.name.takeIf { o -> plusieurs(modules, o) } } ?: ACCUEIL }
+    BackHandler(page != ACCUEIL) { retour() }
+    if (page == REGLAGES) return reglages { page = ACCUEIL }
+
+    val module = modules.find { it.module.id == page }
+    val onglet = module?.module?.onglet?.name ?: page
+    Column(Modifier.fillMaxSize().background(c.fond).navigationBarsPadding().imePadding()) {
+        val marge = Modifier.weight(1f).fillMaxWidth().padding(horizontal = d(48, 20)).padding(top = d(28, 16))
+        when {
+            module != null -> {
+                Entete(module.module.nom, retour = retour)
+                Hors(lien)
+                Column(marge) { module.Ecran(x) }
+            }
+            page == ACCUEIL -> Accueil(x, modules, lien) { page = it }
+            else -> {
+                Entete(Onglet.valueOf(page).entree().nom)
+                Hors(lien)
+                Column(marge.verticalScroll(rememberScrollState())) { Tuiles(x, modules.filter { it.module.onglet.name == page }) { page = it } }
+            }
+        }
+        val entrees = listOf(Entree(ACCUEIL, "Accueil", R.drawable.ic_maison)) +
+            Onglet.entries.filter { o -> modules.any { it.module.onglet == o } }.map { it.entree() }
+        Barre(entrees, onglet) { id ->
+            // Un onglet qui ne contient qu'un module l'ouvre directement.
+            page = modules.filter { it.module.onglet.name == id }.singleOrNull()?.module?.id ?: id
+        }
+    }
+}
+
+private fun plusieurs(modules: List<ModuleApp>, onglet: String) = modules.count { it.module.onglet.name == onglet } > 1
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, modules: List<ModuleApp>, lien: Lien, ouvrir: (String) -> Unit) {
+    val m = LocalMaintenant.current
+    val date = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH).format(m).replaceFirstChar { it.uppercase() }
+    val heure = DateTimeFormatter.ofPattern("HH:mm").format(m)
+    if (grand) {
+        Entete(heure, date, maison = true) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
+    } else {
+        Entete(date, "Bonjour ${x.moi?.let(x::nom).orEmpty()}") { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
+    }
+    Hors(lien)
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20)).padding(top = d(20, 16))) {
+        Tuiles(x, modules, ouvrir)
+        Espace(24, 14)
+    }
+}
+
+/** Deux colonnes sur l'écran central, une seule sur un téléphone. */
+@Composable
+private fun Tuiles(x: Contexte, modules: List<ModuleApp>, ouvrir: (String) -> Unit) =
+    Column(verticalArrangement = Arrangement.spacedBy(d(24, 12))) {
+        if (modules.isEmpty()) Vide("Aucun module actif. Activez-les dans les réglages.")
+        modules.chunked(if (grand) 2 else 1).forEach { rang ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(d(24, 12))) {
+                rang.forEach { m ->
+                    val (titre, note) = m.resume(x)
+                    Carte(Modifier.weight(1f).fillMaxHeight().heightIn(min = d(250, 0)), { ouvrir(m.module.id) }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(d(14, 8)), verticalAlignment = Alignment.CenterVertically) {
+                            Icone(m.icone, d(38, 21), couleur = c.discret)
+                            Note(m.module.nom)
+                        }
+                        Espace(18, 6)
+                        Texte(titre, t(42, 20), graisse = 800, lignes = 2)
+                        Texte(note, t(28, 14), couleur = c.discret, lignes = 2)
+                    }
+                }
+                if (grand && rang.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+
+@Composable
+private fun Hors(lien: Lien) {
+    if (lien == Lien.CONNECTE) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = d(48, 20)).padding(top = d(12, 10)).clip(RoundedCornerShape(d(30, 16))).background(c.doux).padding(d(24, 12))) {
+        Note("Écran central injoignable. Vos changements partiront à la reconnexion.", couleur = c.encre)
+    }
+}
+
+@Composable
+private fun Barre(entrees: List<Entree>, choisi: String, ouvrir: (String) -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = d(40, 14), vertical = d(18, 10)).clip(RoundedCornerShape(d(50, 24))).background(c.carte.copy(alpha = .6f)).padding(d(8, 5)),
+    Arrangement.spacedBy(d(6, 4)),
+) {
+    entrees.forEach { e ->
+        val actif = e.id == choisi
+        val encre = if (actif) c.surFort else c.discret
+        val forme = if (grand) CircleShape else RoundedCornerShape(d(42, 18))
+        val base = Modifier.weight(1f).heightIn(min = d(88, 54)).clip(forme).background(if (actif) c.fort else androidx.compose.ui.graphics.Color.Transparent)
+            .selectable(actif, role = RoleAcces.Tab) { ouvrir(e.id) }
+        if (grand) Row(base, Arrangement.spacedBy(d(12, 0), Alignment.CenterHorizontally), Alignment.CenterVertically) {
+            Icone(e.icone, d(36, 0), couleur = encre); Texte(e.nom, t(28, 0), graisse = 700, couleur = encre, lignes = 1)
+        } else Column(base, Arrangement.Center, Alignment.CenterHorizontally) {
+            Icone(e.icone, d(0, 22), couleur = encre); Texte(e.nom, t(0, 13), graisse = 700, couleur = encre, lignes = 1)
+        }
+    }
+}
+
+@Composable
+fun ChoixProfil(x: Contexte, relie: Boolean, choisir: (String) -> Unit) {
+    var nom by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(c.fond).imePadding().verticalScroll(rememberScrollState())) {
+        Entete("Qui êtes-vous ?", "Ce téléphone vous sera attribué")
+        Column(Modifier.padding(d(48, 20)).navigationBarsPadding(), Arrangement.spacedBy(d(20, 12))) {
+            if (!relie && x.profils.isEmpty()) Vide("Connexion à l’écran central…")
+            x.profils.forEach { p ->
+                Carte(Modifier.fillMaxWidth(), { choisir(p.id) }) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(d(20, 14)), verticalAlignment = Alignment.CenterVertically) {
+                        Pastille(p.texte("nom"), d(76, 44)); Corps(p.texte("nom"), graisse = 700)
+                    }
+                }
+            }
+            if (relie) {
+                Espace(10, 6)
+                Titre(if (x.profils.isEmpty()) "Votre prénom" else "Vous n’êtes pas dans la liste ?")
+                Champ(nom, { nom = it }, "Prénom", Modifier.fillMaxWidth(), KeyboardCapitalizationMots)
+                Bouton("Continuer", Modifier.fillMaxWidth(), fort = true, actif = nom.isNotBlank()) { choisir(x.noeud.creerProfil(nom)) }
+            }
+        }
+    }
+}
+
+val KeyboardCapitalizationMots = androidx.compose.ui.text.input.KeyboardCapitalization.Words
+
+@Composable
+private fun LienPerdu(relier: () -> Unit) = Column(Modifier.fillMaxSize().background(c.fond)) {
+    Entete("Téléphone retiré")
+    Column(Modifier.padding(d(48, 20)), Arrangement.spacedBy(d(24, 14))) {
+        Corps("Ce téléphone a été retiré de l’écran central. Pour l’utiliser à nouveau, reliez-le avec un code.", graisse = 500)
+        Bouton("Relier ce téléphone", Modifier.fillMaxWidth(), fort = true, clic = relier)
+    }
+}
+
+const val ACCUEIL = "accueil"
+const val REGLAGES = "reglages"
