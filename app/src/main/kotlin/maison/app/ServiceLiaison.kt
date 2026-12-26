@@ -90,7 +90,7 @@ class ServiceLiaison : Service() {
         val rappel = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = change()
             override fun onLinkPropertiesChanged(network: Network, p: LinkProperties) = change()
-            override fun onLost(network: Network) { (maison.noeud.value as? Telephone)?.couper() }
+            override fun onLost(network: Network) { maison.internet.reseauChange(); (maison.noeud.value as? Telephone)?.couper() }
         }
         val tous = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
         getSystemService(ConnectivityManager::class.java).registerNetworkCallback(tous, rappel)
@@ -98,9 +98,10 @@ class ServiceLiaison : Service() {
     }
 
     private fun change() {
+        maison.internet.reseauChange()
         when (val n = maison.noeud.value) {
             is Telephone -> n.reessayer()
-            is Central -> Decouverte.adressePrivee()?.let { Distance.publier(n, it, n.port) }
+            is Central -> if (!maison.internet.etat.value.actif) Decouverte.adressePrivee()?.let { Distance.publier(n, it, n.port) }
             else -> Unit
         }
     }

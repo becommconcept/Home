@@ -9,7 +9,14 @@ Au premier lancement, l'appareil devient « Écran central » ou « Téléphone 
 
 ## Accès à distance
 
-Hors du Wi-Fi, la liaison passe par un réseau privé Tailscale installé sur l'écran central et sur le téléphone. L'écran central partage son adresse privée avec les téléphones reliés ; aucun port n'est ouvert sur la box.
+Hors du Wi-Fi, la liaison passe par un réseau privé Tailscale intégré à l'application, sans VPN Android ni port ouvert sur la box. L'écran central y reste relié et partage son adresse privée ; un téléphone ne l'ouvre que s'il ne trouve pas l'écran central sur le Wi-Fi.
+
+Cette partie est écrite en Go, dans `distance` :
+
+```
+distance/construire.sh essai   # liaison complète avec un faux serveur Tailscale
+distance/construire.sh         # fabrique app/libs/tunnel.aar, nécessaire à l'application
+```
 
 ## Ajouter un module
 

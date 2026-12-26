@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,34 +20,55 @@ import maison.socle.Adresse
 import maison.socle.Role
 import maison.socle.Telephone
 
-private const val TAILSCALE = "com.tailscale.ipn"
-
 @Composable
-fun AccesDistance(x: Contexte) {
+fun AccesDistance(internet: Internet, x: Contexte) {
     val contexte = LocalContext.current
-    var actif by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) { actif = Decouverte.adressePrivee() != null; onPauseOrDispose {} }
+    val etat by internet.etat.collectAsState()
     val voie by remember(x.noeud) { (x.noeud as? Telephone)?.voie ?: MutableStateFlow<Adresse?>(null) }.collectAsState()
-    EtatDistance(x.role, Distance.adresse(x.docs) != null, actif, voie?.let { Distance.privee(it.hote) }) { ouvrirTailscale(contexte) }
-}
-
-/** `connue` : l'écran central a partagé son adresse. `internet` : chemin actuel du téléphone, nul s'il n'est pas relié. */
-@Composable
-fun EtatDistance(role: Role, connue: Boolean, actif: Boolean, internet: Boolean?, ouvrir: () -> Unit) = Section("Accès à distance") {
-    when {
-        role == Role.CENTRAL && actif -> Corps("Prêt. Les téléphones reliés peuvent se connecter hors du Wi-Fi.")
-        role == Role.CENTRAL -> Corps("Installez Tailscale sur cet appareil, connectez-vous et activez-le.")
-        internet == true -> Corps("Relié par Internet.")
-        !connue -> Corps("Commencez par activer Tailscale sur l’écran central.")
-        actif -> Corps("Prêt. Ce téléphone peut se connecter hors du Wi-Fi.")
-        else -> Corps("Installez Tailscale sur ce téléphone, avec le même compte que l’écran central, et activez-le.")
+    var demande by remember { mutableStateOf(false) }
+    var ancienne by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        ancienne = contexte.packageManager.getLaunchIntentForPackage("com.tailscale.ipn") != null
+        onPauseOrDispose {}
     }
-    if (!actif && (role == Role.CENTRAL || connue)) Bouton("Ouvrir Tailscale", Modifier.fillMaxWidth(), fort = true, clic = ouvrir)
-    else if (actif) Note("Tailscale doit rester actif sur l’écran central et sur le téléphone.")
+    // La page de connexion met quelques secondes à être prête : elle s'ouvre alors d'elle-même.
+    LaunchedEffect(etat.connexion, demande) {
+        val page = etat.connexion
+        if (demande && page != null) { demande = false; ouvrir(contexte, page) }
+    }
+    EtatDistance(
+        x.role, etat, Distance.adresse(x.docs) != null, voie?.let { it.hote == Internet.LOCAL || Distance.privee(it.hote) } == true, ancienne,
+        { demande = true; if (!etat.actif || etat.erreur) internet.activer() }, internet::desactiver,
+    )
 }
 
-/** Ouvre l'application si elle est là, sinon sa page dans le magasin. */
-private fun ouvrirTailscale(c: Context) {
-    val page = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$TAILSCALE"))
-    runCatching { c.startActivity(c.packageManager.getLaunchIntentForPackage(TAILSCALE) ?: page) }
+/** `connue` : l'écran central a partagé son adresse. `ancienne` : l'application Tailscale séparée est encore installée. */
+@Composable
+fun EtatDistance(
+    role: Role, e: EtatInternet, connue: Boolean, parInternet: Boolean, ancienne: Boolean, connecter: () -> Unit, desactiver: () -> Unit,
+) = Section("Accès à distance") {
+    val central = role == Role.CENTRAL
+    when {
+        e.erreur -> {
+            Corps("L’accès à distance n’a pas pu démarrer sur cet appareil.")
+            Bouton("Réessayer", Modifier.fillMaxWidth(), fort = true, clic = connecter)
+        }
+        !e.actif && !central && !connue -> Corps("Commencez par l’activer sur l’écran central.")
+        !e.actif -> {
+            Corps(if (central) "Permet aux téléphones de joindre l’écran central hors du Wi-Fi." else "Permet de joindre l’écran central hors du Wi-Fi.")
+            Note(if (central) "Un compte Tailscale gratuit suffit pour toute la maison." else "Utilisez le même compte Tailscale que sur l’écran central.")
+            Bouton("Activer", Modifier.fillMaxWidth(), fort = true, clic = connecter)
+        }
+        e.connexion != null -> {
+            Corps("Identifiez-vous dans le navigateur, puis revenez ici.")
+            Bouton("Ouvrir la page de connexion", Modifier.fillMaxWidth(), fort = true, clic = connecter)
+        }
+        !e.identifie || central && e.ip == null -> Corps("Connexion en cours…")
+        parInternet -> Corps("Relié par Internet.")
+        else -> Corps(if (central) "Prêt. Les téléphones peuvent se connecter hors du Wi-Fi." else "Prêt. Hors du Wi-Fi, ce téléphone passera seul par Internet.")
+    }
+    if (e.identifie && e.connexion == null && !e.erreur && ancienne) Note("L’application Tailscale n’est plus nécessaire sur cet appareil : vous pouvez la désinstaller.")
+    if (e.actif) Bouton("Désactiver", Modifier.fillMaxWidth(), clic = desactiver)
 }
+
+private fun ouvrir(c: Context, page: String) { runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page))) } }

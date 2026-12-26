@@ -12,8 +12,8 @@ android {
         applicationId = "fr.maison.centre"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
     }
 
     // Même clé à chaque version : sans elle, une mise à jour obligerait à désinstaller l'application.
@@ -32,6 +32,8 @@ android {
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    // Bibliothèque Tailscale compressée dans le fichier d'installation : moitié moins à télécharger.
+    packaging { jniLibs.useLegacyPackaging = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -41,6 +43,7 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencies {
     implementation(project(":socle"))
+    implementation(files("libs/tunnel.aar")) // Fabriquée par distance/construire.sh.
     implementation(platform("androidx.compose:compose-bom:2025.10.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

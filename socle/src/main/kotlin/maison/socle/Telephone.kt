@@ -25,7 +25,7 @@ class CodeRefuse : IOException("Code refusé")
  * Téléphone : garde une copie des données pour rester lisible hors ligne. Les changements faits
  * sans liaison attendent sur le disque et partent à la reconnexion.
  */
-class Telephone(private val dossier: File, private val chemins: () -> List<Adresse>) : Noeud {
+class Telephone(private val dossier: File, private val chemins: () -> Iterable<Adresse>) : Noeud {
     private val verrou = Any()
     private val fichier = File(dossier, "fiche.json")
     private val journal = Journal(File(dossier, "copie.jsonl"))
@@ -50,7 +50,8 @@ class Telephone(private val dossier: File, private val chemins: () -> List<Adres
             var pause = 500L
             while (!ferme) {
                 val debut = System.nanoTime()
-                val oublie = essayer(chemins())
+                // Un chemin impossible à préparer ne doit pas arrêter les essais suivants.
+                val oublie = runCatching { essayer(chemins()) }.getOrDefault(false)
                 if (ferme) break
                 if (oublie) { _lien.value = Lien.OUBLIE; break }
                 _lien.value = Lien.CHERCHE
@@ -61,7 +62,7 @@ class Telephone(private val dossier: File, private val chemins: () -> List<Adres
     }
 
     /** Essaie chaque chemin jusqu'à ce que l'un d'eux établisse la liaison. Vrai si l'écran central ne connaît plus ce téléphone. */
-    private fun essayer(adresses: List<Adresse>): Boolean {
+    private fun essayer(adresses: Iterable<Adresse>): Boolean {
         var oublie = false
         for (a in adresses) {
             val echec = runCatching { session(a) }.exceptionOrNull()

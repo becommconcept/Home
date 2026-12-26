@@ -36,6 +36,7 @@ class Maison : Application() {
     val modulesCoupes: StateFlow<Set<String>> = _coupes.asStateFlow()
 
     val avis by lazy { Avis(this) }
+    val internet by lazy { Internet(this, { _noeud.value }) }
 
     override fun onCreate() {
         super.onCreate()
@@ -76,6 +77,7 @@ class Maison : Application() {
         _noeud.value?.fermer()
         avis.arreter()
         avis.oublier()
+        internet.desactiver()
         ServiceLiaison.arreter(this)
         decouverte.arreter()
         dossierTelephone.deleteRecursively()
@@ -88,6 +90,7 @@ class Maison : Application() {
         val n = Central(dossierCentral)
         _noeud.value = n
         decouverte.annoncer(n.port)
+        internet.demarrer()
     }
 
     private fun demarrerTelephone() {
@@ -97,10 +100,12 @@ class Maison : Application() {
             val vue = decouverte.trouve.value
             if (vue != null) prefs.edit().putString("adresse", json.encodeToString(vue)).apply()
             val locale = vue ?: prefs.getString("adresse", null)?.let { json.decodeFromString<Adresse>(it) }
-            Distance.chemins(locale, Distance.adresse(_noeud.value?.docs?.value.orEmpty()), surWifi(), Decouverte.adressePrivee() != null)
+            Distance.chemins(locale, Distance.adresse(_noeud.value?.docs?.value.orEmpty()), surWifi(), Decouverte.adressePrivee() != null, internet::chemin)
         }
         _noeud.value = n
         avis.suivre(n)
+        internet.suivre(n)
+        if (internet.etat.value.run { actif && !identifie }) internet.demarrer()
     }
 }
 

@@ -162,10 +162,9 @@ class EcransTest {
         regle.setContent {
             Theme(false, false, heure) {
                 androidx.compose.foundation.layout.Column(Modifier.background(c.fond).padding(20.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(30.dp)) {
-                    EtatDistance(Role.CENTRAL, false, false, null) {}
-                    EtatDistance(Role.CENTRAL, true, true, null) {}
-                    EtatDistance(Role.TELEPHONE, true, false, false) {}
-                    EtatDistance(Role.TELEPHONE, true, true, true) {}
+                    EtatDistance(Role.CENTRAL, EtatInternet(), false, false, false, {}) {}
+                    EtatDistance(Role.TELEPHONE, EtatInternet(actif = true, connexion = "https://exemple"), true, false, false, {}) {}
+                    EtatDistance(Role.TELEPHONE, EtatInternet(actif = true, identifie = true), true, true, true, {}) {}
                 }
             }
         }

@@ -7,7 +7,7 @@ import maison.socle.Noeud
 import maison.socle.ecrire
 
 /**
- * Accès hors du Wi-Fi par un réseau privé (VPN) installé sur l'écran central et le téléphone.
+ * Accès hors du Wi-Fi par un réseau privé qui relie l'écran central aux téléphones.
  * L'écran central partage son adresse privée comme une donnée ordinaire : le téléphone la connaît avant de partir.
  */
 object Distance {
@@ -27,7 +27,13 @@ object Distance {
     fun adresse(docs: Map<Cle, Doc>): Adresse? =
         docs[CLE]?.takeIf { privee(it.texte("ip")) }?.let { Adresse(it.texte("ip"), it.nombre("port").toInt()) }
 
-    /** Le réseau local d'abord ; rien n'est tenté sur un réseau qui ne peut pas mener à l'écran central. */
-    fun chemins(locale: Adresse?, distante: Adresse?, wifi: Boolean, vpn: Boolean): List<Adresse> =
-        listOfNotNull(locale?.takeIf { wifi && !privee(it.hote) || vpn && privee(it.hote) }, distante?.takeIf { vpn }).distinct()
+    /**
+     * Le réseau local d'abord, puis l'accès intégré, puis un VPN s'il est actif sur le téléphone.
+     * Chaque chemin n'est préparé que si le précédent a échoué.
+     */
+    fun chemins(locale: Adresse?, distante: Adresse?, wifi: Boolean, vpn: Boolean, integre: (Adresse) -> Adresse?): Iterable<Adresse> = sequence {
+        if (locale != null && wifi && !privee(locale.hote)) yield(locale)
+        if (distante != null) integre(distante)?.let { yield(it) }
+        if (vpn) listOfNotNull(locale?.takeIf { privee(it.hote) }, distante).distinct().forEach { yield(it) }
+    }.asIterable()
 }

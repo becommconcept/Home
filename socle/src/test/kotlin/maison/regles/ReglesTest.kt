@@ -53,11 +53,19 @@ class ReglesTest {
 
     @Test fun `le chemin depend du reseau`() {
         val l = maison.socle.Adresse("192.168.1.20"); val d = maison.socle.Adresse("100.101.2.3")
-        assertEquals(listOf(l), Distance.chemins(l, d, wifi = true, vpn = false))
-        assertEquals(listOf(l, d), Distance.chemins(l, d, wifi = true, vpn = true))
-        assertEquals(listOf(d), Distance.chemins(l, d, wifi = false, vpn = true))
-        assertEquals(emptyList(), Distance.chemins(l, d, wifi = false, vpn = false))
-        assertEquals(listOf(d), Distance.chemins(d, d, wifi = false, vpn = true))
+        val i = maison.socle.Adresse("127.0.0.1", 5)
+        var ouvert = 0
+        fun essai(locale: maison.socle.Adresse?, wifi: Boolean, vpn: Boolean, integre: Boolean) =
+            Distance.chemins(locale, d, wifi, vpn) { ouvert++; i.takeIf { integre } }
+        assertEquals(listOf(l), essai(l, wifi = true, vpn = false, integre = false).toList())
+        assertEquals(listOf(l, i), essai(l, wifi = true, vpn = false, integre = true).toList())
+        assertEquals(listOf(i, d), essai(l, wifi = false, vpn = true, integre = true).toList())
+        assertEquals(listOf(d), essai(d, wifi = false, vpn = true, integre = false).toList())
+        assertEquals(emptyList(), essai(l, wifi = false, vpn = false, integre = false).toList())
+        // Relié par le Wi-Fi, l'accès à distance n'est pas ouvert.
+        ouvert = 0
+        assertEquals(l, essai(l, wifi = true, vpn = true, integre = true).first())
+        assertEquals(0, ouvert)
         assertTrue(Distance.privee("100.64.0.1") && Distance.privee("100.127.255.1"))
         assertFalse(Distance.privee("100.128.0.1") || Distance.privee("192.168.1.20") || Distance.privee(""))
     }
