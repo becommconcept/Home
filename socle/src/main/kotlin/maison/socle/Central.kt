@@ -1,0 +1,162 @@
+package maison.socle
+
+import java.io.File
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Code à saisir sur un nouveau téléphone. Il sert une seule fois. */
+data class Invitation(val code: String, val expire: Long) {
+    val affiche get() = code.chunked(4).joinToString("-")
+}
+
+/** Écran central : garde les données du foyer, les ordonne et les diffuse aux téléphones. */
+class Central(
+    dossier: File,
+    port: Int = PORT,
+    private val horloge: () -> Long = System::currentTimeMillis,
+) : Noeud {
+    private val verrou = Any()
+    private val journal = Journal(File(dossier.apply { mkdirs() }, "donnees.jsonl"))
+    private val fichierAppareils = File(dossier, "appareils.json")
+    private val fichierFoyer = File(dossier, "foyer.txt")
+
+    val foyer: String = if (fichierFoyer.exists()) fichierFoyer.readText() else nouvelId().also(fichierFoyer::ecrireSansRisque)
+
+    private val etat = MutableStateFlow(journal.lire().associateBy { it.cle })
+    override val docs: StateFlow<Map<Cle, Doc>> = etat.asStateFlow()
+    private var rev = etat.value.values.maxOfOrNull { it.rev } ?: 0L
+
+    private val _appareils = MutableStateFlow(
+        if (fichierAppareils.exists()) json.decodeFromString<List<Appareil>>(fichierAppareils.readText()) else emptyList(),
+    )
+    val appareils: StateFlow<List<Appareil>> = _appareils.asStateFlow()
+    private val _connectes = MutableStateFlow(emptySet<String>())
+    val connectes: StateFlow<Set<String>> = _connectes.asStateFlow()
+    private val _invitation = MutableStateFlow<Invitation?>(null)
+    val invitation: StateFlow<Invitation?> = _invitation.asStateFlow()
+    private var essais = 0
+
+    private val clients = CopyOnWriteArrayList<Client>()
+    private val serveur = ServerSocket(port)
+    val port: Int get() = serveur.localPort
+
+    init {
+        thread(name = "central", isDaemon = true) {
+            while (!serveur.isClosed) {
+                val prise = runCatching { serveur.accept() }.getOrNull() ?: break
+                thread(name = "client", isDaemon = true) { recevoir(prise) }
+            }
+        }
+    }
+
+    fun inviter(): Invitation = synchronized(verrou) {
+        essais = 0
+        Invitation(Secret.code(), horloge() + DUREE_CODE).also { _invitation.value = it }
+    }
+
+    fun annulerInvitation() = synchronized(verrou) { _invitation.value = null }
+
+    fun oublier(appareil: String) = synchronized(verrou) {
+        enregistrer(_appareils.value.filter { it.id != appareil })
+        clients.filter { it.appareil == appareil }.forEach { it.canal.fermer() }
+    }
+
+    override fun modifier(modif: Modif) = synchronized(verrou) {
+        val ancien = etat.value[modif.cle]
+        val nouveau = modif.appliquerA(ancien)
+        // Une demande renvoyée après une coupure ne change rien : elle ne crée pas de nouvelle révision.
+        if (nouveau == ancien) return@synchronized
+        val doc = nouveau.copy(rev = ++rev)
+        journal.ajouter(listOf(doc))
+        etat.value = etat.value + (doc.cle to doc)
+        clients.forEach { it.file.add(Message.Lot(listOf(doc), rev)) }
+    }
+
+    override fun fermer() {
+        serveur.close()
+        clients.forEach { it.canal.fermer() }
+        synchronized(verrou) { journal.fermer() }
+    }
+
+    private class Client(val appareil: String, val canal: Canal) {
+        val file = LinkedBlockingQueue<Message>()
+    }
+
+    private fun recevoir(prise: Socket) {
+        var client: Client? = null
+        try {
+            prise.tcpNoDelay = true
+            prise.soTimeout = SILENCE
+            val bonjour = json.decodeFromString<Bonjour>(prise.lireClair())
+            val alea = Secret.octets(16)
+            val code = if (bonjour.invitation) codeValable() else null
+            val cle = if (bonjour.invitation) code?.let { Secret.depuisCode(it, alea) }
+            else _appareils.value.find { it.id == bonjour.appareil }?.let { Secret.lire(it.cle) }
+            if (cle == null) {
+                prise.ecrireClair(json.encodeToString(Reponse(refus = if (bonjour.invitation) "code" else "inconnu")))
+                return
+            }
+            prise.ecrireClair(json.encodeToString(Reponse(Secret.texte(alea))))
+            val canal = Canal(prise, cle, Secret.lire(bonjour.alea), alea, central = true)
+            if (bonjour.invitation) {
+                val m = try { canal.lire() } catch (e: CleRefusee) { mauvaisCode(); return } as? Message.Inscription ?: return
+                synchronized(verrou) {
+                    if (_invitation.value?.code != code) return
+                    _invitation.value = null
+                    enregistrer(_appareils.value.filter { it.id != bonjour.appareil } + Appareil(bonjour.appareil, m.nom, m.cle))
+                }
+            }
+            canal.envoyer(Message.Accueil(foyer))
+            val depuis = canal.lire() as? Message.Depuis ?: return
+            client = Client(bonjour.appareil, canal)
+            synchronized(verrou) {
+                // Un appareil oublié pendant l'échange ne doit pas s'abonner.
+                if (_appareils.value.none { it.id == client.appareil }) return
+                val complet = depuis.foyer != foyer || depuis.rev > rev
+                val lot = etat.value.values.filter { complet || it.rev > depuis.rev }.sortedBy { it.rev }
+                client.file.add(Message.Lot(lot, rev, complet))
+                clients.add(client)
+                presents()
+            }
+            thread(name = "envoi", isDaemon = true) {
+                runCatching { while (true) canal.envoyer(client.file.take()) }
+                canal.fermer()
+            }
+            while (true) when (val m = canal.lire()) {
+                is Message.Envoi -> { modifier(m.modif); client.file.add(Message.Recu(m.modif.op)) }
+                Message.Signe -> client.file.add(Message.Signe)
+                else -> Unit
+            }
+        } catch (_: Exception) {
+            // Téléphone parti ou message illisible : la connexion se ferme, les données restent intactes.
+        } finally {
+            client?.let { clients.remove(it); presents() }
+            runCatching { prise.close() }
+        }
+    }
+
+    private fun presents() { _connectes.value = clients.map { it.appareil }.toSet() }
+
+    private fun codeValable() = synchronized(verrou) {
+        _invitation.value?.takeIf { it.expire > horloge() }?.code.also { if (it == null) _invitation.value = null }
+    }
+
+    private fun mauvaisCode() = synchronized(verrou) { if (++essais >= 5) _invitation.value = null }
+
+    private fun enregistrer(liste: List<Appareil>) {
+        fichierAppareils.ecrireSansRisque(json.encodeToString(liste))
+        _appareils.value = liste
+    }
+
+    companion object {
+        const val PORT = 47810
+        const val DUREE_CODE = 10 * 60_000L
+        internal const val SILENCE = 45_000
+    }
+}

@@ -1,0 +1,173 @@
+package maison.socle
+
+import java.io.File
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+
+enum class Lien { CHERCHE, CONNECTE, OUBLIE }
+
+@Serializable
+data class Adresse(val hote: String, val port: Int = Central.PORT)
+
+@Serializable
+private data class Fiche(val appareil: String, val cle: String, val foyer: String, val rev: Long = 0, val attente: List<Modif> = emptyList())
+
+class CodeRefuse : IOException("Code refusé")
+
+/**
+ * Téléphone : garde une copie des données pour rester lisible hors ligne. Les changements faits
+ * sans liaison attendent sur le disque et partent à la reconnexion.
+ */
+class Telephone(private val dossier: File, private val adresse: () -> Adresse?) : Noeud {
+    private val verrou = Any()
+    private val fichier = File(dossier, "fiche.json")
+    private val journal = Journal(File(dossier, "copie.jsonl"))
+    private var fiche = json.decodeFromString<Fiche>(fichier.readText())
+    private var confirmes = journal.lire().associateBy { it.cle }
+    private val etat = MutableStateFlow(vue())
+    override val docs: StateFlow<Map<Cle, Doc>> = etat.asStateFlow()
+    private val _lien = MutableStateFlow(Lien.CHERCHE)
+    val lien: StateFlow<Lien> = _lien.asStateFlow()
+    val enAttente: Int get() = synchronized(verrou) { fiche.attente.size }
+
+    private val aEnvoyer = LinkedBlockingQueue<Message>()
+    @Volatile private var canal: Canal? = null
+    @Volatile private var ferme = false
+    private val reveil = Object()
+
+    init {
+        thread(name = "telephone", isDaemon = true) {
+            var pause = 500L
+            while (!ferme) {
+                val debut = System.nanoTime()
+                val oublie = runCatching { adresse()?.let(::session) }.exceptionOrNull() is Oublie
+                if (ferme) break
+                if (oublie) { _lien.value = Lien.OUBLIE; break }
+                _lien.value = Lien.CHERCHE
+                pause = if (System.nanoTime() - debut > 5_000_000_000) 500 else (pause * 2).coerceAtMost(15_000)
+                synchronized(reveil) { if (!ferme) reveil.wait(pause) }
+            }
+        }
+    }
+
+    /** À appeler quand le réseau revient ou quand l'application repasse au premier plan. */
+    fun reessayer() = synchronized(reveil) { reveil.notifyAll() }
+
+    override fun modifier(modif: Modif) {
+        synchronized(verrou) {
+            sauver(fiche.copy(attente = fiche.attente + modif))
+            etat.value = vue()
+            aEnvoyer.add(Message.Envoi(modif))
+        }
+    }
+
+    override fun fermer() {
+        ferme = true
+        canal?.fermer()
+        reessayer()
+        synchronized(verrou) { journal.fermer() }
+    }
+
+    private fun session(a: Adresse) {
+        ouvrir(a, fiche.appareil, invitation = false) { Secret.lire(fiche.cle) }.use { (prise, c) ->
+            canal = c
+            val accueil = c.lire() as? Message.Accueil ?: throw IOException("Réponse inattendue")
+            val attente = synchronized(verrou) {
+                aEnvoyer.clear()
+                fiche.attente
+            }
+            c.envoyer(Message.Depuis(fiche.foyer.takeIf { it == accueil.foyer }, fiche.rev))
+            // Ce qui a été ajouté après la copie de `attente` est déjà dans la file ; un doublon est sans effet.
+            attente.forEach { c.envoyer(Message.Envoi(it)) }
+            val envoi = thread(name = "envoi", isDaemon = true) {
+                runCatching { while (true) c.envoyer(aEnvoyer.poll(15, TimeUnit.SECONDS) ?: Message.Signe) }
+                c.fermer()
+            }
+            try {
+                while (true) when (val m = c.lire()) {
+                    is Message.Lot -> { recevoir(m, accueil.foyer); _lien.value = Lien.CONNECTE }
+                    is Message.Recu -> synchronized(verrou) {
+                        sauver(fiche.copy(attente = fiche.attente.filter { it.op != m.op }))
+                        etat.value = vue()
+                    }
+                    else -> Unit
+                }
+            } finally {
+                prise.close()
+                envoi.interrupt()
+                envoi.join(2_000)
+            }
+        }
+    }
+
+    private fun recevoir(lot: Message.Lot, foyer: String) = synchronized(verrou) {
+        if (ferme) return@synchronized
+        if (lot.complet) {
+            confirmes = lot.docs.associateBy { it.cle }
+            journal.remplacer(lot.docs)
+        } else {
+            confirmes = confirmes + lot.docs.associateBy { it.cle }
+            journal.ajouter(lot.docs)
+        }
+        // Les données d'abord, le numéro ensuite : après une coupure on relit un lot, on n'en saute jamais.
+        sauver(fiche.copy(foyer = foyer, rev = lot.rev))
+        etat.value = vue()
+    }
+
+    private fun vue(): Map<Cle, Doc> =
+        fiche.attente.fold(confirmes) { m, modif -> m + (modif.cle to modif.appliquerA(m[modif.cle])) }
+
+    private fun sauver(f: Fiche) { fichier.ecrireSansRisque(json.encodeToString(f)); fiche = f }
+
+    private class Oublie : IOException()
+
+    private data class Ouvert(val prise: Socket, val canal: Canal) : AutoCloseable {
+        override fun close() { prise.close() }
+    }
+
+    companion object {
+        fun estInscrit(dossier: File) = File(dossier, "fiche.json").exists()
+
+        /** Première liaison avec le code affiché sur l'écran central. À appeler hors du fil principal. */
+        fun inscrire(dossier: File, adresse: Adresse, nom: String, code: String) {
+            val appareil = nouvelId()
+            val cle = Secret.texte(Secret.octets(32))
+            ouvrir(adresse, appareil, invitation = true) { Secret.depuisCode(code, it) }.use { (_, c) ->
+                c.envoyer(Message.Inscription(nom, cle))
+                val accueil = try { c.lire() as Message.Accueil } catch (e: IOException) { throw CodeRefuse() }
+                File(dossier, "copie.jsonl").delete()
+                File(dossier, "fiche.json").ecrireSansRisque(json.encodeToString(Fiche(appareil, cle, accueil.foyer)))
+            }
+        }
+
+        private fun ouvrir(a: Adresse, appareil: String, invitation: Boolean, cle: (ByteArray) -> ByteArray): Ouvert {
+            val prise = Socket()
+            try {
+                prise.tcpNoDelay = true
+                prise.connect(InetSocketAddress(a.hote, a.port), 4_000)
+                prise.soTimeout = Central.SILENCE
+                val alea = Secret.octets(16)
+                prise.ecrireClair(json.encodeToString(Bonjour(appareil, Secret.texte(alea), invitation)))
+                val r = json.decodeFromString<Reponse>(prise.lireClair())
+                when (r.refus) {
+                    null -> Unit
+                    "inconnu" -> throw Oublie()
+                    else -> throw CodeRefuse()
+                }
+                val aleaCentral = Secret.lire(r.alea)
+                return Ouvert(prise, Canal(prise, cle(aleaCentral), alea, aleaCentral, central = false))
+            } catch (e: Exception) {
+                prise.close()
+                throw e
+            }
+        }
+    }
+}
