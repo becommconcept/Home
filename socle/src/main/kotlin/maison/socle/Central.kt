@@ -3,6 +3,7 @@ package maison.socle
 import java.io.File
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -32,6 +33,8 @@ class Central(
     private val etat = MutableStateFlow(journal.lire().associateBy { it.cle })
     override val docs: StateFlow<Map<Cle, Doc>> = etat.asStateFlow()
     private var rev = etat.value.values.maxOfOrNull { it.rev } ?: 0L
+
+    override val fichiers = Fichiers(File(dossier, "fichiers")).also { it.nettoyer(etat.value.values, horloge()) }
 
     private val _appareils = MutableStateFlow(
         if (fichierAppareils.exists()) json.decodeFromString<List<Appareil>>(fichierAppareils.readText()) else emptyList(),
@@ -79,6 +82,14 @@ class Central(
         clients.forEach { it.file.add(Message.Lot(listOf(doc), rev)) }
     }
 
+    override fun joindre(octets: ByteArray) = fichiers.ajouter(octets).also(::distribuer)
+
+    /** L'écran central reçoit tous les fichiers sans les réclamer. */
+    override fun demander(id: String) = Unit
+
+    /** Un téléphone peut réclamer une photo avant que son auteur ait fini de l'envoyer : elle part dès son arrivée. */
+    private fun distribuer(id: String) = clients.forEach { if (it.attendus.remove(id)) it.file.addAll(fichiers.pieces(id)) }
+
     override fun fermer() {
         serveur.close()
         clients.forEach { it.canal.fermer() }
@@ -87,6 +98,7 @@ class Central(
 
     private class Client(val appareil: String, val canal: Canal) {
         val file = LinkedBlockingQueue<Message>()
+        val attendus: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
 
     private fun recevoir(prise: Socket) {
@@ -113,7 +125,7 @@ class Central(
                     enregistrer(_appareils.value.filter { it.id != bonjour.appareil } + Appareil(bonjour.appareil, m.nom, m.cle))
                 }
             }
-            canal.envoyer(Message.Accueil(foyer))
+            canal.envoyer(Message.Accueil(foyer, VERSION))
             val depuis = canal.lire() as? Message.Depuis ?: return
             client = Client(bonjour.appareil, canal)
             synchronized(verrou) {
@@ -130,8 +142,11 @@ class Central(
                 runCatching { while (true) canal.envoyer(client.file.poll(RYTHME, TimeUnit.SECONDS) ?: Message.Signe) }
                 canal.fermer()
             }
+            val reception = Reception(fichiers)
             while (true) when (val m = canal.lire()) {
                 is Message.Envoi -> { modifier(m.modif); client.file.add(Message.Recu(m.modif.op)) }
+                is Message.Piece -> reception.recevoir(m)?.let { client.file.add(Message.FichierRecu(it)); distribuer(it) }
+                is Message.Demande -> if (Fichiers.valide(m.id)) { client.attendus.add(m.id); if (fichiers.lire(m.id) != null) distribuer(m.id) }
                 else -> Unit
             }
         } catch (_: Exception) {
@@ -157,6 +172,8 @@ class Central(
 
     companion object {
         const val PORT = 47810
+        /** 2 : photos et sons. */
+        private const val VERSION = 2
         const val DUREE_CODE = 10 * 60_000L
         internal const val SILENCE = 130_000
         private const val RYTHME = 50L

@@ -1,6 +1,7 @@
 package maison.socle
 
 import java.io.File
+import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
@@ -64,6 +65,35 @@ class LiaisonTest {
         attendre("fusion") { c2.lait()?.texte("nom") == "Lait entier" && c2.docs.value.deType("article").size == 2 && a2.enAttente == 0 }
         attendre("retour") { a2.lait()?.nombre("quantite") == 2L }
         assertEquals("Lait entier", a2.lait()?.texte("nom"))
+    }
+
+    @Test fun `une photo arrive entiere meme envoyee hors ligne ou reclamee trop tot`() {
+        val c = central(); val a = telephone(c, "a"); val b = telephone(c, "b")
+        val photo = ByteArray(300_000) { (it * 31 % 251).toByte() }
+        attendre("liaison") { a.lien.value == Lien.CONNECTE && b.lien.value == Lien.CONNECTE }
+        b.demander(Fichiers.empreinte(photo))
+        val id = a.joindre(photo)
+        attendre("central") { c.fichiers.lire(id) != null }
+        attendre("b") { b.fichiers.lire(id)?.readBytes().contentEquals(photo) }
+        val port = c.port; c.fermer()
+        attendre("coupure") { a.lien.value == Lien.CHERCHE }
+        val son = a.joindre(byteArrayOf(1, 2, 3))
+        a.fermer()
+        val c2 = central(port); telephone(c2, "a")
+        attendre("envoi au retour") { c2.fichiers.lire(son) != null }
+        val d = c2.joindre(byteArrayOf(9)); b.demander(d); b.reessayer()
+        attendre("depuis l'écran central") { b.reessayer(); b.fichiers.lire(d) != null }
+    }
+
+    @Test fun `un fichier abime ou mal nomme est refuse et les anciens non cites sont retires`() {
+        val f = Fichiers(File(base, "f"))
+        val r = Reception(f)
+        assertFailsWith<IOException> { r.recevoir(Message.Piece("../x", 0, 1, "AA==")) }
+        assertFailsWith<IOException> { r.recevoir(Message.Piece("0".repeat(64), 0, 1, "AA==")) }
+        val a = f.ajouter(byteArrayOf(1)); val b = f.ajouter(byteArrayOf(2))
+        val docs = listOf(Doc("profil", "1", mapOf("photo" to kotlinx.serialization.json.JsonPrimitive(a))))
+        f.nettoyer(docs, System.currentTimeMillis()); assertEquals(setOf(a, b), f.presents.value)
+        f.nettoyer(docs, System.currentTimeMillis() + 2 * 86_400_000L); assertEquals(setOf(a), f.presents.value)
     }
 
     @Test fun `le second chemin prend le relais`() {

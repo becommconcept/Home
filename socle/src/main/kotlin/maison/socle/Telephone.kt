@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,7 +18,10 @@ enum class Lien { CHERCHE, CONNECTE, OUBLIE }
 data class Adresse(val hote: String, val port: Int = Central.PORT)
 
 @Serializable
-private data class Fiche(val appareil: String, val cle: String, val foyer: String, val rev: Long = 0, val attente: List<Modif> = emptyList())
+private data class Fiche(
+    val appareil: String, val cle: String, val foyer: String, val rev: Long = 0, val attente: List<Modif> = emptyList(),
+    val envois: List<String> = emptyList(),
+)
 
 class CodeRefuse : IOException("Code refusé")
 
@@ -33,6 +37,9 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
     private var confirmes = journal.lire().associateBy { it.cle }
     private val etat = MutableStateFlow(vue())
     override val docs: StateFlow<Map<Cle, Doc>> = etat.asStateFlow()
+    override val fichiers = Fichiers(File(dossier, "fichiers")).also { it.nettoyer(etat.value.values, System.currentTimeMillis()) }
+    private val voulus: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    @Volatile private var avecFichiers = false
     private val _lien = MutableStateFlow(Lien.CHERCHE)
     val lien: StateFlow<Lien> = _lien.asStateFlow()
     private val _voie = MutableStateFlow<Adresse?>(null)
@@ -88,6 +95,19 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
         }
     }
 
+    override fun joindre(octets: ByteArray): String {
+        val id = fichiers.ajouter(octets)
+        synchronized(verrou) {
+            sauver(fiche.copy(envois = fiche.envois - id + id))
+            if (avecFichiers) aEnvoyer.addAll(fichiers.pieces(id))
+        }
+        return id
+    }
+
+    override fun demander(id: String) {
+        if (fichiers.lire(id) == null && voulus.add(id) && avecFichiers) aEnvoyer.add(Message.Demande(id))
+    }
+
     override fun fermer() {
         ferme = true
         canal?.fermer()
@@ -101,6 +121,11 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
             val accueil = c.lire() as? Message.Accueil ?: throw IOException("Réponse inattendue")
             val attente = synchronized(verrou) {
                 aEnvoyer.clear()
+                avecFichiers = accueil.version >= 2
+                if (avecFichiers) {
+                    voulus.forEach { aEnvoyer.add(Message.Demande(it)) }
+                    fiche.envois.forEach { aEnvoyer.addAll(fichiers.pieces(it)) }
+                }
                 fiche.attente
             }
             c.envoyer(Message.Depuis(fiche.foyer.takeIf { it == accueil.foyer }, fiche.rev))
@@ -110,6 +135,7 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
                 runCatching { while (true) c.envoyer(aEnvoyer.take()) }
                 c.fermer()
             }
+            val reception = Reception(fichiers)
             try {
                 while (true) when (val m = c.lire()) {
                     is Message.Lot -> { recevoir(m, accueil.foyer); _voie.value = a; _lien.value = Lien.CONNECTE }
@@ -117,10 +143,13 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
                         sauver(fiche.copy(attente = fiche.attente.filter { it.op != m.op }))
                         etat.value = vue()
                     }
+                    is Message.Piece -> reception.recevoir(m)?.let(voulus::remove)
+                    is Message.FichierRecu -> synchronized(verrou) { sauver(fiche.copy(envois = fiche.envois - m.id)) }
                     Message.Signe -> aEnvoyer.add(Message.Signe)
                     else -> Unit
                 }
             } finally {
+                avecFichiers = false
                 prise.close()
                 envoi.interrupt()
                 envoi.join(2_000)

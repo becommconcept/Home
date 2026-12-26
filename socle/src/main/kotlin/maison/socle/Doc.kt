@@ -1,6 +1,7 @@
 package maison.socle
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -20,6 +21,8 @@ data class Doc(
     val cle get() = Cle(type, id)
     fun texte(nom: String): String = (champs[nom] as? JsonPrimitive)?.contentOrNull ?: ""
     fun oui(nom: String): Boolean = (champs[nom] as? JsonPrimitive)?.booleanOrNull ?: false
+    fun a(nom: String): Boolean = nom in champs
+    fun liste(nom: String): List<String> = (champs[nom] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
     fun nombre(nom: String): Long = (champs[nom] as? JsonPrimitive)?.longOrNull ?: 0
 }
 

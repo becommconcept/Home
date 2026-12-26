@@ -39,10 +39,12 @@ class Journal(private val fichier: File) {
 }
 
 /** Écrit à côté puis renomme : le fichier est toujours l'ancien ou le nouveau, jamais un mélange. */
-fun File.ecrireSansRisque(texte: String) {
+fun File.ecrireSansRisque(texte: String) = ecrireOctets(texte.toByteArray())
+
+fun File.ecrireOctets(octets: ByteArray) {
     parentFile?.mkdirs()
     val temp = File(parentFile, "$name.tmp")
-    FileOutputStream(temp).use { it.write(texte.toByteArray()); it.fd.sync() }
+    FileOutputStream(temp).use { it.write(octets); it.fd.sync() }
     check(temp.renameTo(this)) { "Impossible d'écrire $name" }
 }
 

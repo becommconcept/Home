@@ -27,12 +27,16 @@ data class Reponse(val alea: String = "", val refus: String? = null)
 sealed interface Message {
     /** Première liaison : l'appareil transmet sa clé, chiffrée avec le code affiché sur l'écran central. */
     @Serializable @SerialName("inscription") data class Inscription(val nom: String, val cle: String) : Message
-    @Serializable @SerialName("accueil") data class Accueil(val foyer: String) : Message
+    @Serializable @SerialName("accueil") data class Accueil(val foyer: String, val version: Int = 1) : Message
     @Serializable @SerialName("depuis") data class Depuis(val foyer: String?, val rev: Long) : Message
     /** `complet` : l'appareil remplace tout ce qu'il connaît. */
     @Serializable @SerialName("lot") data class Lot(val docs: List<Doc>, val rev: Long, val complet: Boolean = false) : Message
     @Serializable @SerialName("modif") data class Envoi(val modif: Modif) : Message
     @Serializable @SerialName("recu") data class Recu(val op: String) : Message
+    /** Morceau d'une photo ou d'un son, dans l'ordre. À partir de la version 2 de l'écran central. */
+    @Serializable @SerialName("piece") data class Piece(val id: String, val debut: Int, val total: Int, val donnees: String) : Message
+    @Serializable @SerialName("fichier") data class FichierRecu(val id: String) : Message
+    @Serializable @SerialName("demande") data class Demande(val id: String) : Message
     @Serializable @SerialName("signe") data object Signe : Message
 }
 
