@@ -4,6 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -151,5 +156,17 @@ class EcransTest {
         }
         photo("tab-reglages")
         regle.onNodeWithText("Nouveau code").performClick(); assertTrue(invite)
+    }
+
+    @Test fun reglagesAvis() {
+        var r by androidx.compose.runtime.mutableStateOf(maison.regles.ReglageAvis())
+        regle.setContent {
+            Theme(false, false, heure) {
+                androidx.compose.foundation.layout.Column(Modifier.background(c.fond).padding(20.dp)) { ChoixAvis(r, { r = it }, true, false, {}) {} }
+            }
+        }
+        photo("tel-avis")
+        regle.onNodeWithText("2 h").performClick(); assertEquals(120, r.rappel)
+        regle.onNodeWithText("Messages dès leur arrivée").performClick(); assertTrue(!r.messages)
     }
 }

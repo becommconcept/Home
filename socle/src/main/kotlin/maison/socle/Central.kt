@@ -5,6 +5,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -125,12 +126,12 @@ class Central(
                 presents()
             }
             thread(name = "envoi", isDaemon = true) {
-                runCatching { while (true) canal.envoyer(client.file.take()) }
+                // L'écran central, sur secteur, donne le rythme : un téléphone endormi n'est réveillé que par ce qu'il reçoit.
+                runCatching { while (true) canal.envoyer(client.file.poll(RYTHME, TimeUnit.SECONDS) ?: Message.Signe) }
                 canal.fermer()
             }
             while (true) when (val m = canal.lire()) {
                 is Message.Envoi -> { modifier(m.modif); client.file.add(Message.Recu(m.modif.op)) }
-                Message.Signe -> client.file.add(Message.Signe)
                 else -> Unit
             }
         } catch (_: Exception) {
@@ -157,6 +158,7 @@ class Central(
     companion object {
         const val PORT = 47810
         const val DUREE_CODE = 10 * 60_000L
-        internal const val SILENCE = 45_000
+        internal const val SILENCE = 75_000
+        private const val RYTHME = 25L
     }
 }

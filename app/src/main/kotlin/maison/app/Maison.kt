@@ -32,6 +32,8 @@ class Maison : Application() {
     private val _coupes = MutableStateFlow(emptySet<String>())
     val modulesCoupes: StateFlow<Set<String>> = _coupes.asStateFlow()
 
+    val avis by lazy { Avis(this) }
+
     override fun onCreate() {
         super.onCreate()
         _moi.value = prefs.getString("moi", null)
@@ -58,7 +60,7 @@ class Maison : Application() {
         Handler(Looper.getMainLooper()).post { demarrerTelephone() }
     }
 
-    fun choisirProfil(id: String?) { prefs.edit().putString("moi", id).apply(); _moi.value = id }
+    fun choisirProfil(id: String?) { avis.oublier(); prefs.edit().putString("moi", id).apply(); _moi.value = id }
 
     fun activer(module: String, oui: Boolean) {
         val suite = if (oui) _coupes.value - module else _coupes.value + module
@@ -69,6 +71,9 @@ class Maison : Application() {
     /** Le téléphone n'est plus reconnu : il revient à la saisie du code. Ses données partagées restent sur l'écran central. */
     fun quitterFoyer() {
         _noeud.value?.fermer()
+        avis.arreter()
+        avis.oublier()
+        ServiceLiaison.arreter(this)
         decouverte.arreter()
         dossierTelephone.deleteRecursively()
         prefs.edit().remove("role").remove("moi").remove("adresse").apply()
@@ -84,12 +89,14 @@ class Maison : Application() {
 
     private fun demarrerTelephone() {
         decouverte.chercher()
-        _noeud.value = Telephone(dossierTelephone) {
+        val n = Telephone(dossierTelephone) {
             // L'adresse trouvée sur le réseau l'emporte : celle de l'écran central peut changer.
             val vue = decouverte.trouve.value
             if (vue != null) prefs.edit().putString("adresse", json.encodeToString(vue)).apply()
             vue ?: prefs.getString("adresse", null)?.let { json.decodeFromString<Adresse>(it) }
         }
+        _noeud.value = n
+        avis.suivre(n)
     }
 }
 

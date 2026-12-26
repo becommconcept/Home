@@ -35,6 +35,8 @@ interface ModuleApp {
     @get:DrawableRes val icone: Int
     /** Résumé en une ou deux lignes pour l'accueil. */
     fun resume(x: Contexte): Pair<String, String>
+    /** Ce qui attend la personne de ce téléphone et mérite un rappel régulier. */
+    fun attente(x: Contexte): List<String> = emptyList()
     @Composable fun Ecran(x: Contexte)
 }
 

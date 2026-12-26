@@ -1,0 +1,191 @@
+package maison.app
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import maison.app.modules.MessagesApp
+import maison.regles.ReglageAvis
+import maison.regles.SuiviMessages
+import maison.socle.Lien
+import maison.socle.Noeud
+import maison.socle.Role
+import maison.socle.Telephone
+import maison.socle.json
+
+/** Notifications d'un téléphone : chaque message dès son arrivée, puis un rappel régulier de ce qui reste en attente. */
+class Avis(private val app: Maison, private val horloge: () -> Long = System::currentTimeMillis) {
+    private val prefs = app.getSharedPreferences("avis", Context.MODE_PRIVATE)
+    private val systeme = app.getSystemService(NotificationManager::class.java)
+
+    private val _reglage = MutableStateFlow(lire("reglage") ?: ReglageAvis())
+    val reglage: StateFlow<ReglageAvis> = _reglage.asStateFlow()
+    private var suivi = lire<SuiviMessages>("suivi") ?: SuiviMessages()
+    private var dernierRappel = prefs.getLong("rappel", 0)
+    private var texteRappel = ""
+
+    private val _aOuvrir = MutableStateFlow<String?>(null)
+    val aOuvrir: StateFlow<String?> = _aOuvrir.asStateFlow()
+    private var page: String? = null
+    private var devant = false
+
+    private var telephone: Noeud? = null
+    private var lien: StateFlow<Lien>? = null
+    private var ecoute: Job? = null
+
+    init {
+        fun canal(id: String, nom: String, importance: Int) = systeme.createNotificationChannel(NotificationChannel(id, nom, importance))
+        canal(MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH)
+        canal(RAPPELS, "Rappels", NotificationManager.IMPORTANCE_DEFAULT)
+        canal(DISCRET, "Pendant les heures de silence", NotificationManager.IMPORTANCE_LOW)
+    }
+
+    fun suivre(t: Telephone) = suivre(t, t.lien)
+
+    internal fun suivre(n: Noeud, l: StateFlow<Lien>) {
+        arreter()
+        telephone = n
+        lien = l
+        ecoute = CoroutineScope(Dispatchers.Main).launch {
+            combine(n.docs, l, app.moi, app.modulesCoupes, _reglage) { _, _, _, _, _ -> }.collect { examiner() }
+        }
+    }
+
+    fun arreter() {
+        ecoute?.cancel()
+        telephone = null
+        systeme.cancel(ID_MESSAGES)
+        systeme.cancel(ID_RAPPEL)
+        alarmes().cancel(reveil())
+    }
+
+    /** Un autre profil repart de zéro : l'historique ne doit pas être annoncé comme nouveau. */
+    fun oublier() { retenir(SuiviMessages()) }
+
+    fun regler(r: ReglageAvis) { prefs.edit().putString("reglage", json.encodeToString(r)).apply(); _reglage.value = r }
+
+    fun voir(id: String) { page = id; _aOuvrir.value = null; examiner() }
+
+    fun affichee(oui: Boolean) { devant = oui; examiner() }
+
+    fun ouvrir(id: String) { _aOuvrir.value = id }
+
+    /** À appeler sur le fil principal. Sans effet s'il n'y a rien de nouveau. */
+    fun examiner() {
+        val n = telephone ?: return
+        val moi = app.moi.value ?: return
+        val maintenant = horloge()
+        val zone = ZoneId.systemDefault()
+        val r = _reglage.value
+        val x = Contexte(n, n.docs.value, Role.TELEPHONE, moi, Instant.ofEpochMilli(maintenant).atZone(zone).toLocalDate())
+        val modules = modulesPour(Role.TELEPHONE, app.modulesCoupes.value)
+
+        val recus = if (MessagesApp in modules) SuiviMessages.recus(x.docs, moi) else emptyList()
+        if (suivi.vierge) {
+            // Tant que la première copie n'est pas arrivée, l'historique est inconnu.
+            if (lien?.value != Lien.CONNECTE) return
+            retenir(suivi.toutLu(recus))
+            rappele(maintenant)
+        }
+        val nouveaux = suivi.nouveaux(recus)
+        val lit = devant && page == MessagesApp.module.id
+        if (lit) retenir(suivi.toutLu(recus)) else retenir(suivi.signaler(recus))
+        val nonLus = suivi.nonLus(recus)
+        if (nonLus.isEmpty()) systeme.cancel(ID_MESSAGES)
+        else if (nouveaux.isNotEmpty() && r.messages) {
+            val lignes = nonLus.map { MessagesApp.ligne(x, it) }
+            notifier(
+                ID_MESSAGES, if (r.enSilence(maintenant, zone)) DISCRET else MESSAGES, MessagesApp.module.id,
+                if (lignes.size == 1) "Nouveau message" else "${lignes.size} messages non lus", lignes,
+            )
+            rappele(maintenant)
+        }
+
+        val attente = listOfNotNull(
+            when (nonLus.size) { 0 -> null; 1 -> "1 message non lu"; else -> "${nonLus.size} messages non lus" },
+        ) + modules.flatMap { it.attente(x) }
+        rappeler(attente, nonLus.isNotEmpty(), r, maintenant, zone)
+        programmer(attente.isNotEmpty(), r, maintenant)
+    }
+
+    private fun rappeler(attente: List<String>, messages: Boolean, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        if (attente.isEmpty() || r.rappel == 0) { systeme.cancel(ID_RAPPEL); return }
+        val du = r.rappelDu(dernierRappel, maintenant, zone) && !devant
+        val affiche = systeme.activeNotifications.any { it.id == ID_RAPPEL }
+        // Entre deux rappels, une liste qui change se met à jour sans bruit.
+        if (!du && !(affiche && texteRappel != attente.toString())) return
+        texteRappel = attente.toString()
+        val page = if (messages) MessagesApp.module.id else "taches"
+        notifier(ID_RAPPEL, RAPPELS, page, if (attente.size == 1) "À ne pas oublier" else "${attente.size} choses en attente", attente, muet = !du)
+        if (du) rappele(maintenant)
+    }
+
+    private fun notifier(id: Int, canal: String, page: String, titre: String, lignes: List<String>, muet: Boolean = false) {
+        if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) return
+        val ouvrir = PendingIntent.getActivity(
+            app, id, Intent(app, Principale::class.java).putExtra(PAGE, page), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val style = NotificationCompat.InboxStyle().also { s -> lignes.takeLast(6).forEach(s::addLine) }
+        // Sans ce court maintien, le téléphone peut se rendormir avant l'affichage.
+        app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "maison:avis").acquire(3_000)
+        systeme.notify(
+            id,
+            NotificationCompat.Builder(app, canal)
+                .setSmallIcon(R.drawable.ic_maison)
+                .setContentTitle(titre)
+                .setContentText(if (canal == RAPPELS) lignes.joinToString() else lignes.last())
+                .setStyle(if (lignes.size == 1) NotificationCompat.BigTextStyle().bigText(lignes[0]) else style)
+                .setCategory(if (canal == RAPPELS) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE)
+                .setContentIntent(ouvrir)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(muet)
+                .build(),
+        )
+    }
+
+    /** Réveil au plus tard dans un quart d'heure : il vérifie la liaison et déclenche le rappel s'il est dû. */
+    private fun programmer(attente: Boolean, r: ReglageAvis, maintenant: Long) {
+        val liaison = maintenant + 15 * 60_000L
+        val rappel = dernierRappel + r.rappel * 60_000L
+        val quand = if (attente && r.rappel > 0 && rappel > maintenant) minOf(liaison, rappel) else liaison
+        alarmes().setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quand, reveil())
+    }
+
+    private fun alarmes() = app.getSystemService(AlarmManager::class.java)
+    private fun reveil() = PendingIntent.getBroadcast(app, 0, Intent(app, Reveil::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun rappele(quand: Long) { dernierRappel = quand; prefs.edit().putLong("rappel", quand).apply() }
+
+    private fun retenir(s: SuiviMessages) {
+        if (s == suivi) return
+        suivi = s
+        prefs.edit().putString("suivi", json.encodeToString(s)).apply()
+    }
+
+    private inline fun <reified T> lire(nom: String): T? =
+        prefs.getString(nom, null)?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() }
+
+    companion object {
+        const val PAGE = "page"
+        internal const val ID_MESSAGES = 10
+        internal const val ID_RAPPEL = 11
+        internal const val MESSAGES = "messages"
+        internal const val RAPPELS = "rappels"
+        internal const val DISCRET = "discret"
+    }
+}

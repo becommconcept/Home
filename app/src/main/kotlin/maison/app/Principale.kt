@@ -28,15 +28,32 @@ class Principale : ComponentActivity() {
                     else -> Racine(maison, n)
                 }
             }
-            val avis = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-            LaunchedEffect(noeud is Central) {
-                if (noeud !is Central) return@LaunchedEffect
-                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                startForegroundService(Intent(this@Principale, ServiceCentral::class.java))
-                if (Build.VERSION.SDK_INT >= 33) avis.launch(Manifest.permission.POST_NOTIFICATIONS)
+            val accord = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { demanderFond() }
+            LaunchedEffect(noeud) {
+                if (noeud == null) return@LaunchedEffect
+                if (noeud is Central) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                ServiceLiaison.demarrer(this@Principale)
+                if (Build.VERSION.SDK_INT >= 33) accord.launch(Manifest.permission.POST_NOTIFICATIONS) else demanderFond()
             }
         }
+        if (savedInstanceState == null) suivre(intent)
     }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); suivre(intent) }
+
+    private fun suivre(intent: Intent) { intent.getStringExtra(Avis.PAGE)?.let(maison.avis::ouvrir) }
+
+    /** Demandé une seule fois ; le réglage reste accessible ensuite. */
+    private fun demanderFond() {
+        val prefs = getSharedPreferences("appareil", MODE_PRIVATE)
+        if (maison.noeud.value !is Telephone || prefs.getBoolean("fond", false) || Fond.permis(this)) return
+        prefs.edit().putBoolean("fond", true).apply()
+        Fond.demander(this)
+    }
+
+    override fun onStart() { super.onStart(); maison.avis.affichee(true) }
+
+    override fun onStop() { maison.avis.affichee(false); super.onStop() }
 
     override fun onResume() {
         super.onResume()

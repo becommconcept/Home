@@ -53,6 +53,9 @@ object MessagesApp : ModuleApp {
 
     private fun auteur(x: Contexte, m: Doc) = if (m.oui("auto")) "Message automatique" else x.nom(m.texte("auteur"))
 
+    /** Une ligne de notification. */
+    fun ligne(x: Contexte, m: Doc) = if (m.oui("auto")) m.texte("texte") else "${x.nom(m.texte("auteur"))} : ${m.texte("texte")}"
+
     private fun quand(m: Doc, aujourdhui: LocalDate): String {
         val t = Instant.ofEpochMilli(m.nombre("quand")).atZone(ZoneId.systemDefault())
         return DateTimeFormatter.ofPattern(if (t.toLocalDate() == aujourdhui) "HH:mm" else "dd/MM 'à' HH:mm").format(t)

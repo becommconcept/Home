@@ -44,6 +44,7 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
                     aConfirmer = Triple("Retirer $nom ?", "La personne disparaît des arrivées et des tâches, sur tous les appareils.") { x.noeud.supprimer("profil", id) }
                 }
             }
+            if (x.role == Role.TELEPHONE) ReglagesAvis(app.avis)
             ModulesActifs(x.role, coupes, app::activer)
             if (x.role == Role.TELEPHONE) Section("Profil") {
                 Corps(x.moi?.let(x::nom).orEmpty())
@@ -62,7 +63,7 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
 }
 
 @Composable
-private fun Section(titre: String, contenu: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(d(16, 10))) { Titre(titre); contenu() }
+fun Section(titre: String, contenu: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(d(16, 10))) { Titre(titre); contenu() }
 
 @Composable
 fun Appareils(

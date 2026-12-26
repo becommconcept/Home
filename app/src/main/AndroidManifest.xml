@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- Pas de sauvegarde dans le cloud : les clés de liaison restent sur l'appareil. -->
     <application
         android:name=".Maison"
@@ -29,8 +32,14 @@
             </intent-filter>
         </activity>
         <service
-            android:name=".ServiceCentral"
+            android:name=".ServiceLiaison"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <receiver android:name=".Reveil" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

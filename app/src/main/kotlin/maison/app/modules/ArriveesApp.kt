@@ -8,10 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +20,7 @@ import maison.app.Carte
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Espace
+import maison.app.Horloge
 import maison.app.LocalMaintenant
 import maison.app.ModuleApp
 import maison.app.Note
@@ -123,17 +120,5 @@ object ArriveesApp : ModuleApp {
         jour?.let { j ->
             Horloge(Arrivees.habituelle(x.docs, p.id, j) ?: (18 * 60), { jour = null }) { Arrivees.regler(x.noeud, p.id, j, it); jour = null }
         }
-    }
-
-    @OptIn(ExperimentalMaterial3Api::class)
-    @Composable
-    private fun Horloge(depart: Int, fermer: () -> Unit, choisir: (Int) -> Unit) {
-        val etat = rememberTimePickerState(depart / 60, depart % 60, is24Hour = true)
-        AlertDialog(
-            fermer,
-            confirmButton = { Bouton("Valider", fort = true) { choisir(etat.hour * 60 + etat.minute) } },
-            dismissButton = { Bouton("Annuler", clic = fermer) },
-            text = { TimePicker(etat) },
-        )
     }
 }

@@ -5,7 +5,6 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,7 +87,7 @@ class Telephone(private val dossier: File, private val adresse: () -> Adresse?) 
             // Ce qui a été ajouté après la copie de `attente` est déjà dans la file ; un doublon est sans effet.
             attente.forEach { c.envoyer(Message.Envoi(it)) }
             val envoi = thread(name = "envoi", isDaemon = true) {
-                runCatching { while (true) c.envoyer(aEnvoyer.poll(15, TimeUnit.SECONDS) ?: Message.Signe) }
+                runCatching { while (true) c.envoyer(aEnvoyer.take()) }
                 c.fermer()
             }
             try {
@@ -98,6 +97,7 @@ class Telephone(private val dossier: File, private val adresse: () -> Adresse?) 
                         sauver(fiche.copy(attente = fiche.attente.filter { it.op != m.op }))
                         etat.value = vue()
                     }
+                    Message.Signe -> aEnvoyer.add(Message.Signe)
                     else -> Unit
                 }
             } finally {

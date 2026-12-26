@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,12 +65,16 @@ fun Racine(app: Maison, noeud: Noeud) {
     if (role == Role.TELEPHONE && x.profils.none { it.id == moi }) {
         return ChoixProfil(x, lien == Lien.CONNECTE, app::choisirProfil)
     }
-    Navigation(x, modulesPour(role, coupes), lien) { retour -> Reglages(app, x, coupes, retour) }
+    val demande by app.avis.aOuvrir.collectAsState()
+    Navigation(x, modulesPour(role, coupes), lien, demande = demande, vue = app.avis::voir) { retour -> Reglages(app, x, coupes, retour) }
 }
 
 @Composable
-fun Navigation(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String = ACCUEIL, reglages: @Composable (() -> Unit) -> Unit) {
+fun Navigation(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String = ACCUEIL, demande: String? = null, vue: (String) -> Unit = {}, reglages: @Composable (() -> Unit) -> Unit) {
     var page by rememberSaveable { mutableStateOf(depart) }
+    // Page demandée en touchant une notification.
+    LaunchedEffect(demande) { if (modules.any { it.module.id == demande }) page = demande!! }
+    LaunchedEffect(page) { vue(page) }
     val retour = { page = modules.find { it.module.id == page }?.let { m -> m.module.onglet.name.takeIf { o -> plusieurs(modules, o) } } ?: ACCUEIL }
     BackHandler(page != ACCUEIL) { retour() }
     if (page == REGLAGES) return reglages { page = ACCUEIL }

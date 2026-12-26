@@ -61,6 +61,10 @@ object TachesApp : ModuleApp {
         }
     }
 
+    override fun attente(x: Contexte) = Taches.du(x.docs, x.aujourdhui)
+        .filter { !Taches.faite(it, x.aujourdhui) && it.texte("qui").let { qui -> qui.isEmpty() || qui == x.moi } }
+        .map { it.texte("nom") }
+
     @Composable
     override fun Ecran(x: Contexte) {
         var ajout by rememberSaveable { mutableStateOf(false) }

@@ -1,0 +1,103 @@
+package maison.app
+
+import android.app.NotificationManager
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import java.nio.file.Files
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
+import maison.regles.Taches
+import maison.socle.Central
+import maison.socle.Lien
+import maison.socle.ecrire
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AvisTest {
+    private val app: Maison = ApplicationProvider.getApplicationContext()
+    private val systeme = app.getSystemService(NotificationManager::class.java)
+    private val dossier = Files.createTempDirectory("avis").toFile()
+    private val foyer = Central(dossier, 0)
+    private val lien = MutableStateFlow(Lien.CHERCHE)
+    private var maintenant = a(10, 0)
+    private lateinit var avis: Avis
+
+    private fun a(h: Int, m: Int) = LocalDate.of(2026, 12, 26).atTime(h, m).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private fun avis(id: Int) = shadowOf(systeme).getNotification(id)
+    private fun titre(id: Int) = avis(id)?.extras?.getCharSequence("android.title")?.toString()
+    private fun texte(id: Int) = avis(id)?.extras?.getCharSequence("android.text")?.toString()
+    private fun suite() = shadowOf(Looper.getMainLooper()).idle()
+    private fun ecrire(id: String, auteur: String, texte: String) { foyer.ecrire("message", id, "texte" to texte, "auteur" to auteur, "quand" to maintenant); suite() }
+
+    @Before fun preparer() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        app.choisirProfil("1")
+        foyer.ecrire("profil", "1", "nom" to "Prénom 1"); foyer.ecrire("profil", "2", "nom" to "Prénom 2")
+        foyer.ecrire("message", "vieux", "texte" to "Ancien", "auteur" to "2", "quand" to 1)
+        avis = Avis(app) { maintenant }
+        avis.suivre(foyer, lien); suite()
+        lien.value = Lien.CONNECTE; suite()
+    }
+
+    @After fun ranger() { avis.arreter(); foyer.fermer(); dossier.deleteRecursively() }
+
+    @Test fun `un message arrive tout de suite, l historique et les miens non`() {
+        assertNull(avis(Avis.ID_MESSAGES))
+        ecrire("a", "1", "De moi"); assertNull(avis(Avis.ID_MESSAGES))
+        ecrire("b", "2", "J’arrive")
+        assertEquals("Prénom 2 : J’arrive", texte(Avis.ID_MESSAGES))
+        assertEquals(Avis.MESSAGES, avis(Avis.ID_MESSAGES).channelId)
+        ecrire("c", "2", "Presque"); assertEquals("2 messages non lus", titre(Avis.ID_MESSAGES))
+        avis.affichee(true); avis.voir("messages"); assertNull(avis(Avis.ID_MESSAGES))
+        ecrire("d", "2", "Vu en direct"); assertNull(avis(Avis.ID_MESSAGES))
+        avis.affichee(false); ecrire("e", "2", "Encore"); assertNotNull(avis(Avis.ID_MESSAGES))
+    }
+
+    @Test fun `la nuit le message est discret et le rappel attend le matin`() {
+        maintenant = a(23, 0); ecrire("b", "2", "Bonne nuit")
+        assertEquals(Avis.DISCRET, avis(Avis.ID_MESSAGES).channelId)
+        maintenant += 2 * 3_600_000; avis.examiner(); assertNull(avis(Avis.ID_RAPPEL))
+        maintenant += 6 * 3_600_000 + 1; avis.examiner(); assertEquals("1 message non lu", texte(Avis.ID_RAPPEL))
+    }
+
+    @Test fun `le rappel revient a la frequence choisie jusqu a ce que ce soit fait`() {
+        avis.regler(avis.reglage.value.copy(rappel = 30))
+        foyer.ecrire(Taches.TYPE, "t", "nom" to "Poubelles", "jour" to 6, "qui" to "1")
+        foyer.ecrire(Taches.TYPE, "u", "nom" to "Pour un autre", "jour" to 6, "qui" to "2"); suite()
+        assertNull(avis(Avis.ID_RAPPEL))
+        maintenant += 30 * 60_000; avis.examiner(); assertEquals("Poubelles", texte(Avis.ID_RAPPEL))
+        systeme.cancel(Avis.ID_RAPPEL)
+        maintenant += 29 * 60_000; avis.examiner(); assertNull(avis(Avis.ID_RAPPEL))
+        maintenant += 60_000; avis.examiner(); assertNotNull(avis(Avis.ID_RAPPEL))
+        foyer.ecrire(Taches.TYPE, "t", "fait" to "2026-12-26"); suite(); assertNull(avis(Avis.ID_RAPPEL))
+    }
+
+    @Test fun `tout peut etre coupe`() {
+        avis.regler(avis.reglage.value.copy(messages = false, rappel = 0)); suite()
+        ecrire("b", "2", "Silence"); maintenant += 7_200_000; avis.examiner()
+        assertTrue(shadowOf(systeme).allNotifications.isEmpty())
+    }
+
+    @Test fun `le reveil relance le service apres un redemarrage`() {
+        val filtre = app.packageManager.queryBroadcastReceivers(android.content.Intent(android.content.Intent.ACTION_BOOT_COMPLETED).setPackage(app.packageName), 0)
+        assertFalse(filtre.isEmpty())
+        val s = org.robolectric.Robolectric.buildService(ServiceLiaison::class.java).create()
+        app.getSharedPreferences("appareil", 0).edit().putString("role", "TELEPHONE").commit()
+        s.startCommand(0, 1)
+        assertNotNull(shadowOf(s.get()).lastForegroundNotification)
+        s.destroy()
+    }
+}

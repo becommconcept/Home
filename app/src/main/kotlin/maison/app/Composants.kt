@@ -28,8 +28,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,3 +181,15 @@ fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = nul
 
 @Composable fun Vide(texte: String) = Note(texte, Modifier.padding(vertical = d(20, 12)))
 @Composable fun Espace(central: Int, tel: Int) = Spacer(Modifier.size(d(central, tel)))
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Horloge(depart: Int, fermer: () -> Unit, choisir: (Int) -> Unit) {
+    val etat = rememberTimePickerState(depart / 60, depart % 60, is24Hour = true)
+    AlertDialog(
+        fermer,
+        confirmButton = { Bouton("Valider", fort = true) { choisir(etat.hour * 60 + etat.minute) } },
+        dismissButton = { Bouton("Annuler", clic = fermer) },
+        text = { TimePicker(etat) },
+    )
+}

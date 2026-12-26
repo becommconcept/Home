@@ -50,4 +50,44 @@ class ReglesTest {
         assertFalse(nuit("15:51")); assertTrue(nuit("16:05"))
         assertFalse(Soleil.estCouche(Instant.parse("2026-06-21T19:30:00Z"), 48.85, 2.35))
     }
+
+    @Test fun `les rappels suivent la frequence et le silence de nuit`() {
+        val zone = java.time.ZoneId.of("Europe/Paris")
+        fun a(h: Int, m: Int = 0) = samedi.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+        val r = ReglageAvis()
+        assertFalse(r.rappelDu(a(10), a(10, 59), zone))
+        assertTrue(r.rappelDu(a(10), a(11), zone))
+        assertFalse(r.rappelDu(a(10), a(22), zone))
+        assertFalse(r.rappelDu(a(1), a(6, 59), zone))
+        assertTrue(r.rappelDu(a(1), a(7), zone))
+        assertTrue(r.copy(silence = false).rappelDu(a(10), a(23), zone))
+        assertFalse(r.copy(rappel = 0).rappelDu(0, a(12), zone))
+        assertTrue(r.copy(silenceDe = 780, silenceA = 840).enSilence(a(13, 30), zone))
+    }
+
+    @Test fun `un message est signale une fois puis reste non lu`() {
+        val dossier = Files.createTempDirectory("regles").toFile()
+        val n = Central(dossier, 0)
+        try {
+            fun recus() = SuiviMessages.recus(n.docs.value, "p")
+            n.ecrire("message", "ancien", "texte" to "a", "auteur" to "q", "quand" to 5)
+            var s = SuiviMessages().toutLu(recus())
+            n.ecrire("message", "mien", "texte" to "b", "auteur" to "p", "quand" to 6)
+            n.ecrire("message", "arrivee-p-2026-12-26", "texte" to "moi", "auto" to true, "quand" to 7)
+            assertEquals(emptyList(), s.nouveaux(recus()))
+            // Écrit hors ligne avant l'ancien, reçu après.
+            n.ecrire("message", "tardif", "texte" to "c", "auteur" to "q", "quand" to 2)
+            assertEquals(listOf("tardif"), s.nouveaux(recus()).map { it.id })
+            s = s.signaler(recus())
+            assertEquals(emptyList(), s.nouveaux(recus()))
+            assertEquals(listOf("tardif"), s.nonLus(recus()).map { it.id })
+            s = s.toutLu(recus())
+            assertEquals(emptyList(), s.nonLus(recus()))
+            // Une arrivée changée de nouveau remplace le message : il est à signaler encore.
+            n.ecrire("message", "arrivee-q-2026-12-26", "texte" to "x", "auto" to true, "quand" to 8)
+            s = s.signaler(recus())
+            n.ecrire("message", "arrivee-q-2026-12-26", "texte" to "y", "quand" to 9)
+            assertEquals(1, s.nouveaux(recus()).size)
+        } finally { n.fermer(); dossier.deleteRecursively() }
+    }
 }
