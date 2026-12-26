@@ -25,7 +25,7 @@ class CodeRefuse : IOException("Code refusé")
  * Téléphone : garde une copie des données pour rester lisible hors ligne. Les changements faits
  * sans liaison attendent sur le disque et partent à la reconnexion.
  */
-class Telephone(private val dossier: File, private val adresse: () -> Adresse?) : Noeud {
+class Telephone(private val dossier: File, private val chemins: () -> List<Adresse>) : Noeud {
     private val verrou = Any()
     private val fichier = File(dossier, "fiche.json")
     private val journal = Journal(File(dossier, "copie.jsonl"))
@@ -35,6 +35,9 @@ class Telephone(private val dossier: File, private val adresse: () -> Adresse?) 
     override val docs: StateFlow<Map<Cle, Doc>> = etat.asStateFlow()
     private val _lien = MutableStateFlow(Lien.CHERCHE)
     val lien: StateFlow<Lien> = _lien.asStateFlow()
+    private val _voie = MutableStateFlow<Adresse?>(null)
+    /** Adresse par laquelle la liaison est établie, nulle hors ligne. */
+    val voie: StateFlow<Adresse?> = _voie.asStateFlow()
     val enAttente: Int get() = synchronized(verrou) { fiche.attente.size }
 
     private val aEnvoyer = LinkedBlockingQueue<Message>()
@@ -47,15 +50,31 @@ class Telephone(private val dossier: File, private val adresse: () -> Adresse?) 
             var pause = 500L
             while (!ferme) {
                 val debut = System.nanoTime()
-                val oublie = runCatching { adresse()?.let(::session) }.exceptionOrNull() is Oublie
+                val oublie = essayer(chemins())
                 if (ferme) break
                 if (oublie) { _lien.value = Lien.OUBLIE; break }
                 _lien.value = Lien.CHERCHE
-                pause = if (System.nanoTime() - debut > 5_000_000_000) 500 else (pause * 2).coerceAtMost(15_000)
+                pause = if (System.nanoTime() - debut > 5_000_000_000) 500 else (pause * 2).coerceAtMost(60_000)
                 synchronized(reveil) { if (!ferme) reveil.wait(pause) }
             }
         }
     }
+
+    /** Essaie chaque chemin jusqu'à ce que l'un d'eux établisse la liaison. Vrai si l'écran central ne connaît plus ce téléphone. */
+    private fun essayer(adresses: List<Adresse>): Boolean {
+        var oublie = false
+        for (a in adresses) {
+            val echec = runCatching { session(a) }.exceptionOrNull()
+            val etablie = _voie.value != null
+            _voie.value = null
+            if (ferme || etablie) return false
+            oublie = oublie || echec is Oublie
+        }
+        return oublie
+    }
+
+    /** Le réseau utilisé a disparu : inutile d'attendre que l'ancienne connexion expire. */
+    fun couper() { canal?.fermer(); reessayer() }
 
     /** À appeler quand le réseau revient ou quand l'application repasse au premier plan. */
     fun reessayer() = synchronized(reveil) { reveil.notifyAll() }
@@ -92,7 +111,7 @@ class Telephone(private val dossier: File, private val adresse: () -> Adresse?) 
             }
             try {
                 while (true) when (val m = c.lire()) {
-                    is Message.Lot -> { recevoir(m, accueil.foyer); _lien.value = Lien.CONNECTE }
+                    is Message.Lot -> { recevoir(m, accueil.foyer); _voie.value = a; _lien.value = Lien.CONNECTE }
                     is Message.Recu -> synchronized(verrou) {
                         sauver(fiche.copy(attente = fiche.attente.filter { it.op != m.op }))
                         etat.value = vue()

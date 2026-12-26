@@ -158,7 +158,7 @@ class Central(
     companion object {
         const val PORT = 47810
         const val DUREE_CODE = 10 * 60_000L
-        internal const val SILENCE = 75_000
-        private const val RYTHME = 25L
+        internal const val SILENCE = 130_000
+        private const val RYTHME = 50L
     }
 }

@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -22,6 +23,8 @@ import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import maison.regles.Alertes
+import maison.regles.Distance
+import maison.socle.Central
 import maison.socle.Role
 import maison.socle.Telephone
 
@@ -49,8 +52,8 @@ class ServiceLiaison : Service() {
             .build()
         ServiceCompat.startForeground(this, 1, avis, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         when (maison.role) {
-            Role.CENTRAL -> { resterEveille(); surveillerBatterie() }
-            Role.TELEPHONE -> guetterWifi()
+            Role.CENTRAL -> { resterEveille(); surveillerBatterie(); guetterReseau() }
+            Role.TELEPHONE -> guetterReseau()
             null -> { stopSelf(); return START_NOT_STICKY }
         }
         return START_STICKY
@@ -78,15 +81,28 @@ class ServiceLiaison : Service() {
         batterie = suivi
     }
 
-    /** Le téléphone ne reste pas éveillé : il se reconnecte dès qu'il retrouve un Wi-Fi. */
-    private fun guetterWifi() {
+    /**
+     * Le téléphone ne reste pas éveillé : il se reconnecte à chaque changement de réseau.
+     * L'écran central y publie son adresse d'accès à distance dès que le réseau privé est actif.
+     */
+    private fun guetterReseau() {
         if (reseau != null) return
         val rappel = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { (maison.noeud.value as? Telephone)?.reessayer() }
+            override fun onAvailable(network: Network) = change()
+            override fun onLinkPropertiesChanged(network: Network, p: LinkProperties) = change()
+            override fun onLost(network: Network) { (maison.noeud.value as? Telephone)?.couper() }
         }
-        getSystemService(ConnectivityManager::class.java)
-            .registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), rappel)
+        val tous = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+        getSystemService(ConnectivityManager::class.java).registerNetworkCallback(tous, rappel)
         reseau = rappel
+    }
+
+    private fun change() {
+        when (val n = maison.noeud.value) {
+            is Telephone -> n.reessayer()
+            is Central -> Decouverte.adressePrivee()?.let { Distance.publier(n, it, n.port) }
+            else -> Unit
+        }
     }
 
     override fun onDestroy() {

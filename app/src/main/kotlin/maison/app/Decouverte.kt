@@ -8,6 +8,7 @@ import java.net.NetworkInterface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import maison.regles.Distance
 import maison.socle.Adresse
 
 /** Permet aux téléphones de trouver l'écran central sur le Wi-Fi sans saisir d'adresse. */
@@ -65,9 +66,17 @@ class Decouverte(contexte: Context) {
         /** Adresse de cet appareil sur le réseau local, à saisir si la recherche automatique échoue. */
         fun adresseLocale(): String? = runCatching {
             NetworkInterface.getNetworkInterfaces().asSequence()
-                .filter { it.isUp && !it.isLoopback && !it.name.startsWith("rmnet") }
+                .filter { it.isUp && !it.isLoopback && !it.name.startsWith("rmnet") && !it.name.startsWith("tun") }
                 .flatMap { it.inetAddresses.asSequence() }
                 .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
+        }.getOrNull()
+
+        /** Adresse de cet appareil dans le réseau privé, s'il est actif. */
+        fun adressePrivee(): String? = runCatching {
+            NetworkInterface.getNetworkInterfaces().asSequence()
+                .filter { it.isUp && it.name.startsWith("tun") }
+                .flatMap { it.inetAddresses.asSequence() }
+                .mapNotNull { it.hostAddress }.firstOrNull(Distance::privee)
         }.getOrNull()
     }
 }

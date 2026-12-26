@@ -51,6 +51,17 @@ class ReglesTest {
         assertFalse(Soleil.estCouche(Instant.parse("2026-06-21T19:30:00Z"), 48.85, 2.35))
     }
 
+    @Test fun `le chemin depend du reseau`() {
+        val l = maison.socle.Adresse("192.168.1.20"); val d = maison.socle.Adresse("100.101.2.3")
+        assertEquals(listOf(l), Distance.chemins(l, d, wifi = true, vpn = false))
+        assertEquals(listOf(l, d), Distance.chemins(l, d, wifi = true, vpn = true))
+        assertEquals(listOf(d), Distance.chemins(l, d, wifi = false, vpn = true))
+        assertEquals(emptyList(), Distance.chemins(l, d, wifi = false, vpn = false))
+        assertEquals(listOf(d), Distance.chemins(d, d, wifi = false, vpn = true))
+        assertTrue(Distance.privee("100.64.0.1") && Distance.privee("100.127.255.1"))
+        assertFalse(Distance.privee("100.128.0.1") || Distance.privee("192.168.1.20") || Distance.privee(""))
+    }
+
     @Test fun `les rappels suivent la frequence et le silence de nuit`() {
         val zone = java.time.ZoneId.of("Europe/Paris")
         fun a(h: Int, m: Int = 0) = samedi.atTime(h, m).atZone(zone).toInstant().toEpochMilli()

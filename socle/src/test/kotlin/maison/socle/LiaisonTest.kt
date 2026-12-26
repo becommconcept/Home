@@ -26,7 +26,7 @@ class LiaisonTest {
         val d = File(base, nom).apply { mkdirs() }
         if (!Telephone.estInscrit(d)) Telephone.inscrire(d, Adresse("127.0.0.1", c.port), nom, c.inviter().affiche)
         val port = c.port
-        return Telephone(d) { Adresse("127.0.0.1", port) }.also(ouverts::add)
+        return Telephone(d) { listOf(Adresse("127.0.0.1", port)) }.also(ouverts::add)
     }
 
     private fun attendre(quoi: String, ok: () -> Boolean) {
@@ -64,6 +64,20 @@ class LiaisonTest {
         attendre("fusion") { c2.lait()?.texte("nom") == "Lait entier" && c2.docs.value.deType("article").size == 2 && a2.enAttente == 0 }
         attendre("retour") { a2.lait()?.nombre("quantite") == 2L }
         assertEquals("Lait entier", a2.lait()?.texte("nom"))
+    }
+
+    @Test fun `le second chemin prend le relais`() {
+        val c = central(); telephone(c, "a").fermer()
+        val muet = java.net.ServerSocket(0).use { it.localPort }
+        val bon = Adresse("127.0.0.1", c.port)
+        var chemins = listOf(Adresse("127.0.0.1", muet), bon)
+        val a = Telephone(File(base, "a")) { chemins }.also(ouverts::add)
+        attendre("relais") { a.voie.value == bon && a.lien.value == Lien.CONNECTE }
+        chemins = emptyList(); a.couper()
+        attendre("coupure") { a.voie.value == null && a.lien.value == Lien.CHERCHE }
+        c.ecrire("article", "lait", "nom" to "Lait")
+        chemins = listOf(bon)
+        attendre("retour") { a.reessayer(); a.lait() != null }
     }
 
     @Test fun `un article supprime ne revient pas`() {
@@ -126,7 +140,7 @@ class LiaisonTest {
         val adresse = Adresse("127.0.0.1", relais.localPort)
         val d = File(base, "z"); val code = c.inviter().code
         Telephone.inscrire(d, adresse, "Zoe", code)
-        val z = Telephone(d) { adresse }.also(ouverts::add)
+        val z = Telephone(d) { listOf(adresse) }.also(ouverts::add)
         z.ecrire("message", "1", "texte" to "Rendez-vous secret")
         attendre("message") { c.docs.value[Cle("message", "1")] != null && z.enAttente == 0 }
         val brut = synchronized(vu) { vu.toByteArray().toString(Charsets.ISO_8859_1) }

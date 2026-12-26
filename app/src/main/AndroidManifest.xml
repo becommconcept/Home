@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <queries><package android:name="com.tailscale.ipn" /></queries>
+
     <!-- Pas de sauvegarde dans le cloud : les clés de liaison restent sur l'appareil. -->
     <application
         android:name=".Maison"

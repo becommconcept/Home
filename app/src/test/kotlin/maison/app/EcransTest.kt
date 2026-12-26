@@ -158,6 +158,21 @@ class EcransTest {
         regle.onNodeWithText("Nouveau code").performClick(); assertTrue(invite)
     }
 
+    @Test fun distance() {
+        regle.setContent {
+            Theme(false, false, heure) {
+                androidx.compose.foundation.layout.Column(Modifier.background(c.fond).padding(20.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(30.dp)) {
+                    EtatDistance(Role.CENTRAL, false, false, null) {}
+                    EtatDistance(Role.CENTRAL, true, true, null) {}
+                    EtatDistance(Role.TELEPHONE, true, false, false) {}
+                    EtatDistance(Role.TELEPHONE, true, true, true) {}
+                }
+            }
+        }
+        photo("tel-distance")
+        regle.onNodeWithText("Relié par Internet.").assertExists()
+    }
+
     @Test fun telAlerte() {
         exemple(); maison.regles.Alertes.batterie(central, 20, false, 1); afficher(Role.TELEPHONE); photo("tel-alerte")
         regle.onNodeWithText("Écran central : batterie à 20 %. Branchez la tablette.").assertExists()

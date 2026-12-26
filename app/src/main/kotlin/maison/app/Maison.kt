@@ -2,12 +2,15 @@ package maison.app
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import maison.regles.Distance
 import maison.socle.Adresse
 import maison.socle.Central
 import maison.socle.Noeud
@@ -93,10 +96,19 @@ class Maison : Application() {
             // L'adresse trouvée sur le réseau l'emporte : celle de l'écran central peut changer.
             val vue = decouverte.trouve.value
             if (vue != null) prefs.edit().putString("adresse", json.encodeToString(vue)).apply()
-            vue ?: prefs.getString("adresse", null)?.let { json.decodeFromString<Adresse>(it) }
+            val locale = vue ?: prefs.getString("adresse", null)?.let { json.decodeFromString<Adresse>(it) }
+            Distance.chemins(locale, Distance.adresse(_noeud.value?.docs?.value.orEmpty()), surWifi(), Decouverte.adressePrivee() != null)
         }
         _noeud.value = n
         avis.suivre(n)
+    }
+}
+
+/** Vrai aussi pour un Wi-Fi sans Internet, que l'appareil n'utilise pas par défaut. */
+@Suppress("DEPRECATION")
+private fun Context.surWifi(): Boolean = getSystemService(ConnectivityManager::class.java).run {
+    allNetworks.mapNotNull(::getNetworkCapabilities).any {
+        it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 }
 

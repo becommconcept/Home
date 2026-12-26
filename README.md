@@ -7,6 +7,10 @@ Application Android de la maison : un écran central et des téléphones qui par
 
 Au premier lancement, l'appareil devient « Écran central » ou « Téléphone ». L'écran central garde les données ; chaque téléphone s'y relie avec un code à usage unique et garde ses changements en attente quand il est hors ligne.
 
+## Accès à distance
+
+Hors du Wi-Fi, la liaison passe par un réseau privé Tailscale installé sur l'écran central et sur le téléphone. L'écran central partage son adresse privée avec les téléphones reliés ; aucun port n'est ouvert sur la box.
+
 ## Ajouter un module
 
 1. Déclarer un `Module` (identifiant, nom, onglet, types de données, rôles).
