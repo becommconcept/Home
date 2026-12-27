@@ -113,6 +113,8 @@ object MessagesApp : ModuleApp {
         return DateTimeFormatter.ofPattern(if (t.toLocalDate() == aujourdhui) "HH:mm" else "dd/MM 'à' HH:mm").format(t)
     }
 
+    override fun accueil(x: Contexte) = liste(x).isNotEmpty()
+
     override fun resume(x: Contexte): Pair<String, String> {
         val m = liste(x).lastOrNull() ?: return "Aucun message" to "Écrivez à la famille"
         return texte(m) to "${auteur(x, m)}, ${date(m.nombre("quand"), x.aujourdhui)}"

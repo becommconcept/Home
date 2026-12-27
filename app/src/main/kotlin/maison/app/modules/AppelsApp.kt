@@ -43,6 +43,9 @@ object AppelsApp : ModuleApp {
     override val module = Module("appels", "Appels et visio", Onglet.FAMILLE, emptySet())
     override val icone = R.drawable.ic_appel
 
+    /** Rien n'attend jamais ici : c'est une action, à portée de main parmi les icônes. */
+    override fun accueil(x: Contexte) = false
+
     override fun resume(x: Contexte) = "Appeler la famille" to "À la voix ou en visio"
 
     /** Tout le monde sauf la personne qui appelle. L'écran central compte comme le profil Maison. */

@@ -47,6 +47,7 @@ import maison.regles.Alertes
 import maison.regles.Conversation
 import maison.regles.Meteos
 import maison.regles.Reglages
+import maison.regles.Saints
 import maison.services.Actualites
 import maison.services.ServiceActualites
 
@@ -103,6 +104,7 @@ private fun Infos(x: Contexte, modifier: Modifier) {
     Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xB3060C1C), Color(0x66060C1C), Color.Transparent))).systemBarsPadding().padding(d(56, 20)).padding(bottom = d(70, 30)).then(modifier)) {
         Texte(DateTimeFormatter.ofPattern("HH:mm").format(m), t(210, 90), graisse = 700, couleur = Color.White)
         Texte(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH).format(m).replaceFirstChar { it.uppercase() }, t(46, 20), graisse = 600, couleur = Color.White)
+        Texte(Saints.du(x.aujourdhui), t(34, 16), graisse = 500, couleur = Color(0xFFD5DEEA))
         if (e != null) Row(Modifier.padding(top = d(14, 6)), Arrangement.spacedBy(d(16, 8)), Alignment.CenterVertically) {
             IconeTemps(e.ciel, d(72, 32), LocalNuit.current); Texte("${degres(e.temperature)}, ${e.ciel.nom.lowercase()}", t(42, 18), graisse = 600, couleur = Color.White)
         }

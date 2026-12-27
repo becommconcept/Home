@@ -36,7 +36,8 @@ object RobotsApp : ModuleApp {
     override val module = Module("robots", "Robots", Onglet.MAISON, emptySet())
     override val icone = R.drawable.ic_robot
 
-    override fun accueil(x: Contexte) = ServiceRobot.tous(x.docs).isNotEmpty()
+    /** Sur leur base et sans souci, les robots n'ont rien à dire. */
+    override fun accueil(x: Contexte) = ServiceRobot.tous(x.docs).any { it.a("panne") || it.texte("etat").let { e -> e.isNotEmpty() && e != Irobot.BASE } }
 
     private val DEHORS = setOf(Irobot.TRAVAIL, Irobot.RETOUR, Irobot.PAUSE, Irobot.ARRET, Irobot.BLOQUE)
 

@@ -1,5 +1,6 @@
 package maison.app.modules
 
+import java.time.Instant
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,8 +45,13 @@ object ArriveesApp : ModuleApp {
     override val module = Module("arrivees", "Arrivées", Onglet.FAMILLE, setOf(Arrivees.HORAIRE, Arrivees.JOUR))
     override val icone = R.drawable.ic_heure
 
+    /** Heures d'arrivée du jour. Une personne reste attendue cinq minutes après son heure. */
+    private fun prevues(x: Contexte) = x.profils.filter { Presences.present(x.docs, it, x.aujourdhui) }.mapNotNull { p -> Arrivees.du(x.docs, p.id, x.aujourdhui).heure?.let { p.texte("nom") to it } }.sortedBy { it.second }
+    private fun attendues(x: Contexte): List<Pair<String, Int>> { val t = Instant.ofEpochMilli(x.maintenant).atZone(ZoneId.systemDefault()); return prevues(x).filter { it.second >= t.hour * 60 + t.minute - 5 } }
+    override fun accueil(x: Contexte) = attendues(x).isNotEmpty()
+
     override fun resume(x: Contexte): Pair<String, String> {
-        val prevues = x.profils.filter { Presences.present(x.docs, it, x.aujourdhui) }.mapNotNull { p -> Arrivees.du(x.docs, p.id, x.aujourdhui).heure?.let { p.texte("nom") to it } }.sortedBy { it.second }
+        val prevues = attendues(x).ifEmpty { prevues(x) }
         if (prevues.isEmpty()) return "Aucune heure prévue" to "Régler la semaine"
         return prevues.joinToString { (nom, h) -> "$nom\u00A0${Arrivees.texte(h)}" } to "Aujourd’hui"
     }

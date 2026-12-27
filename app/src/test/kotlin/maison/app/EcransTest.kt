@@ -43,6 +43,13 @@ import org.robolectric.annotation.GraphicsMode
 
 @Config(sdk = [34], qualifiers = TEL, application = android.app.Application::class)
 class EcransTest : Ecrans() {
+    /** Sans rien à montrer, l'accueil n'a que de petites icônes, qui ouvrent les modules. */
+    @Test fun telAccueilCalme() {
+        central.ecrire("profil", "1", "nom" to "Prénom 1"); afficher(Role.TELEPHONE); photo("tel-accueil-calme")
+        regle.onNodeWithText("Saint Étienne").assertExists(); regle.onNodeWithText("Liste vide").assertDoesNotExist()
+        regle.onNodeWithText("Courses").performScrollTo().performClick(); regle.waitForIdle(); regle.onNodeWithContentDescription("Retour").assertExists()
+    }
+    @Test @Config(qualifiers = TAB) fun tabAccueilCalme() { central.ecrire("profil", "1", "nom" to "Prénom 1"); afficher(Role.CENTRAL); photo("tab-accueil-calme") }
     @Test fun telAccueil() { exemple(); afficher(Role.TELEPHONE); photo("tel-accueil") }
     @Test fun telNuitHorsLigne() { exemple(); afficher(Role.TELEPHONE, true, lien = Lien.CHERCHE); photo("tel-nuit") }
     @Test fun telMessages() { exemple(); afficher(Role.TELEPHONE, depart = "messages"); photo("tel-messages") }

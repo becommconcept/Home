@@ -37,8 +37,11 @@ object CoursesApp : ModuleApp {
     override val module = Module("courses", "Courses", Onglet.FAMILLE, setOf("article"))
     override val icone = R.drawable.ic_courses
 
+    private fun reste(x: Contexte) = x.docs.deType("article").filter { !it.oui("fait") }.sortedBy { it.rev }
+    override fun accueil(x: Contexte) = reste(x).isNotEmpty()
+
     override fun resume(x: Contexte): Pair<String, String> {
-        val reste = x.docs.deType("article").filter { !it.oui("fait") }.sortedBy { it.rev }
+        val reste = reste(x)
         return when (reste.size) {
             0 -> "Liste vide" to "Rien à acheter"
             1 -> "1 article" to reste[0].texte("nom")

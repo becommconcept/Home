@@ -1,5 +1,9 @@
 package maison.app
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import maison.regles.Saints
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -139,9 +143,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     val heure = DateTimeFormatter.ofPattern("HH:mm").format(m)
     if (grand) {
         val temps = Meteos.etat(x.docs, x.maintenant)
-        Entete(heure, date, maison = true, dessous = { if (temps != null) Texte("${degres(temps.temperature)}, ${temps.ciel.nom.lowercase()}", t(34, 16), graisse = 600, couleur = if (LocalNuit.current) Color.White else Color(0xFF122033)) }) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
+        Entete(heure, date, maison = true, coin = Saints.du(x.aujourdhui), dessous = { if (temps != null) Texte("${degres(temps.temperature)}, ${temps.ciel.nom.lowercase()}", t(34, 16), graisse = 600, couleur = if (LocalNuit.current) Color.White else Color(0xFF122033)) }) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
     } else {
-        Entete(date, "${if (m.hour in 5..17) "Bonjour" else "Bonsoir"} ${x.moi?.let(x::nom).orEmpty()}") { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
+        Entete(date, "${if (m.hour in 5..17) "Bonjour" else "Bonsoir"} ${x.moi?.let(x::nom).orEmpty()}", coin = Saints.du(x.aujourdhui)) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
     }
     Hors(lien)
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20)).padding(top = d(20, 16))) {
@@ -149,8 +153,29 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
         val moment = Moment.de(m.hour)
         val carte = duMoment(x, modules, moment)
         carte?.second?.let { it(ouvrir); Espace(24, 12) }
-        Tuiles(x, moment.ordonner(modules.filter { it.accueil(x) && it.module.id !in carte?.first.orEmpty() }), ouvrir)
+        val (pleins, vides) = modules.filter { it.module.id !in carte?.first.orEmpty() }.partition { it.accueil(x) }
+        if (pleins.isNotEmpty() || modules.isEmpty()) Tuiles(x, moment.ordonner(pleins), ouvrir)
+        if (vides.isNotEmpty()) { if (pleins.isNotEmpty() || carte != null) Espace(30, 16); Raccourcis(vides, ouvrir) }
         Espace(24, 14)
+    }
+}
+
+/** Modules qui n'ont rien à montrer : une petite icône suffit pour les ouvrir. */
+@Composable
+private fun Raccourcis(modules: List<ModuleApp>, ouvrir: (String) -> Unit) {
+    val parRang = if (grand) 8 else 5
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(18, 10))) {
+        modules.chunked(parRang).forEach { rang ->
+            Row(Modifier.fillMaxWidth()) {
+                rang.forEach { m ->
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(d(24, 14))).clickable(role = RoleAcces.Button) { ouvrir(m.module.id) }.padding(vertical = d(8, 5)), Arrangement.spacedBy(d(8, 4)), Alignment.CenterHorizontally) {
+                        Box(Modifier.size(d(76, 44)).clip(CircleShape).background(c.carte.copy(alpha = .7f)), Alignment.Center) { Icone(m.icone, d(34, 20), couleur = c.discret) }
+                        Texte(m.nomCourt, t(22, 11), graisse = 600, couleur = c.discret, lignes = 1)
+                    }
+                }
+                repeat(parRang - rang.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 

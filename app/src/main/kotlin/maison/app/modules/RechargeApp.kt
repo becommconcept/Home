@@ -50,7 +50,7 @@ object RechargeApp : ModuleApp {
     override val icone = R.drawable.ic_recharge
 
     private fun etat(x: Contexte) = Service.etat(x.docs, ServiceOhme.ID)
-    override fun accueil(x: Contexte) = etat(x) != null
+    override fun accueil(x: Contexte) = etat(x)?.let { it.oui("horsligne") || it.texte("etat") != Ohme.DEBRANCHEE } == true
 
     private fun puissance(e: Doc) = String.format(Locale.FRENCH, "%.1f kW", e.nombre("watts") / 1000f)
 

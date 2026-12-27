@@ -55,10 +55,15 @@ class Contexte(
 interface ModuleApp {
     val module: Module
     @get:DrawableRes val icone: Int
+    /** Nom sous une petite icône. */
+    val nomCourt: String get() = module.nom.substringBefore(" ")
     /** Résumé en une ou deux lignes pour l'accueil. */
     fun resume(x: Contexte): Pair<String, String>
-    /** Faux quand le module n'a rien à dire : il reste alors accessible par son onglet, sans tuile sur l'accueil. */
-    fun accueil(x: Contexte): Boolean = true
+    /**
+     * Vrai seulement s'il y a quelque chose à montrer maintenant. Sinon, pas de tuile sur l'accueil : une petite icône sous les tuiles.
+     * Règle demandée pour tous les modules, d'où l'absence de réponse par défaut.
+     */
+    fun accueil(x: Contexte): Boolean
     /** Ce qui attend la personne de ce téléphone et mérite un rappel régulier. */
     fun attente(x: Contexte): List<String> = emptyList()
     @Composable fun Ecran(x: Contexte)

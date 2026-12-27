@@ -54,6 +54,9 @@ import maison.socle.Role
 object WifiApp : ModuleApp {
     override val module = Module("wifi", "Wi-Fi invité", Onglet.MAISON, setOf(Invites.TYPE))
     override val icone = R.drawable.ic_wifi
+    override val nomCourt = "Wi-Fi"
+
+    override fun accueil(x: Contexte) = false
 
     override fun resume(x: Contexte): Pair<String, String> = "Wi-Fi invité" to (Invites.reseau(x.docs)?.nom ?: "Créer le QR code")
 

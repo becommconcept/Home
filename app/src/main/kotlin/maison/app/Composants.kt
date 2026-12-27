@@ -1,5 +1,6 @@
 package maison.app
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -192,7 +193,7 @@ fun Pastille(nom: String, taille: Dp, choisi: Boolean = false) = Box(
 
 /** Paysage de vignes en tête d'écran. Le texte posé dessus prend la couleur adaptée au jour ou à la nuit. */
 @Composable
-fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = null, maison: Boolean = false, dessous: @Composable () -> Unit = {}, droite: @Composable RowScope.() -> Unit = {}) {
+fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = null, maison: Boolean = false, coin: String? = null, dessous: @Composable () -> Unit = {}, droite: @Composable RowScope.() -> Unit = {}) {
     val temps = LocalTemps.current
     val image = Decor.paysage(temps, LocalNuit.current, maison)
     val encre = if (LocalNuit.current) Color.White else Color(0xFF122033)
@@ -212,7 +213,11 @@ fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = nul
             if (retour != null) BoutonRond(R.drawable.ic_retour, "Retour", clic = retour)
             Column(Modifier.weight(1f)) {
                 Texte(titre, t(62, 27), Modifier.semantics { heading() }, 700, encre, 1)
-                if (sousTitre != null) Texte(sousTitre, t(34, 16), graisse = 600, couleur = encre)
+                // Le coin partage la ligne du sous-titre : il ne raccourcit pas le titre.
+                if (sousTitre != null) Row(horizontalArrangement = Arrangement.spacedBy(d(22, 12)), verticalAlignment = Alignment.CenterVertically) {
+                    Texte(sousTitre, t(34, 16), Modifier.weight(1f), 600, encre, 1)
+                    if (coin != null) Texte(coin, t(28, 13), Modifier.widthIn(max = d(460, 150)), 500, encre.copy(alpha = .82f), 2)
+                }
                 dessous()
             }
             droite()

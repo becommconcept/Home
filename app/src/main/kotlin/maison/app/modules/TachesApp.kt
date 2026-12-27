@@ -52,6 +52,8 @@ object TachesApp : ModuleApp {
 
     private fun qui(x: Contexte, id: String) = if (id.isEmpty()) "Pour tout le monde" else x.nom(id)
 
+    override fun accueil(x: Contexte) = Taches.du(x.docs, x.aujourdhui).any { !Taches.faite(it, x.aujourdhui) }
+
     override fun resume(x: Contexte): Pair<String, String> {
         val jour = Taches.du(x.docs, x.aujourdhui)
         val reste = jour.filter { !Taches.faite(it, x.aujourdhui) }
