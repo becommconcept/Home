@@ -52,7 +52,7 @@ class EcransTest : Ecrans() {
     @Test @Config(qualifiers = TAB) fun tabAccueilCalme() { central.ecrire("profil", "1", "nom" to "Prénom 1"); afficher(Role.CENTRAL); photo("tab-accueil-calme") }
     @Test fun telAccueil() { exemple(); afficher(Role.TELEPHONE); photo("tel-accueil") }
     @Test fun telNuitHorsLigne() { exemple(); afficher(Role.TELEPHONE, true, lien = Lien.CHERCHE); photo("tel-nuit") }
-    @Test fun telMessages() { exemple(); afficher(Role.TELEPHONE, depart = "messages"); photo("tel-messages") }
+    @Test fun telMessages() { exemple(); afficher(Role.TELEPHONE, depart = "messages/famille"); photo("tel-messages") }
     @Test fun telArrivees() { exemple(); Arrivees.regler(central, "1", 6, 1110); afficher(Role.TELEPHONE, depart = "arrivees"); photo("tel-arrivees") }
 
     @Test fun telCourses() {

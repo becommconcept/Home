@@ -3,13 +3,18 @@ package maison.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,12 +23,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import maison.regles.CouleursMessages
 import maison.regles.Profils
 import maison.socle.Doc
 import maison.socle.ecrire
 
-/** Photo et prénom. Chacun règle les siens ; un administrateur règle ceux de tout le monde. */
+/** Photo, prénom et couleur des messages. Chacun règle les siens ; un administrateur règle ceux de tout le monde. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Identite(x: Contexte, p: Doc) {
     var nom by rememberSaveable(p.id) { mutableStateOf(p.texte("nom")) }
@@ -37,6 +49,20 @@ private fun Identite(x: Contexte, p: Doc) {
         fun garder() { if (change) x.noeud.ecrire("profil", p.id, "nom" to nom.trim()) }
         Champ(nom, { nom = it }, "Prénom", Modifier.weight(1f), KeyboardCapitalizationMots, valider = ::garder)
         if (change) BoutonRond(R.drawable.ic_coche, "Garder ce prénom", fort = true, clic = ::garder)
+    }
+    Note("Couleur de ${if (x.moi == p.id) "mes" else "ses"} messages")
+    val espace = Arrangement.spacedBy(d(18, 10))
+    FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
+        val choisie = CouleursMessages.TOUTES.find { it.first == p.texte("couleur") }?.first
+        (listOf(null) + CouleursMessages.TOUTES).forEach { couleur ->
+            val la = couleur?.first == choisie
+            Box(
+                Modifier.size(d(84, 46)).clip(CircleShape).background(couleur?.let { Color(it.third) } ?: c.fort)
+                    .semantics { contentDescription = couleur?.second ?: "Couleur d’origine"; selected = la }
+                    .clickable(role = Role.RadioButton) { x.noeud.ecrire("profil", p.id, "couleur" to couleur?.first) },
+                Alignment.Center,
+            ) { if (la) Icone(R.drawable.ic_coche, d(46, 26), couleur = if (couleur == null) c.surFort else Color.White) }
+        }
     }
     if (photo) ChoixPhoto(256, true, { photo = false }, if (p.a("photo")) ({ x.noeud.ecrire("profil", p.id, "photo" to null) }) else null) { octets, _ ->
         x.noeud.ecrire("profil", p.id, "photo" to x.noeud.joindre(octets))

@@ -3,6 +3,7 @@ package maison.regles
 import maison.socle.Cle
 import maison.socle.Doc
 import maison.socle.Noeud
+import maison.socle.ENTRE
 import maison.socle.deType
 import maison.socle.ecrire
 
@@ -14,10 +15,10 @@ object Sondages {
 
     fun est(m: Doc) = m.liste("choix").isNotEmpty()
 
-    fun creer(n: Noeud, auteur: String?, question: String, choix: List<String>, plusieurs: Boolean, fin: Long?, maintenant: Long) = n.ecrire(
+    fun creer(n: Noeud, auteur: String?, question: String, choix: List<String>, plusieurs: Boolean, fin: Long?, maintenant: Long, pour: List<String>? = null) = n.ecrire(
         "message", champs = arrayOf(
             "texte" to question.trim(), "auteur" to auteur, "quand" to maintenant,
-            "choix" to choix.map(String::trim).filter(String::isNotEmpty).distinct(), "plusieurs" to plusieurs, "fin" to fin,
+            "choix" to choix.map(String::trim).filter(String::isNotEmpty).distinct(), "plusieurs" to plusieurs, "fin" to fin, ENTRE to pour,
         ),
     )
 
@@ -36,7 +37,7 @@ object Sondages {
             m.oui("plusieurs") -> avant + i
             else -> listOf(i)
         }
-        n.ecrire(VOTE, id, "message" to m.id, "qui" to profil, "choix" to apres)
+        n.ecrire(VOTE, id, "message" to m.id, "qui" to profil, "choix" to apres, *Conversation.commePour(m))
     }
 
     fun resultats(docs: Map<Cle, Doc>, m: Doc): List<Ligne> {

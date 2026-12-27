@@ -26,6 +26,12 @@ data class Doc(
     fun nombre(nom: String): Long = (champs[nom] as? JsonPrimitive)?.longOrNull ?: 0
 }
 
+/** Profils à qui une donnée privée est destinée. Fixé à la création ; absent, la donnée est pour tous. */
+const val ENTRE = "entre"
+
+/** Une donnée supprimée n'a plus de contenu : son retrait peut être annoncé à tous. */
+fun Doc.visiblePar(profil: String?) = !a(ENTRE) || profil != null && profil in liste(ENTRE)
+
 @Serializable
 data class Cle(val type: String, val id: String)
 

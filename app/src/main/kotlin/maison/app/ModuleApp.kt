@@ -2,6 +2,7 @@ package maison.app
 
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import java.time.LocalDate
 import maison.app.modules.ActivitesApp
 import maison.app.modules.AgendaApp
@@ -51,12 +52,18 @@ class Contexte(
     fun nom(profil: String) = profils.find { it.id == profil }?.texte("nom") ?: "Maison"
 }
 
+/** Page intérieure d'un module, comme une conversation : le retour ramène à la page du module. */
+class Interieure(val id: String? = null, val ouvrir: (String) -> Unit = {})
+val LocalInterieure = compositionLocalOf { Interieure() }
+
 /** Partie visible d'un module. Pour en ajouter un : créer son fichier dans `modules`, puis l'inscrire ci-dessous. */
 interface ModuleApp {
     val module: Module
     @get:DrawableRes val icone: Int
     /** Nom sous une petite icône. */
     val nomCourt: String get() = module.nom.substringBefore(" ")
+    /** Titre de la page, ou de la page intérieure ouverte. */
+    fun titre(x: Contexte, interieure: String?): String = module.nom
     /** Résumé en une ou deux lignes pour l'accueil. */
     fun resume(x: Contexte): Pair<String, String>
     /**

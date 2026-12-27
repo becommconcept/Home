@@ -6,6 +6,7 @@ import java.time.ZoneId
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -78,5 +79,45 @@ class LoisirsTest {
         Conversation.effacer(n, "2", 20); Conversation.purger(n, 20); assertEquals(3, docs.deType("message").size)
         Conversation.effacer(n, null, 20); Conversation.purger(n, 20); assertEquals(setOf("m2", "arrivee-1-x"), docs.deType("message").map { it.id }.toSet())
         Conversation.purger(n, 3 * 86_400_000L); assertEquals(listOf("m2"), docs.deType("message").map { it.id })
+    }
+
+    private fun message(id: String, quand: Long, auteur: String, pour: List<String>? = null) = n.ecrire("message", id, "texte" to id, "quand" to quand, "auteur" to auteur, "entre" to pour)
+    private fun vus(moi: String?, avec: String = Conversation.FAMILLE) = Conversation.messages(docs, moi, avec).map { it.id }
+
+    @Test fun `le groupe et chaque conversation privee restent separes`() {
+        (1..3).forEach { n.ecrire("profil", "$it", "nom" to "P$it") }
+        message("g", 10, "1"); message("s", 11, "1", listOf("1", "2")); message("t", 12, "3", listOf("1", "3"))
+        assertEquals(listOf("g"), vus(null)); assertEquals(listOf("g"), vus("2")); assertEquals(listOf("s"), vus("2", "1")); assertEquals(listOf("s"), vus("1", "2")); assertEquals(emptyList(), vus("2", "3"))
+        assertEquals(listOf("g", "s", "t"), Conversation.toutes(docs, "1").map { it.id }); assertEquals(listOf("g", "t"), Conversation.toutes(docs, "3").map { it.id })
+        Conversation.effacer(n, "1", 20, "2"); assertEquals(emptyList(), vus("1", "2")); assertEquals(listOf("s"), vus("2", "1")); assertEquals(listOf("g"), vus("1"))
+        assertEquals(listOf("1"), docs.deType("effacement").single().liste("entre"))
+        Conversation.effacer(n, "2", 20, "1"); Conversation.purger(n, 30); assertEquals(setOf("g", "t"), docs.deType("message").map { it.id }.toSet())
+    }
+
+    @Test fun `apres une semaine il ne reste que le message epingle`() {
+        n.ecrire("profil", "1", "nom" to "A", "admin" to true); n.ecrire("profil", "2", "nom" to "B")
+        val j = 86_400_000L
+        message("a", j, "1"); message("b", j, "2"); message("c", 5 * j, "1"); message("s", j, "1", listOf("1", "2"))
+        listOf("a", "b", "s").forEach { Conversation.reagir(n, docs.deType("message").single { m -> m.id == it }, "2", "👍") }
+        assertEquals(listOf("👍" to listOf("2")), Conversation.reactions(docs)["a"]); assertEquals(listOf("1", "2"), docs.deType("reaction").single { it.id == "s-2" }.liste("entre"))
+        Conversation.epingler(n, "1", Conversation.FAMILLE, "a"); Conversation.epingler(n, "2", Conversation.FAMILLE, "b"); assertEquals("b", Conversation.epingle(docs, "1")?.id)
+        assertNull(Conversation.epingle(docs, "1", "2"))
+        Conversation.effacer(n, "1", 6 * j); assertEquals(listOf("b"), vus("1"))
+        Conversation.purger(n, 7 * j); assertEquals(4, docs.deType("message").size)
+        Conversation.purger(n, 8 * j); assertEquals(setOf("b", "c"), docs.deType("message").map { it.id }.toSet()); assertEquals(listOf("b-2"), docs.deType("reaction").map { it.id })
+        Conversation.epingler(n, "1", Conversation.FAMILLE, null); Conversation.purger(n, 8 * j); assertEquals(listOf("c"), docs.deType("message").map { it.id })
+    }
+
+    @Test fun `chacun supprime les siens et un administrateur ceux de tous`() {
+        n.ecrire("profil", "1", "nom" to "A", "admin" to true); n.ecrire("profil", "2", "nom" to "B")
+        message("a", 10, "1"); message("b", 11, "2"); n.ecrire("message", "arrivee-2-x", "auto" to true, "texte" to "x", "quand" to 12)
+        fun m(id: String) = docs.deType("message").single { it.id == id }
+        assertTrue(Conversation.peutSupprimer(docs, m("b"), "1")); assertTrue(Conversation.peutSupprimer(docs, m("b"), "2")); assertFalse(Conversation.peutSupprimer(docs, m("a"), "2")); assertFalse(Conversation.peutSupprimer(docs, m("a"), null))
+        assertTrue(Conversation.peutModifier(m("b"), "2")); assertFalse(Conversation.peutModifier(m("b"), "1"))
+        Conversation.modifier(n, m("b"), " Corrigé "); assertEquals("Corrigé", m("b").texte("texte")); assertTrue(m("b").oui("modifie"))
+        Conversation.masquer(n, "2", m("a")); assertEquals(listOf("b", "arrivee-2-x"), vus("2")); assertEquals(3, vus("1").size)
+        Conversation.supprimer(n, m("arrivee-2-x")); assertEquals(listOf("a", "b"), vus("1"))
+        n.ecrire("message", "arrivee-2-x", "quand" to 20); assertEquals(3, vus("1").size)
+        val b = m("b"); Conversation.reagir(n, b, "1", "😂"); Conversation.reagir(n, b, "1", "😂"); assertTrue(Conversation.reactions(docs).isEmpty())
     }
 }

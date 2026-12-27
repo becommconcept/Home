@@ -64,9 +64,19 @@ class AvisTest {
         assertEquals("Prénom 2 : J’arrive", texte(Avis.ID_MESSAGES))
         assertEquals(Avis.MESSAGES, avis(Avis.ID_MESSAGES).channelId)
         ecrire("c", "2", "Presque"); assertEquals("2 messages non lus", titre(Avis.ID_MESSAGES))
-        avis.affichee(true); avis.voir("messages"); assertNull(avis(Avis.ID_MESSAGES))
+        avis.affichee(true); avis.voir("messages/2"); assertNotNull(avis(Avis.ID_MESSAGES))
+        avis.voir("messages/famille"); assertNull(avis(Avis.ID_MESSAGES))
         ecrire("d", "2", "Vu en direct"); assertNull(avis(Avis.ID_MESSAGES))
         avis.affichee(false); ecrire("e", "2", "Encore"); assertNotNull(avis(Avis.ID_MESSAGES))
+    }
+
+    @Test fun `un message prive est annonce et compte dans sa conversation`() {
+        foyer.ecrire("message", "s", "texte" to "Surprise", "auteur" to "2", "quand" to maintenant, "entre" to listOf("1", "2")); suite()
+        assertEquals("Prénom 2, en privé : Surprise", texte(Avis.ID_MESSAGES)); assertEquals(mapOf("2" to 1), avis.nonLus.value)
+        assertEquals("messages/2", shadowOf(avis(Avis.ID_MESSAGES).contentIntent).savedIntent.getStringExtra(Avis.PAGE))
+        foyer.ecrire("message", "s", "texte" to "Corrigé"); foyer.ecrire("message", "x", "texte" to "Entre eux", "auteur" to "2", "quand" to maintenant, "entre" to listOf("2", "3")); suite()
+        assertEquals(1, avis.nonLus.value["2"]); assertEquals(1, avis.nonLus.value.size)
+        avis.affichee(true); avis.voir("messages/famille"); assertNotNull(avis(Avis.ID_MESSAGES)); avis.voir("messages/2"); assertNull(avis(Avis.ID_MESSAGES)); assertTrue(avis.nonLus.value.isEmpty())
     }
 
     @Test fun `aux echecs une seule notification par coup recu`() {

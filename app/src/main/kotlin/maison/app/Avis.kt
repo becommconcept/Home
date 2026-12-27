@@ -26,6 +26,7 @@ import maison.app.modules.MessagesApp
 import maison.app.modules.TachesApp
 import maison.regles.Alertes
 import maison.regles.Arrivees
+import maison.regles.Conversation
 import maison.regles.Echecs
 import maison.regles.ReglageAvis
 import maison.regles.Retours
@@ -51,6 +52,9 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
 
     private val _aOuvrir = MutableStateFlow<String?>(null)
     val aOuvrir: StateFlow<String?> = _aOuvrir.asStateFlow()
+    private val _nonLus = MutableStateFlow(emptyMap<String, Int>())
+    /** Nombre de messages non lus par conversation. */
+    val nonLus: StateFlow<Map<String, Int>> = _nonLus.asStateFlow()
     private var page: String? = null
     private var devant = false
 
@@ -114,14 +118,16 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
             rappele(maintenant)
         }
         val nouveaux = suivi.nouveaux(recus)
-        val lit = devant && page == MessagesApp.module.id
-        if (lit) retenir(suivi.toutLu(recus)) else retenir(suivi.signaler(recus))
+        val ouverte = page?.takeIf { devant && it.startsWith("${MessagesApp.module.id}/") }?.substringAfter('/')
+        retenir(suivi.lire(recus, recus.filter { Conversation.de(it, moi) == ouverte }))
         val nonLus = suivi.nonLus(recus)
+        val parConversation = nonLus.groupingBy { Conversation.de(it, moi) }.eachCount()
+        _nonLus.value = parConversation
         if (nonLus.isEmpty()) systeme.cancel(ID_MESSAGES)
         else if (nouveaux.isNotEmpty() && r.messages) {
             val lignes = nonLus.map { MessagesApp.ligne(x, it) }
             notifier(
-                ID_MESSAGES, if (r.enSilence(maintenant, zone)) DISCRET else MESSAGES, MessagesApp.module.id,
+                ID_MESSAGES, if (r.enSilence(maintenant, zone)) DISCRET else MESSAGES, parConversation.keys.singleOrNull()?.let { "${MessagesApp.module.id}/$it" } ?: MessagesApp.module.id,
                 if (lignes.size == 1) "Nouveau message" else "${lignes.size} messages non lus", lignes,
             )
         }

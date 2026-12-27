@@ -20,7 +20,7 @@ data class Adresse(val hote: String, val port: Int = Central.PORT)
 @Serializable
 private data class Fiche(
     val appareil: String, val cle: String, val foyer: String, val rev: Long = 0, val attente: List<Modif> = emptyList(),
-    val envois: List<String> = emptyList(),
+    val envois: List<String> = emptyList(), val profil: String? = null,
 )
 
 class CodeRefuse : IOException("Code refusé")
@@ -41,6 +41,10 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
     private val voulus: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile private var avecFichiers = false
     @Volatile private var avecDirects = false
+    private var avecPrive = false
+    private val _centralAncien = MutableStateFlow(false)
+    /** L'écran central ne sait pas encore garder une donnée privée : elle attend sur ce téléphone. */
+    val centralAncien: StateFlow<Boolean> = _centralAncien.asStateFlow()
     @Volatile private var ecoute: (String, String) -> Unit = { _, _ -> }
     override val appareil get() = fiche.appareil
     private val _lien = MutableStateFlow(Lien.CHERCHE)
@@ -90,11 +94,26 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
     /** À appeler quand le réseau revient ou quand l'application repasse au premier plan. */
     fun reessayer() = synchronized(reveil) { reveil.notifyAll() }
 
+    /** Personne qui utilise ce téléphone. Les données privées de la précédente quittent l'appareil, celles de la nouvelle arrivent. */
+    fun utiliser(profil: String?) {
+        synchronized(verrou) {
+            if (fiche.profil == profil) return
+            confirmes = confirmes.filterValues { it.visiblePar(profil) }
+            journal.remplacer(confirmes.values)
+            sauver(fiche.copy(profil = profil, foyer = "", rev = 0))
+            etat.value = vue()
+        }
+        couper()
+    }
+
+    /** Un écran central plus ancien montrerait à tous une donnée privée. */
+    private fun peutPartir(modif: Modif) = avecPrive || ENTRE !in modif.champs && etat.value[modif.cle]?.a(ENTRE) != true
+
     override fun modifier(modif: Modif) {
         synchronized(verrou) {
             sauver(fiche.copy(attente = fiche.attente + modif))
             etat.value = vue()
-            aEnvoyer.add(Message.Envoi(modif))
+            if (peutPartir(modif)) aEnvoyer.add(Message.Envoi(modif))
         }
     }
 
@@ -128,16 +147,18 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
         ouvrir(a, fiche.appareil, invitation = false) { Secret.lire(fiche.cle) }.use { (prise, c) ->
             canal = c
             val accueil = c.lire() as? Message.Accueil ?: throw IOException("Réponse inattendue")
-            val attente = synchronized(verrou) {
+            val (attente, depuis) = synchronized(verrou) {
                 aEnvoyer.clear()
                 avecFichiers = accueil.version >= 2
+                avecPrive = accueil.version >= 4
+                _centralAncien.value = !avecPrive
                 if (avecFichiers) {
                     voulus.forEach { aEnvoyer.add(Message.Demande(it)) }
                     fiche.envois.forEach { aEnvoyer.addAll(fichiers.pieces(it)) }
                 }
-                fiche.attente
+                fiche.attente.filter(::peutPartir) to Message.Depuis(fiche.foyer.takeIf { it == accueil.foyer }, fiche.rev, Central.VERSION, fiche.profil)
             }
-            c.envoyer(Message.Depuis(fiche.foyer.takeIf { it == accueil.foyer }, fiche.rev, Central.VERSION))
+            c.envoyer(depuis)
             avecDirects = accueil.version >= 3
             // Ce qui a été ajouté après la copie de `attente` est déjà dans la file ; un doublon est sans effet.
             attente.forEach { c.envoyer(Message.Envoi(it)) }
@@ -148,7 +169,7 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
             val reception = Reception(fichiers)
             try {
                 while (true) when (val m = c.lire()) {
-                    is Message.Lot -> { recevoir(m, accueil.foyer); _voie.value = a; _lien.value = Lien.CONNECTE }
+                    is Message.Lot -> { if (!recevoir(m, accueil.foyer, depuis.profil)) break; _voie.value = a; _lien.value = Lien.CONNECTE }
                     is Message.Recu -> synchronized(verrou) {
                         sauver(fiche.copy(attente = fiche.attente.filter { it.op != m.op }))
                         etat.value = vue()
@@ -169,8 +190,10 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
         }
     }
 
-    private fun recevoir(lot: Message.Lot, foyer: String) = synchronized(verrou) {
-        if (ferme) return@synchronized
+    /** Faux si la personne a changé pendant l'échange : ce lot n'est pas pour elle. */
+    private fun recevoir(lot: Message.Lot, foyer: String, profil: String?): Boolean = synchronized(verrou) {
+        if (profil != fiche.profil) return false
+        if (ferme) return true
         if (lot.complet) {
             confirmes = lot.docs.associateBy { it.cle }
             journal.remplacer(lot.docs)
@@ -181,6 +204,7 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
         // Les données d'abord, le numéro ensuite : après une coupure on relit un lot, on n'en saute jamais.
         sauver(fiche.copy(foyer = foyer, rev = lot.rev))
         etat.value = vue()
+        true
     }
 
     private fun vue(): Map<Cle, Doc> =

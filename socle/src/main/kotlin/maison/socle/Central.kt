@@ -22,6 +22,8 @@ class Central(
     dossier: File,
     port: Int = PORT,
     private val horloge: () -> Long = System::currentTimeMillis,
+    /** Version annoncée aux téléphones, plus ancienne seulement pour les essais. */
+    private val version: Int = VERSION,
 ) : Noeud {
     private val verrou = Any()
     private val journal = Journal(File(dossier.apply { mkdirs() }, "donnees.jsonl"))
@@ -75,13 +77,14 @@ class Central(
 
     override fun modifier(modif: Modif) = synchronized(verrou) {
         val ancien = etat.value[modif.cle]
-        val nouveau = modif.appliquerA(ancien)
+        // Les destinataires sont fixés à la création : une donnée privée ne s'ouvre pas ensuite à d'autres.
+        val nouveau = (if (ancien == null) modif else modif.copy(champs = modif.champs - ENTRE)).appliquerA(ancien)
         // Une demande renvoyée après une coupure ne change rien : elle ne crée pas de nouvelle révision.
         if (nouveau == ancien) return@synchronized
         val doc = nouveau.copy(rev = ++rev)
         journal.ajouter(listOf(doc))
         etat.value = etat.value + (doc.cle to doc)
-        clients.forEach { it.file.add(Message.Lot(listOf(doc), rev)) }
+        clients.filter { doc.visiblePar(it.profil) }.forEach { it.file.add(Message.Lot(listOf(doc), rev)) }
     }
 
     override fun joindre(octets: ByteArray) = fichiers.ajouter(octets).also(::distribuer)
@@ -109,7 +112,7 @@ class Central(
         synchronized(verrou) { journal.fermer() }
     }
 
-    private class Client(val appareil: String, val canal: Canal, val version: Int) {
+    private class Client(val appareil: String, val canal: Canal, val version: Int, val profil: String?) {
         val file = LinkedBlockingQueue<Message>()
         val attendus: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
@@ -138,14 +141,14 @@ class Central(
                     enregistrer(_appareils.value.filter { it.id != bonjour.appareil } + Appareil(bonjour.appareil, m.nom, m.cle))
                 }
             }
-            canal.envoyer(Message.Accueil(foyer, VERSION))
+            canal.envoyer(Message.Accueil(foyer, version))
             val depuis = canal.lire() as? Message.Depuis ?: return
-            client = Client(bonjour.appareil, canal, depuis.version)
+            client = Client(bonjour.appareil, canal, depuis.version, depuis.profil)
             synchronized(verrou) {
                 // Un appareil oublié pendant l'échange ne doit pas s'abonner.
                 if (_appareils.value.none { it.id == client.appareil }) return
                 val complet = depuis.foyer != foyer || depuis.rev > rev
-                val lot = etat.value.values.filter { complet || it.rev > depuis.rev }.sortedBy { it.rev }
+                val lot = etat.value.values.filter { (complet || it.rev > depuis.rev) && it.visiblePar(depuis.profil) }.sortedBy { it.rev }
                 client.file.add(Message.Lot(lot, rev, complet))
                 clients.add(client)
                 presents()
@@ -157,7 +160,7 @@ class Central(
             }
             val reception = Reception(fichiers)
             while (true) when (val m = canal.lire()) {
-                is Message.Envoi -> { modifier(m.modif); client.file.add(Message.Recu(m.modif.op)) }
+                is Message.Envoi -> { if (etat.value[m.modif.cle]?.visiblePar(client.profil) != false) modifier(m.modif); client.file.add(Message.Recu(m.modif.op)) }
                 is Message.Piece -> reception.recevoir(m)?.let { client.file.add(Message.FichierRecu(it)); distribuer(it) }
                 // L'écran central inscrit lui-même l'origine : un appareil ne peut pas se faire passer pour un autre.
                 is Message.Direct -> relayer(m.copy(de = client.appareil))
@@ -188,8 +191,8 @@ class Central(
     companion object {
         const val PORT = 47810
         const val ID = "central"
-        /** 2 : photos et sons. 3 : passages directs, pour les appels. */
-        internal const val VERSION = 3
+        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. */
+        internal const val VERSION = 4
         const val DUREE_CODE = 10 * 60_000L
         internal const val SILENCE = 130_000
         private const val RYTHME = 50L

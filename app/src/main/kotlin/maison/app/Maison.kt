@@ -84,6 +84,7 @@ class Maison : Application() {
         _moi.value?.takeIf { it != id }?.let { ancien -> _noeud.value?.let { Agendas.partager(it, ancien, emptyList(), false) } }
         prefs.edit().putString("moi", id).apply()
         _moi.value = id
+        (_noeud.value as? Telephone)?.utiliser(id)
         agenda.actualiser()
     }
 
@@ -130,6 +131,7 @@ class Maison : Application() {
             val locale = vue ?: prefs.getString("adresse", null)?.let { json.decodeFromString<Adresse>(it) }
             Distance.chemins(locale, Distance.adresse(_noeud.value?.docs?.value.orEmpty()), surWifi(), Decouverte.adressePrivee() != null, internet::chemin)
         }
+        n.utiliser(_moi.value)
         _noeud.value = n
         avis.suivre(n)
         minuterie.suivre(n)

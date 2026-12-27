@@ -102,21 +102,22 @@ fun temps(x: Contexte): Temps = Meteos.etat(x.docs, x.maintenant).let { Temps(Me
 private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String, demande: String?, vue: (String) -> Unit, reglages: @Composable (() -> Unit) -> Unit) {
     var page by rememberSaveable { mutableStateOf(depart) }
     // Page demandée en touchant une notification.
-    LaunchedEffect(demande) { if (demande == ACCUEIL || modules.any { it.module.id == demande }) page = demande!! }
+    LaunchedEffect(demande) { if (demande == ACCUEIL || modules.any { it.module.id == demande?.substringBefore('/') }) page = demande!! }
     LaunchedEffect(page) { vue(page) }
-    val retour = { page = modules.find { it.module.id == page }?.let { m -> m.module.onglet.name.takeIf { o -> plusieurs(modules, o) } } ?: ACCUEIL }
+    val module = modules.find { it.module.id == page.substringBefore('/') }
+    val interieure = page.substringAfter('/', "").ifEmpty { null }
+    val retour = { page = if (module != null && interieure != null) module.module.id else module?.let { m -> m.module.onglet.name.takeIf { o -> plusieurs(modules, o) } } ?: ACCUEIL }
     BackHandler(page != ACCUEIL) { retour() }
     if (page == REGLAGES) return reglages { page = ACCUEIL }
 
-    val module = modules.find { it.module.id == page }
     val onglet = module?.module?.onglet?.name ?: page
     Column(Modifier.fillMaxSize().background(c.fond).navigationBarsPadding().imePadding()) {
         val marge = Modifier.weight(1f).fillMaxWidth().padding(horizontal = d(48, 20)).padding(top = d(28, 16))
         when {
             module != null -> {
-                Entete(module.module.nom, retour = retour)
+                Entete(module.titre(x, interieure), retour = retour)
                 Hors(lien)
-                Column(marge) { module.Ecran(x) }
+                Column(marge) { CompositionLocalProvider(LocalInterieure provides Interieure(interieure) { page = "${module.module.id}/$it" }) { module.Ecran(x) } }
             }
             page == ACCUEIL -> Accueil(x, modules, lien) { page = it }
             else -> {

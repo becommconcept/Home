@@ -134,9 +134,9 @@ class EcransLoisirsTest : Ecrans() {
     }
 
     @Test fun telEffacer() {
-        exemple(); afficher(Role.TELEPHONE, depart = "messages")
-        regle.onNodeWithContentDescription("Ajouter une photo, un sondage ou effacer").performClick(); regle.onNodeWithText("Effacer la conversation").performClick(); photo("tel-effacer")
-        regle.onNodeWithText("Effacer").performClick(); regle.onNodeWithText("Aucun message pour l’instant.").assertExists(); assertEquals(3, docs.deType("message").size)
+        exemple(); afficher(Role.TELEPHONE, depart = "messages/famille")
+        regle.onNodeWithContentDescription("Ajouter une photo, un sondage ou effacer").performClick(); regle.onNodeWithText("Tout effacer").performClick(); photo("tel-effacer")
+        regle.onNodeWithText("Tout effacer").performClick(); regle.onNodeWithText("Aucun message pour l’instant.").assertExists(); assertEquals(3, docs.deType("message").size)
     }
 
     @Test fun telMeteo() { exemple(); meteo(heure, 2, 4); afficher(Role.TELEPHONE, depart = "meteo"); photo("tel-meteo") }

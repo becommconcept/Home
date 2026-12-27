@@ -72,7 +72,7 @@ object AppelsApp : ModuleApp {
     }
 
     @Composable
-    private fun Embleme(icone: Int) = Box(Modifier.size(d(100, 50)).clip(CircleShape).background(Color(0xFF1D5FA8)), Alignment.Center) { Icone(icone, d(54, 27), couleur = Color.White) }
+    internal fun Embleme(icone: Int) = Box(Modifier.size(d(100, 50)).clip(CircleShape).background(Color(0xFF1D5FA8)), Alignment.Center) { Icone(icone, d(54, 27), couleur = Color.White) }
 
     @Composable
     private fun Ligne(nom: String, note: String, visage: @Composable () -> Unit, appeler: (video: Boolean) -> Unit) = Carte(Modifier.fillMaxWidth()) {

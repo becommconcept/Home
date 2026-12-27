@@ -11,7 +11,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -29,6 +31,7 @@ import maison.services.Service
 import maison.socle.Role
 import maison.socle.deType
 import maison.socle.ecrire
+import maison.socle.supprimer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -64,7 +67,7 @@ class EcransFamilleTest : Ecrans() {
     private fun charge() { Thread.sleep(400); regle.waitForIdle() }
 
     @Test fun telConversation() {
-        conversation(); afficher(Role.TELEPHONE, depart = "messages"); regle.waitForIdle(); charge(); photo("tel-conversation")
+        conversation(); afficher(Role.TELEPHONE, depart = "messages/famille"); regle.waitForIdle(); charge(); photo("tel-conversation")
         regle.onNodeWithText("Crêpes").performClick()
         assertEquals(listOf(listOf("2"), listOf("1", "3")), Sondages.resultats(docs, sondage()).map { it.votants.sorted() })
         val x = Contexte(central, docs, Role.TELEPHONE, "1", samedi)
@@ -78,8 +81,45 @@ class EcransFamilleTest : Ecrans() {
         assertEquals(listOf("2", "4"), Sondages.resultats(docs, sondage())[0].votants.sorted())
     }
 
+    private fun prive() {
+        conversation()
+        central.ecrire("profil", "1", "couleur" to "vert"); central.ecrire("profil", "3", "couleur" to "violet")
+        central.ecrire("message", "s1", "texte" to "Tu peux passer prendre le cadeau ?", "auteur" to "2", "quand" to ms(17, 40), "entre" to listOf("1", "2"))
+        central.ecrire("message", "s2", "texte" to "Oui, à 18:00", "auteur" to "1", "quand" to ms(17, 44), "cite" to "s1", "entre" to listOf("1", "2"))
+        central.ecrire("message", "s3", "texte" to "Entre eux", "auteur" to "2", "quand" to ms(17, 45), "entre" to listOf("2", "3"))
+    }
+
+    @Test fun telConversations() {
+        prive(); afficher(Role.TELEPHONE, depart = "messages"); photo("tel-conversations")
+        regle.onNodeWithText("Entre eux", substring = true).assertDoesNotExist()
+        regle.onNodeWithText("Prénom 2").performClick(); regle.waitForIdle()
+        regle.onNodeWithText("Oui, à 18:00").performSemanticsAction(SemanticsActions.OnClick); photo("tel-actions"); regle.onNodeWithText("❤️").performClick()
+        assertEquals(listOf("❤️" to listOf("1")), maison.regles.Conversation.reactions(docs)["s2"])
+        regle.onNodeWithText("Oui, à 18:00").performSemanticsAction(SemanticsActions.OnClick); regle.onNodeWithText("Épingler").performScrollTo().performClick()
+        regle.onNodeWithContentDescription("Écrire un message").performTextInput("Merci !"); regle.onNodeWithContentDescription("Envoyer").performClick()
+        assertEquals(listOf("1", "2"), docs.deType("message").single { it.texte("texte") == "Merci !" }.liste("entre")); photo("tel-prive")
+        regle.onNodeWithContentDescription("Retour").performClick(); regle.onNodeWithText("Moi : Merci !").assertExists()
+    }
+
+    @Test fun telAdminEfface() {
+        prive(); central.ecrire("message", "b", "couleur" to null); maison.regles.Conversation.reagir(central, docs.deType("message").single { it.id == "a" }, "2", "👍"); maison.regles.Conversation.reagir(central, docs.deType("message").single { it.id == "a" }, "1", "👍")
+        maison.regles.Conversation.epingler(central, "1", "famille", "b")
+        listOf("p", "v").forEach { central.supprimer("message", it) }; central.supprimer("message", sondage().id); central.ecrire("message", "r", "texte" to "Parfait", "auteur" to "3", "quand" to ms(17, 49), "cite" to "b")
+        afficher(Role.TELEPHONE, depart = "messages/famille"); photo("tel-groupe")
+        regle.onNodeWithText("Je suis à la maison").performClick(); photo("tel-actions-admin")
+        regle.onNodeWithText("Effacer pour tous").performScrollTo().performClick(); photo("tel-admin-confirme"); assertTrue(docs.deType("message").any { it.id == "a" })
+        regle.onNodeWithText("Effacer").performClick(); assertTrue(docs.deType("message").none { it.id == "a" })
+        regle.onNodeWithText("Parfait").performSemanticsAction(SemanticsActions.OnClick); regle.onNodeWithText("Citer").performScrollTo().performClick(); photo("tel-citer")
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabGroupeSeul() {
+        prive(); listOf("p", "v").forEach { central.supprimer("message", it) }; afficher(Role.CENTRAL, depart = "messages"); photo("tab-groupe")
+        listOf("cadeau", "Oui, à 18:00", "Entre eux").forEach { regle.onNodeWithText(it, substring = true).assertDoesNotExist() }
+        regle.onNodeWithText("Je suis à la maison").performClick(); regle.onNodeWithText("Plus d’emojis").performClick(); photo("tab-actions"); regle.onNodeWithText("Effacer pour tous").assertDoesNotExist()
+    }
+
     @Test fun telSondage() {
-        famille(); afficher(Role.TELEPHONE, depart = "messages")
+        famille(); afficher(Role.TELEPHONE, depart = "messages/famille")
         regle.onNodeWithContentDescription("Ajouter une photo, un sondage ou effacer").performClick(); regle.onNodeWithText("Sondage").performClick()
         regle.onNodeWithContentDescription("Votre question").performTextInput("Cinéma ?")
         regle.onNodeWithContentDescription("Choix 1").performTextInput("Oui"); regle.onNodeWithContentDescription("Choix 2").performTextInput("Non")
@@ -167,7 +207,8 @@ class EcransFamilleTest : Ecrans() {
     @Test fun telPersonnes() {
         famille()
         regle.setContent { Theme(false, false, heure) { val d = docs; androidx.compose.foundation.layout.Column { Personnes(Contexte(central, d, Role.TELEPHONE, "1", samedi)) { _, _ -> } } } }
-        charge(); regle.onNodeWithText("Prénom 2").performClick(); photo("tel-personnes")
+        charge(); regle.onNodeWithText("Prénom 2").performClick(); regle.onNodeWithContentDescription("Violet").performClick(); photo("tel-personnes")
+        assertEquals("violet", docs.deType("profil").single { it.id == "2" }.texte("couleur"))
         regle.onAllNodesWithText("Administrateur").fetchSemanticsNodes().let { assertEquals(2, it.size) }
     }
 

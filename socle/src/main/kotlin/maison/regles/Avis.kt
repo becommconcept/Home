@@ -36,6 +36,9 @@ data class SuiviMessages(val signales: Set<String>? = null, val lus: Set<String>
 
     fun toutLu(messages: List<Doc>) = messages.map(::identite).toSet().let { SuiviMessages(it, it) }
 
+    /** Seule la conversation affichée est lue. */
+    fun lire(messages: List<Doc>, vus: List<Doc>) = signaler(messages).let { it.copy(lus = it.lus + vus.map(::identite)) }
+
     fun signaler(messages: List<Doc>) = messages.map(::identite).toSet().let { SuiviMessages(it, lus intersect it) }
 
     fun nouveaux(messages: List<Doc>) = messages.filter { identite(it) !in signales.orEmpty() }
@@ -46,8 +49,8 @@ data class SuiviMessages(val signales: Set<String>? = null, val lus: Set<String>
         /** Un message automatique remplacé garde son identifiant mais change d'heure : il compte comme nouveau. */
         private fun identite(m: Doc) = "${m.id}@${m.nombre("quand")}"
 
-        /** Messages des autres : ni ceux écrits par cette personne, ni l'annonce de sa propre arrivée. */
-        fun recus(docs: Map<Cle, Doc>, moi: String): List<Doc> = Conversation.messages(docs, moi)
+        /** Messages des autres, groupe et privés : ni ceux écrits par cette personne, ni l'annonce de sa propre arrivée. */
+        fun recus(docs: Map<Cle, Doc>, moi: String): List<Doc> = Conversation.toutes(docs, moi)
             .filter { it.texte("auteur") != moi && !(it.oui("auto") && it.id.startsWith("arrivee-$moi-")) }
     }
 }

@@ -30,6 +30,40 @@ class LiaisonTest {
         return Telephone(d) { listOf(Adresse("127.0.0.1", port)) }.also(ouverts::add)
     }
 
+    @Test fun `une donnee privee n arrive que sur les telephones des deux personnes`() {
+        val c = central(); val a = telephone(c, "a"); val b = telephone(c, "b"); val t = telephone(c, "t")
+        a.utiliser("1"); b.utiliser("2"); t.utiliser("3")
+        fun Noeud.secret() = docs.value[Cle("message", "s")]
+        c.ecrire("message", "s", "texte" to "Avant", ENTRE to listOf("1", "2"))
+        attendre("a et b") { a.secret() != null && b.secret() != null }
+        b.ecrire("message", "s", "texte" to "Secret", ENTRE to listOf("1", "2", "3"))
+        attendre("modifié") { a.secret()?.texte("texte") == "Secret" }
+        assertEquals(listOf("1", "2"), c.secret()?.liste(ENTRE))
+        // Un tiers ne le reçoit pas, ne le change pas, et ne le retrouve pas en revenant.
+        t.ecrire("message", "s", "texte" to "Changé"); c.ecrire("article", "lait", "nom" to "Lait")
+        attendre("t") { t.lait() != null && t.enAttente == 0 }
+        assertNull(t.secret()); assertEquals("Secret", c.secret()?.texte("texte"))
+        t.couper(); c.ecrire("article", "pain", "nom" to "Pain"); attendre("retour de t") { t.docs.value[Cle("article", "pain")] != null }
+        assertNull(t.secret()); assertFalse("Secret" in File(base, "t/copie.jsonl").readText())
+        // Le téléphone change de main : le message le quitte, puis suit la personne.
+        a.utiliser("3"); assertNull(a.secret()); assertFalse("Secret" in File(base, "a/copie.jsonl").readText())
+        c.ecrire("article", "sel", "nom" to "Sel"); attendre("a relié") { a.docs.value[Cle("article", "sel")] != null }; assertNull(a.secret())
+        t.utiliser("1"); attendre("t devient 1") { t.secret()?.texte("texte") == "Secret" }
+    }
+
+    @Test fun `une donnee privee attend un ecran central qui sait la garder`() {
+        val ancien = Central(File(base, "central"), 0, version = 3).also(ouverts::add)
+        val a = telephone(ancien, "a"); a.utiliser("1")
+        attendre("liaison") { a.lien.value == Lien.CONNECTE && a.centralAncien.value }
+        a.ecrire("message", "s", "texte" to "Secret", ENTRE to listOf("1", "2")); a.ecrire("message", "s", "texte" to "Corrigé"); a.ecrire("article", "lait", "nom" to "Lait")
+        attendre("lait") { ancien.lait() != null }; a.couper(); Thread.sleep(300)
+        attendre("retour") { a.lien.value == Lien.CONNECTE }
+        assertNull(ancien.docs.value[Cle("message", "s")]); assertEquals("Corrigé", a.docs.value[Cle("message", "s")]?.texte("texte"))
+        val port = ancien.port; ancien.fermer()
+        val c = central(port); attendre("parti") { a.reessayer(); c.docs.value[Cle("message", "s")]?.texte("texte") == "Corrigé" }
+        assertEquals(listOf("1", "2"), c.docs.value[Cle("message", "s")]?.liste(ENTRE))
+    }
+
     private fun attendre(quoi: String, ok: () -> Boolean) {
         val fin = System.currentTimeMillis() + 8_000
         while (!ok()) { check(System.currentTimeMillis() < fin) { "Trop long : $quoi" }; Thread.sleep(10) }
