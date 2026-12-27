@@ -2,11 +2,14 @@ package maison.app
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
@@ -37,12 +40,13 @@ import maison.socle.Noeud
 
 /** Agendas de ce téléphone. Rien n'est partagé tant que la personne n'a pas coché un agenda. */
 class AgendaTelephone(private val app: Context, private val noeud: () -> Noeud?, private val moi: () -> String?) {
-    data class Agenda(val id: Long, val nom: String, val compte: String)
+    data class Agenda(val id: Long, val nom: String, val compte: String, val google: Boolean = false, val modifiable: Boolean = false, val principal: Boolean = false)
 
     private val prefs = app.getSharedPreferences("agenda", Context.MODE_PRIVATE)
     val choisis: Set<Long> get() = prefs.getStringSet("choisis", null).orEmpty().map(String::toLong).toSet()
     val cache: Boolean get() = prefs.getBoolean("cache", false)
     private var ecoute = false
+    private companion object { const val GOOGLE = "com.google" }
 
     fun permis() = ContextCompat.checkSelfPermission(app, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
@@ -54,10 +58,27 @@ class AgendaTelephone(private val app: Context, private val noeud: () -> Noeud?,
     fun oublier() = prefs.edit().clear().apply()
 
     fun agendas(): List<Agenda> = if (!permis()) emptyList() else runCatching {
-        app.contentResolver.query(Calendars.CONTENT_URI, arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME), null, null, null)?.use { q ->
-            generateSequence { if (q.moveToNext()) Agenda(q.getLong(0), q.getString(1).orEmpty(), q.getString(2).orEmpty()) else null }.toList()
+        app.contentResolver.query(Calendars.CONTENT_URI, arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.CALENDAR_ACCESS_LEVEL, Calendars.OWNER_ACCOUNT), null, null, null)?.use { q ->
+            generateSequence { if (q.moveToNext()) Agenda(q.getLong(0), q.getString(1).orEmpty(), q.getString(2).orEmpty(), q.getString(3) == GOOGLE, q.getInt(4) >= Calendars.CAL_ACCESS_CONTRIBUTOR, q.getString(5) == q.getString(2)) else null }.toList()
         }
-    }.getOrNull().orEmpty().sortedBy { it.nom.lowercase() }
+    }.getOrNull().orEmpty().sortedWith(compareBy({ !it.google }, { it.compte }, { !it.principal }, { it.nom.lowercase() }))
+
+    /** Agenda Google partagé où écrire un rendez-vous, l'agenda principal de préférence. */
+    fun ecriture(): Agenda? = agendas().filter { it.google && it.modifiable && it.id in choisis }.let { l -> l.firstOrNull { it.principal } ?: l.firstOrNull() }
+    fun permisEcrire() = ContextCompat.checkSelfPermission(app, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    /** Écrit dans l'agenda du téléphone ; Android l'envoie ensuite à Google. Faux si l'écriture n'a pas été possible. */
+    fun ajouter(agenda: Long, titre: String, debut: Long, fin: Long, entier: Boolean, lieu: String, zone: ZoneId = ZoneId.systemDefault()): Boolean = runCatching {
+        // Android note les journées entières à minuit en temps universel.
+        fun ms(t: Long) = if (entier) Instant.ofEpochMilli(t).atZone(zone).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() else t
+        app.contentResolver.insert(Events.CONTENT_URI, ContentValues().apply {
+            put(Events.CALENDAR_ID, agenda); put(Events.TITLE, titre.trim()); put(Events.EVENT_LOCATION, lieu.trim())
+            put(Events.DTSTART, ms(debut)); put(Events.DTEND, ms(fin)); put(Events.ALL_DAY, if (entier) 1 else 0); put(Events.EVENT_TIMEZONE, if (entier) "UTC" else zone.id)
+        }) != null
+    }.getOrDefault(false).also { if (it) actualiser() }
+
+    /** Ouvre l'application d'agenda au bon jour : c'est là que se modifie un rendez-vous personnel. */
+    fun ouvrir(c: Context, quand: Long) = runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").also { ContentUris.appendId(it, quand) }.build()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 
     /** Sans effet si la personne n'a jamais rien réglé. */
     fun actualiser() {
@@ -111,12 +132,12 @@ fun ReglagesAgenda(x: Contexte, fermer: () -> Unit) {
     BackHandler(onBack = fermer)
     var permis by remember { mutableStateOf(agenda.permis()) }
     var refuse by remember { mutableStateOf(false) }
-    val accord = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permis = it; refuse = !it }
+    val accord = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permis = agenda.permis(); refuse = !permis }
     if (!permis) Column(verticalArrangement = Arrangement.spacedBy(d(20, 12))) {
-        Titre("Partager l’agenda de ce téléphone")
-        Corps("Vous choisirez ensuite quels agendas la maison peut voir. Rien n’est partagé avant votre choix.", graisse = 500)
+        Titre("Relier mon agenda Google")
+        Corps("L’application lit l’agenda Google déjà présent sur ce téléphone, sans autre mot de passe. Vous choisirez ensuite quels agendas la maison peut voir. Rien n’est partagé avant votre choix.", graisse = 500)
         if (refuse) Note("Android a refusé l’accès. Vous pouvez l’autoriser dans les réglages du téléphone : Applications, Maison, Autorisations, Agenda.")
-        Bouton("Autoriser l’accès à l’agenda", Modifier.fillMaxWidth(), fort = true) { accord.launch(Manifest.permission.READ_CALENDAR) }
+        Bouton("Autoriser l’accès à l’agenda", Modifier.fillMaxWidth(), fort = true) { accord.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)) }
         Bouton("Retour", Modifier.fillMaxWidth(), clic = fermer)
     } else PartageAgenda(remember { agenda.agendas() }, agenda.choisis, agenda.cache, fermer, agenda::choisir)
 }
@@ -126,13 +147,13 @@ fun PartageAgenda(agendas: List<AgendaTelephone.Agenda>, depart: Set<Long>, cach
     var choisis by remember { mutableStateOf(depart) }
     var cache by remember { mutableStateOf(cacheDepart) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
-        Titre("Agendas à partager avec la maison")
-        if (agendas.isEmpty()) Vide("Aucun agenda sur ce téléphone.")
+        Titre("Agendas à montrer dans mon onglet")
+        if (agendas.none { it.google }) Vide("Aucun agenda Google sur ce téléphone. Dans les réglages d’Android, ouvrez « Comptes », ajoutez votre compte Google et activez la synchronisation de l’agenda.")
         Column {
             agendas.forEach { a ->
                 Trait()
                 Coche(a.id in choisis, { choisis = if (it) choisis + a.id else choisis - a.id; change(choisis, cache) }, Modifier.fillMaxWidth()) {
-                    Corps(a.nom); if (a.compte != a.nom) Note(a.compte)
+                    Corps(if (a.google && a.principal) "Mon agenda Google" else a.nom); if (a.compte != a.nom || a.google && a.principal) Note(a.compte)
                 }
             }
         }

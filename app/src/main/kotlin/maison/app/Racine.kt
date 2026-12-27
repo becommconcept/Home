@@ -57,6 +57,7 @@ private data class Entree(val id: String, val nom: String, @DrawableRes val icon
 private fun Onglet.entree() = when (this) {
     Onglet.MAISON -> Entree(name, "Maison", R.drawable.ic_reglages)
     Onglet.FAMILLE -> Entree(name, "Famille", R.drawable.ic_famille)
+    Onglet.AGENDA -> Entree(name, "Agenda", R.drawable.ic_agenda)
     Onglet.TACHES -> Entree(name, "Tâches", R.drawable.ic_taches)
     Onglet.LOISIRS -> Entree(name, "Loisirs", R.drawable.ic_loisirs)
 }

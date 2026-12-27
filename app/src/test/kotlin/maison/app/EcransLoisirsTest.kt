@@ -30,6 +30,7 @@ import maison.regles.Lieu
 import maison.regles.Reglages
 import maison.regles.Repas
 import maison.services.Service
+import maison.socle.Cle
 import maison.socle.Role
 import maison.socle.deType
 import maison.socle.ecrire
@@ -75,11 +76,30 @@ class EcransLoisirsTest : Ecrans() {
         assertEquals(1, docs.deType(Agendas.COMMUN).size)
     }
 
-    @Test @Config(qualifiers = TAB) fun tabAgenda() { loisirs(); afficher(Role.CENTRAL, depart = "agenda", quand = samedi.atTime(8, 0)); photo("tab-agenda") }
+    @Test @Config(qualifiers = TAB) fun tabAgenda() { loisirs(); afficher(Role.CENTRAL, depart = "agenda", quand = samedi.atTime(8, 0)); photo("tab-agenda")
+        // L'écran central ne montre un agenda personnel que sur demande, et revient seul à celui de la maison.
+        regle.onNodeWithText("Dentiste").assertDoesNotExist(); regle.onNodeWithText("Repas de famille").assertExists()
+        regle.onNodeWithText(docs[Cle("profil", "1")]!!.texte("nom")).performClick(); regle.waitForIdle(); regle.onNodeWithText("Dentiste").assertExists(); photo("tab-agenda-profil")
+        regle.mainClock.advanceTimeBy(61_000); regle.onNodeWithText("Dentiste").assertDoesNotExist()
+    }
+
+    @Test fun ecritureAgenda() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val a = AgendaTelephone(app, { central }, { "1" })
+        assertTrue(a.ajouter(7, " Dentiste ", ms(9), ms(10), false, "Centre", ZoneId.of("Europe/Paris")))
+        val nuit = java.time.LocalDate.of(2026, 12, 28).atStartOfDay(ZoneId.of("Europe/Paris")).toInstant().toEpochMilli()
+        assertTrue(a.ajouter(7, "Congé", nuit, nuit + 86_400_000, true, "", ZoneId.of("Europe/Paris")))
+        val (rdv, conge) = org.robolectric.Shadows.shadowOf(app.contentResolver).insertStatements.map { it.contentValues }
+        assertEquals("Dentiste", rdv.getAsString("title")); assertEquals(ms(9), rdv.getAsLong("dtstart")); assertEquals(7L, rdv.getAsLong("calendar_id")); assertEquals("Europe/Paris", rdv.getAsString("eventTimezone"))
+        // Une journée entière reste sur sa date, sans déborder sur la veille.
+        assertEquals(java.time.Instant.parse("2026-12-28T00:00:00Z").toEpochMilli(), conge.getAsLong("dtstart")); assertEquals(1, conge.getAsInteger("allDay")); assertEquals("UTC", conge.getAsString("eventTimezone"))
+    }
+
+    @Test @Config(qualifiers = "w360dp-h740dp-xhdpi") fun petitTelephone() { loisirs(); afficher(Role.TELEPHONE, depart = "agenda", quand = samedi.atTime(8, 0)); photo("petit-agenda") }
 
     @Test fun telPartageAgenda() {
         var choix: Pair<Set<Long>, Boolean>? = null
-        regle.setContent { Theme(false, false, heure) { PartageAgenda(listOf(AgendaTelephone.Agenda(1, "Travail", "compte@exemple.fr"), AgendaTelephone.Agenda(2, "Famille", "Famille")), setOf(2), false, {}) { a, b -> choix = a to b } } }
+        regle.setContent { Theme(false, false, heure) { PartageAgenda(listOf(AgendaTelephone.Agenda(3, "compte@exemple.fr", "compte@exemple.fr", true, true, true), AgendaTelephone.Agenda(1, "Travail", "compte@exemple.fr", true), AgendaTelephone.Agenda(2, "Famille", "Famille")), setOf(2), false, {}) { a, b -> choix = a to b } } }
         regle.onNodeWithText("Travail").performClick(); regle.onNodeWithText("Seulement « Occupé »").performClick(); photo("tel-partage")
         assertEquals(setOf(1L, 2L) to true, choix)
     }

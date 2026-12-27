@@ -12,8 +12,8 @@ android {
         applicationId = "fr.maison.centre"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.8.2"
+        versionCode = 12
+        versionName = "0.9"
         // Les bibliothèques d'appel et de réseau privé n'existent que pour ces processeurs, ceux des téléphones et tablettes.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // Identifie l'application Ohme auprès de son service. Gardée hors du dépôt, qui est public.

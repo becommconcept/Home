@@ -53,6 +53,12 @@ object Agendas {
                 (d.champs["evenements"] as? JsonArray).orEmpty().mapNotNull { e -> runCatching { json.decodeFromJsonElement(Evenement.serializer(), e).copy(qui = listOf(d.id), id = null) }.getOrNull() }
             }.groupBy { it.copy(qui = emptyList()) }.map { (e, memes) -> e.copy(qui = memes.flatMap { it.qui }.distinct()) }
 
+    /** Ce que montre l'agenda d'une personne : ses rendez-vous et ceux de toute la maison. */
+    fun concerne(e: Evenement, profil: String) = e.qui.isEmpty() || profil in e.qui
+
+    /** Agenda commun : les rendez-vous venus d'un téléphone n'apparaissent que dans l'agenda de leur personne. */
+    fun communs(evenements: List<Evenement>) = evenements.filter { it.id != null }
+
     /** Rendez-vous et activités de la journée, ensemble. */
     fun journee(docs: Map<Cle, Doc>, evenements: List<Evenement>, date: LocalDate, zone: ZoneId): List<Evenement> {
         fun ms(minutes: Long) = date.atStartOfDay(zone).plusMinutes(minutes).toInstant().toEpochMilli()
