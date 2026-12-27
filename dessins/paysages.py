@@ -1,6 +1,7 @@
 # Fabrique les paysages de l'application : une image par saison, de jour et de nuit, pour l'écran central et le téléphone.
 # python3 dessins/paysages.py ; demande Pillow, Node et Playwright avec Chromium.
-import json,os,random,subprocess,sys,tempfile
+# La maison est posée par l'application : ses vues sont dans app/src/main/assets/maison (voir MaisonTour.kt).
+import json,os,random,subprocess,tempfile
 from PIL import Image
 ICI=os.path.dirname(os.path.abspath(__file__));SORTIE=os.path.join(ICI,'../app/src/main/res/drawable-nodpi')
 def crete(w,y,amp,seed,pas):
@@ -79,15 +80,6 @@ JOUR=dict(
 def nuit(j):
   g=lambda q,t=.8:melange(q,'#0A1734',t)
   return dict(s=['#060C1C','#12224A','#2D4A7E'],m=g(j['m'],.84),mf=g(j['mf'],.8),s1=[g(q,.84) for q in j['s1']],f1=g(j['f1'],.88),s2=[g(j['s2'][0],.82),'#0B1322'],rang=tuple(g(q,.9) for q in j['rang']),ceps=(g(j['ceps'][0],.84),g(j['ceps'][1],.72),g(j['ceps'][2],.92)))
-MAISON=dict(
- neige=dict(snow=True,winter=True,lawn='#F3F8FB',tree=['#2F5D50','#FFFFFF'],roof='#A5523C'),
- hiver=dict(nu=True,lawn='#A7B08C',tree=['#3F6B55','#4E7D64'],roof='#A5523C'),
- printemps=dict(lawn='#9CCB74',tree=['#E9A9BF','#F7D3DE'],roof='#A5523C'),
- ete=dict(lawn='#86B455',tree=['#4E8A3F','#73AB52'],roof='#A5523C'),
- automne=dict(lawn='#B9B25E',tree=['#CF6A2C','#EDA63F'],roof='#A5523C'))
-def maison(t,n):
-  r=subprocess.run(['node','-e','const m=require(process.argv[1]);console.log(JSON.stringify(m(JSON.parse(process.argv[2]),-0.55)))',os.path.join(ICI,'maison.js'),json.dumps({**t,'night':n})],capture_output=True,text=True,check=True)
-  return ''.join(f'<path d="{d}" fill="{c}"/>' for d,c in json.loads(r.stdout))
 def nuage():
   r=random.Random(5);o=''
   for i in range(9):
@@ -97,7 +89,7 @@ pages=[('nuage',480,200,1,nuage())]
 for s in JOUR:
   for n in(False,True):
     c=nuit(JOUR[s]) if n else JOUR[s];q='nuit' if n else 'jour'
-    pages.append((f'central_{s}_{q}',1080,840,1.5,decor(1080,840,385,n,c)[:-6]+maison(MAISON[s],n)+'</svg>'))
+    pages.append((f'central_{s}_{q}',1080,840,1.5,decor(1080,840,385,n,c)))
     pages.append((f'tel_{s}_{q}',390,140,3.5,decor(390,140,76,n,c)))
 d=tempfile.mkdtemp()
 for i,p in enumerate(pages):open(f'{d}/{i}.html','w').write(f'<!doctype html><meta charset=utf-8><body style="margin:0;position:relative;width:{p[1]}px;height:{p[2]}px;overflow:hidden">{p[4]}</body>')

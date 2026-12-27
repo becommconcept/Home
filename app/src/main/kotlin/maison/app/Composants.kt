@@ -203,6 +203,8 @@ fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = nul
             if (maison) Modifier.fillMaxWidth().aspectRatio(1080f / 780f) else Modifier.matchParentSize(),
             contentScale = ContentScale.Crop, alignment = if (maison) Alignment.BottomCenter else BiasAlignment(0f, -.35f),
         )
+        // Le haut de l'image est coupé de 60 points : la maison remonte d'autant.
+        if (maison) MaisonQuiTourne(temps, LocalNuit.current, 58f, Modifier.matchParentSize())
         Box(Modifier.matchParentSize().temps(temps, LocalNuit.current))
         if (!maison) Box(Modifier.matchParentSize().background(Brush.verticalGradient(.6f to Color.Transparent, 1f to c.fond)))
         Row(

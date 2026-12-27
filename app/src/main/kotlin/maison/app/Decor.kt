@@ -49,6 +49,9 @@ object Decor {
         }
     }
 
+    /** Nom du décor, qui choisit les vues de la maison dans `assets/maison`. */
+    fun ambiance(t: Temps, nuit: Boolean): String = (if (t.neige) "neige" else t.saison.name.lowercase()) + if (nuit) "_nuit" else "_jour"
+
     fun hautDuCiel(t: Temps, nuit: Boolean): Color = when {
         nuit -> Color(0xFF060C1C)
         t.neige -> Color(0xFF8DA9C4)

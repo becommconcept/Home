@@ -80,6 +80,7 @@ fun Veille(x: Contexte, debut: Long, sortir: () -> Unit) {
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.45f to Decor.hautDuCiel(t, nuit), .75f to if (nuit) Color(0xFF0B1322) else Color(0xFFDDE7EF)))) {
                         Box(Modifier.align(BiasAlignment(0f, .72f)).fillMaxWidth().aspectRatio(1080f / 840f)) {
                             Image(painterResource(Decor.paysage(t, nuit, true)), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            MaisonFixe(t, nuit, 118f, Modifier.fillMaxSize())
                             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Decor.hautDuCiel(t, nuit), .28f to Color.Transparent)))
                         }
                         Box(Modifier.fillMaxSize().temps(LocalTemps.current, nuit))
