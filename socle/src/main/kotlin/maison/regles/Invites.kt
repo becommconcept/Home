@@ -20,12 +20,5 @@ object Invites {
 
     fun regler(n: Noeud, nom: String, cle: String) = n.ecrire(TYPE, ID, "nom" to nom.trim(), "cle" to cle.trim())
 
-    /** Ce que dit le boîtier remplace la saisie, sauf un mot de passe qu'il ne montre pas. */
-    fun recevoir(n: Noeud, nom: String, cle: String) {
-        val avant = reseau(n.docs.value)
-        val garde = if (cle.isEmpty() || cle.all { it == '*' }) avant?.cle.orEmpty() else cle
-        if (nom.isNotEmpty() && avant != WifiInvite(nom, garde)) regler(n, nom, garde)
-    }
-
     fun valable(nom: String, cle: String) = nom.isNotBlank() && nom.trim().toByteArray().size <= 32 && (cle.isBlank() || cle.trim().length in 8..63)
 }

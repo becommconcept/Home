@@ -22,8 +22,9 @@ import maison.regles.Alertes
 import maison.regles.Invites
 import maison.regles.WifiInvite
 import maison.socle.Central
+import maison.socle.ecrire
 
-/** Robots, tondeuse et boîtier imités sur cet ordinateur : les échanges réels passent par de vraies liaisons. */
+/** Robots et tondeuse imités sur cet ordinateur : les échanges réels passent par de vraies liaisons. */
 class AppareilsTest {
     private val dossier = Files.createTempDirectory("appareils").toFile()
     private val n = Central(dossier, 0)
@@ -223,40 +224,10 @@ class AppareilsTest {
         assertEquals(setOf("cle-stiga-127.0.0.1"), secrets.keys)
     }
 
-    @Test fun `le reseau invite se commande sans toucher au reste`() {
-        val blocs = mutableMapOf("33|1,1,0" to "bEnable 1\r\ncSsid Maison", "33|1,2,0" to "bEnable 0\r\ncSsid Invit%C3%A9s%20ici\r\ncPskSecret mot;de:passe\r\nbSecCheck 1\r\ncUsrPIN 123", "33|2,2,0" to "bEnable 0\r\ncSsid Invités ici\r\ncPskSecret mot;de:passe")
-        val ecrits = CopyOnWriteArrayList<String>(); var rates = 0; val table = (0 until 255).map { (33 + it * 7 % 90).toChar() }.joinToString(""); val cle = "Kx7Qp2Lm9Zr4"
-        val port = serveur { c ->
-            val e = c.getInputStream(); var ouvert = false
-            fun ligne() = buildString { while (true) { val b = e.read(); if (b < 0) throw IOException(); if (b == 10) break; if (b != 13) append(b.toChar()) } }
-            while (true) {
-                val chemin = ligne().split(' ')[1]; var t = 0; while (true) { val l = ligne(); if (l.isEmpty()) break; if (l.startsWith("Content-Length")) t = l.substringAfter(": ").toInt() }
-                val corps = String(e.readNBytes(t)); val code = chemin.substringAfter("code=").substringBefore('&'); val id = java.net.URLDecoder.decode(chemin.substringAfter("id=").replace("+", "%2B"), "UTF-8")
-                val bon = Tplink.brouiller(cle, Tplink.brouiller("mot du boîtier", "RDpbLfCPsJZ7fiv", TABLE_USINE), table)
-                fun rendre(statut: Int, texte: String) { val o = texte.toByteArray(); c.getOutputStream().write("HTTP/1.1 $statut X\r\n".toByteArray()); if (code == "2") c.getOutputStream().write("Transfer-Encoding: chunked\r\n\r\n${o.size.toString(16)}\r\n".toByteArray() + o + "\r\n0\r\n\r\n".toByteArray()) else c.getOutputStream().write("Content-Length: ${o.size}\r\n\r\n".toByteArray() + o) }
-                if (code == "7") { if (id == bon) { ouvert = true; rates = 0; rendre(200, "00000\r\n") } else { if (id != "!") rates++; rendre(401, "00007\r\n00003\r\n0000$rates\r\n$cle\r\n$table\r\n00000\r\n") } }
-                else if (!ouvert || id != bon) rendre(401, "")
-                else if (code == "2") blocs[corps].let { if (it == null) rendre(200, "00005\r\n") else rendre(200, "00000\r\nid $corps\r\n$it\r\n") }
-                else if (code == "1") { ecrits += corps; blocs[corps.lines()[0].removePrefix("id ").trim()] = corps.substringAfter("\r\n").trim(); rendre(200, "00000\r\n") } else rendre(200, "00000\r\n")
-            }
-        }
-        assertTrue(Tplink.reconnu(Socket("127.0.0.1", port), "x")); assertEquals(listOf("127.0.0.1"), Voisinage.trouver(port, listOf("127.0.0.1", "127.0.0.2")) { it.endsWith(".1") })
-        var ou = emptyList<String>(); val chiffree = Prise { _, _ -> throw java.net.ConnectException() }
-        val t = Tplink(coffre, { ou }, chiffree) { h, _ -> if (h == "192.168.1.99") throw java.net.ConnectException() else Socket("127.0.0.1", port) }; val s = ServiceWifi(n, t) { maintenant }
-        assertFailsWith<Reconnexion> { t.relier("192.168.1.20", "faux") }; assertFailsWith<Reconnexion> { t.relier("a/b", "x") }; assertFalse(t.relie)
-        assertTrue("Aucun boîtier" in assertFailsWith<Panne> { t.relier("", "mot du boîtier") }.message!!); assertTrue("192.168.1.99" in assertFailsWith<Panne> { t.relier("192.168.1.99", "mot du boîtier") }.message!!)
-        // L'adresse est trouvée seule, puis retrouvée quand elle change.
-        ou = listOf("192.168.1.20"); t.relier("", "mot du boîtier"); assertTrue("192.168.1.20" in secrets["tplink"]!!)
-        secrets["tplink"] = secrets["tplink"]!!.replace(".20", ".99"); t.lire(); assertTrue("192.168.1.20" in secrets["tplink"]!!)
-        s.tour(); assertFalse(Service.etat(n.docs.value, "wifi")!!.oui("allume"))
+    @Test fun `le qr code du wifi invite vient de la saisie et l'ancienne commande disparait`() {
+        secrets["tplink"] = "ancien"; n.ecrire(Service.TYPE, "wifi", "allume" to true); Commandes.envoyer(n, "wifi", "allumer", null, maintenant)
+        Invites.regler(n, " Invités ici ", "mot;de:passe"); retirerAncienWifi(n, coffre)
+        assertTrue(secrets.isEmpty()); assertNull(Service.etat(n.docs.value, "wifi")); assertTrue(Commandes.enCours(n.docs.value, "wifi").isEmpty())
         assertEquals(WifiInvite("Invités ici", "mot;de:passe"), Invites.reseau(n.docs.value)); assertEquals("""WIFI:T:WPA;S:Invités ici;P:mot\;de\:passe;;""", Invites.reseau(n.docs.value)!!.code)
-        Commandes.envoyer(n, "wifi", ServiceWifi.ALLUMER, null, maintenant); s.tour(); assertTrue(Service.etat(n.docs.value, "wifi")!!.oui("allume"))
-        assertEquals("id 33|1,2,0\r\nbEnable 1\r\ncSsid Invit%C3%A9s%20ici\r\ncPskSecret mot;de:passe\r\nbSecCheck 0\r\ncUsrPIN 123\r\n", ecrits[0]); assertEquals(2, ecrits.size); assertEquals("bEnable 1\r\ncSsid Maison", blocs["33|1,1,0"])
-        Commandes.envoyer(n, "wifi", ServiceWifi.ETEINDRE, null, maintenant); s.tour(); assertFalse(Service.etat(n.docs.value, "wifi")!!.oui("allume"))
-        blocs.remove("33|1,2,0"); blocs.remove("33|2,2,0"); assertTrue("mot de passe accepté" in assertFailsWith<Panne> { t.lire() }.message!!); assertEquals(4, ecrits.size)
-        rates = 8; assertTrue("deux heures" in assertFailsWith<Reconnexion> { t.lire() }.message!!)
     }
 }
-
-private val TABLE_USINE = "yLwVl0zKqws7LgKPRQ84Mdt708T1qQ3Ha7xv3H7NyU84p21BriUWBU43odz3iP4rBL3cD02KZciXTysVXiV8ngg6vL48rPJyAUw0Hu" +
-    "rW20xqxv9aYb4M9wK1Ae0wlro510qXeU07kV57fQMc8L6aLgMLwygtc0F10a0Dg70TOoouyFhdysuRMO51yY5ZlOZZLEal1h0t9YQW0Ko7oBwmCAHoic4HYbUyVeU3sfQ1xtXcPcf1aT303wAQhv66qzW"

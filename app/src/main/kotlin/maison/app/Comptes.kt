@@ -42,7 +42,6 @@ fun ReglagesComptes(c: Connexions, internet: Internet, x: Contexte) {
     val robots by c.etatRobots.collectAsState()
     val stiga by c.raccordStiga.etat.collectAsState()
     val ohme by c.raccordOhme.etat.collectAsState()
-    val wifi by c.raccordWifi.etat.collectAsState()
     val bmw by c.etatBmw.collectAsState()
     val distance by internet.etat.collectAsState()
     ListeComptes(listOfNotNull(
@@ -51,7 +50,6 @@ fun ReglagesComptes(c: Connexions, internet: Internet, x: Contexte) {
         },
         if (!c.stigaPossible) null else ligne("Tondeuse Stiga", R.drawable.ic_tondeuse, stiga) { ConnexionStiga(stiga, { e, m -> c.raccordStiga.relier(e, m) }, { c.raccordStiga.relire() }, email, { c.raccordStiga.demanderMail(it) }, { c.raccordStiga.essayer() }) { c.raccordStiga.oublier() } },
         ligne("Borne Ohme", R.drawable.ic_recharge, ohme) { ConnexionOhme(ohme, { e, m -> c.raccordOhme.relier(e, m) }, { c.raccordOhme.relire() }, email, { c.raccordOhme.demanderMail(it) }) { c.raccordOhme.oublier() } },
-        ligne("Boîtier TP-Link", R.drawable.ic_wifi, wifi) { ConnexionWifi(wifi, { e, m -> c.raccordWifi.relier(e, m) }, { c.raccordWifi.relire() }) { c.raccordWifi.oublier() } },
         ligne("Voiture BMW", R.drawable.ic_voiture, bmw) { ConnexionBmw(bmw, c::relierBmw, c::oublierBmw) { c.relireBmw() } },
         LigneCompte("Accès à distance, Tailscale", R.drawable.ic_maison, if (distance.erreur) "Le démarrage a échoué" else if (distance.connexion != null) "Connexion à terminer" else if (!distance.actif) "Désactivé" else if (distance.identifie) "Relié" else "Connexion en cours", distance.erreur || distance.connexion != null) { AccesDistance(internet, x, titre = false) },
     ))

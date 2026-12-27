@@ -46,47 +46,26 @@ import maison.app.Vide
 import maison.app.d
 import maison.app.t
 import maison.regles.Invites
-import maison.services.Commandes
-import maison.services.Service
-import maison.services.ServiceWifi
 import maison.socle.Module
 import maison.socle.Onglet
 import maison.socle.Role
 
-/** Wi-Fi des invités : un QR code à montrer, et l'interrupteur du réseau si le boîtier est relié. */
+/** Wi-Fi des invités : un QR code créé avec le nom et le mot de passe saisis. L'application ne touche pas au réseau. */
 object WifiApp : ModuleApp {
     override val module = Module("wifi", "Wi-Fi invité", Onglet.MAISON, setOf(Invites.TYPE))
     override val icone = R.drawable.ic_wifi
 
-    private fun etat(x: Contexte) = Service.etat(x.docs, ServiceWifi.ID)
-    override fun accueil(x: Contexte) = etat(x)?.oui("allume") == true
-
-    override fun resume(x: Contexte): Pair<String, String> {
-        val nom = Invites.reseau(x.docs)?.nom
-        return when { etat(x) == null -> "Wi-Fi invité"; etat(x)!!.oui("allume") -> "Wi-Fi invité allumé"; else -> "Wi-Fi invité éteint" } to (nom ?: "Réseau à indiquer")
-    }
+    override fun resume(x: Contexte): Pair<String, String> = "Wi-Fi invité" to (Invites.reseau(x.docs)?.nom ?: "Créer le QR code")
 
     @Composable
     override fun Ecran(x: Contexte) {
         val reseau = Invites.reseau(x.docs)
-        val e = etat(x)
         var modifier by rememberSaveable { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12)), Alignment.CenterHorizontally) {
-            if (e != null) {
-                val attente = Commandes.enCours(x.docs, ServiceWifi.ID).isNotEmpty()
-                val allume = e.oui("allume")
-                Carte(Modifier.fillMaxWidth()) {
-                    Texte(if (allume) "Réseau allumé" else "Réseau éteint", t(52, 26), graisse = 800)
-                    if (attente) Note("Demande en cours…") else if (e.a("erreur")) Corps(e.texte("erreur"))
-                    Espace(18, 12)
-                    Bouton(if (allume) "Éteindre" else "Allumer", Modifier.fillMaxWidth(), fort = !allume, actif = !attente) { Commandes.envoyer(x.noeud, ServiceWifi.ID, if (allume) ServiceWifi.ETEINDRE else ServiceWifi.ALLUMER, null, System.currentTimeMillis()) }
-                }
-            }
             if (reseau == null && x.role == Role.TELEPHONE && !x.configure) Vide("Un administrateur doit indiquer le réseau des invités.")
             else if (reseau == null || modifier) Saisie(x, reseau?.nom.orEmpty(), reseau?.cle.orEmpty(), reseau != null) { modifier = false }
             else {
-                // Éteint, le code ne servirait à rien à un invité.
-                if (e == null || e.oui("allume")) Carte(Modifier.fillMaxWidth()) {
+                Carte(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         CodeQr(reseau.code, Modifier.width(d(680, 290)))
                         Espace(18, 12)
@@ -95,7 +74,7 @@ object WifiApp : ModuleApp {
                         Note("À scanner avec l’appareil photo du téléphone")
                     }
                 }
-                if (x.role == Role.CENTRAL || x.configure) Bouton("Changer ce réseau", Modifier.fillMaxWidth(), icone = R.drawable.ic_crayon) { modifier = true }
+                if (x.role == Role.CENTRAL || x.configure) Bouton("Changer le nom ou le mot de passe", Modifier.fillMaxWidth(), icone = R.drawable.ic_crayon) { modifier = true }
             }
             Espace(20, 12)
         }
@@ -106,10 +85,10 @@ object WifiApp : ModuleApp {
         var nom by rememberSaveable { mutableStateOf(nomActuel) }
         var cle by rememberSaveable { mutableStateOf(cleActuelle) }
         Titre("Réseau des invités")
-        Note("Recopiez le nom et le mot de passe réglés sur votre box ou votre boîtier. Ce que vous écrivez ici sert au QR code et ne change pas le réseau.")
+        Note("Recopiez exactement le nom et le mot de passe de votre réseau invité, majuscules comprises. Le QR code est créé avec ces deux informations.")
         Champ(nom, { nom = it }, "Nom du réseau", Modifier.fillMaxWidth(), KeyboardCapitalization.None, ImeAction.Next)
         Champ(cle, { cle = it }, "Mot de passe, 8 caractères au moins", Modifier.fillMaxWidth(), KeyboardCapitalization.None)
-        Bouton("Enregistrer", Modifier.fillMaxWidth(), fort = true, actif = Invites.valable(nom, cle)) { Invites.regler(x.noeud, nom, cle); fermer() }
+        Bouton("Créer le QR code", Modifier.fillMaxWidth(), fort = true, actif = Invites.valable(nom, cle)) { Invites.regler(x.noeud, nom, cle); fermer() }
         if (annulable) Bouton("Annuler", Modifier.fillMaxWidth(), clic = fermer)
     }
 

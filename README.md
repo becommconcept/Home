@@ -26,7 +26,7 @@ La musique est celle du lecteur ouvert sur l'écran central, commandé par sa se
 
 ## Appareils de la maison
 
-L'écran central est le seul à parler aux appareils et aux services (`socle/.../services`) ; les téléphones lui envoient leurs demandes. Les robots iRobot sont commandés par le Wi-Fi local, la tondeuse Stiga et la borne Ohme par le service de leur application, le Wi-Fi invité par la page de réglage locale des boîtiers TP-Link. Aucune de ces liaisons n'est officielle. Leur fonctionnement a été compris grâce aux projets roombapy, roombapy-prime, stiga-api et ha-tplink-wpa.
+L'écran central est le seul à parler aux appareils et aux services (`socle/.../services`) ; les téléphones lui envoient leurs demandes. Les robots iRobot sont commandés par le Wi-Fi local, la tondeuse Stiga et la borne Ohme par le service de leur application. Aucune de ces liaisons n'est officielle. Leur fonctionnement a été compris grâce aux projets roombapy, roombapy-prime, stiga-api et stiga_lawn_mower_hacs.
 
 ## Ajouter un module
 

@@ -22,6 +22,14 @@ object Commandes {
     fun enCours(docs: Map<Cle, Doc>, service: String) = docs.deType(TYPE).filter { it.texte("service") == service }.sortedBy { it.nombre("quand") }
 }
 
+/** La commande du Wi-Fi invité a existé jusqu'à la version 0.9 : son accès et son état sont effacés. */
+fun retirerAncienWifi(n: Noeud, coffre: Coffre) {
+    if (coffre.lire("tplink") != null) coffre.garder("tplink", null)
+    if (Service.etat(n.docs.value, "wifi") != null) n.ecrire(Service.TYPE, "wifi", "retire" to true)
+    Alertes.resoudre(n, "wifi")
+    Commandes.enCours(n.docs.value, "wifi").forEach { n.supprimer(Commandes.TYPE, it.id) }
+}
+
 /** Un service relié à l'écran central : il le lit à intervalles réguliers et publie son état pour toute la maison. */
 abstract class Service(val id: String, val nom: String, protected val noeud: Noeud, private val horloge: () -> Long) {
     protected abstract val relie: Boolean

@@ -60,25 +60,6 @@ fun ConnexionStiga(e: EtatConnexion, relier: (String, String) -> Unit, relire: (
 }
 
 @Composable
-fun ConnexionWifi(e: EtatConnexion, relier: (String, String) -> Unit, relire: () -> Unit = {}, oublier: () -> Unit) = Bloc {
-    if (e.relie) {
-        Corps("Boîtier relié.")
-        LectureImpossible(e, relire)
-        Bouton("Retirer le boîtier", Modifier.fillMaxWidth(), clic = oublier)
-        return@Bloc
-    }
-    var adresse by rememberSaveable { mutableStateOf("") }
-    var motDePasse by remember { mutableStateOf("") }
-    Note("Facultatif : pour allumer et éteindre le réseau invité depuis l’application. L’application cherche le boîtier sur le Wi-Fi : son mot de passe suffit.")
-    Champ(adresse, { adresse = it }, "Adresse du boîtier, facultative", Modifier.fillMaxWidth(), KeyboardCapitalization.None, ImeAction.Next)
-    Champ(motDePasse, { motDePasse = it }, "Mot de passe du boîtier", Modifier.fillMaxWidth(), KeyboardCapitalization.None, secret = true)
-    Note("Ce mot de passe a été choisi à la première ouverture de tpPLC ou de la page de réglage. Celui du Wi-Fi ne convient pas.")
-    Note("Fermez l’application tpPLC avant de relier : le boîtier n’accepte qu’un appareil à la fois.")
-    e.erreur?.let { Corps(it) }
-    Bouton(if (!e.attente) "Relier" else if (adresse.isBlank()) "Recherche du boîtier…" else "Connexion…", Modifier.fillMaxWidth(), fort = true, actif = !e.attente && motDePasse.isNotEmpty()) { relier(adresse, motDePasse); motDePasse = "" }
-}
-
-@Composable
 internal fun saisie(): MutableState<String> = rememberSaveable { mutableStateOf("") }
 
 /** Adresse et mot de passe d'un compte. Le mot de passe n'est volontairement pas conservé si l'écran se recrée. */

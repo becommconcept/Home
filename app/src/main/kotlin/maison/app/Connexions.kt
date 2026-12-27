@@ -59,9 +59,8 @@ import maison.services.ServiceMeteo
 import maison.services.ServiceOhme
 import maison.services.ServiceRobot
 import maison.services.ServiceTondeuse
-import maison.services.ServiceWifi
 import maison.services.Stiga
-import maison.services.Tplink
+import maison.services.retirerAncienWifi
 import maison.socle.Central
 import maison.socle.deType
 
@@ -119,17 +118,16 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     val stigaPossible get() = stiga.stiga.possible
     val raccordOhme = Raccord(ohme, { ohme.ohme.relie }, "Ohme ne répond pas. Réessayez dans quelques minutes.", { a, m -> ohme.ohme.relier(a, m) }, { ohme.ohme.motDePasseParMail(it) }) { ohme.ohme.oublier(); ohme.retirer() }
     val raccordStiga = Raccord(stiga, { stiga.stiga.relie }, "Stiga ne répond pas. Réessayez dans quelques minutes.", { a, m -> stiga.stiga.relier(a, m) }, { stiga.stiga.motDePasseParMail(it) }, { stiga.stiga.essayer() }, stiga::oublier)
-    private val wifi = ServiceWifi(central, Tplink(coffre))
-    val raccordWifi = Raccord(wifi, { wifi.tplink.relie }, "Le boîtier ne répond pas à cette adresse.", { a, m -> wifi.tplink.relier(a, m) }) { wifi.tplink.oublier(); wifi.retirer() }
     private val meteo = ServiceMeteo(central, Meteo(InternetDirect))
     private val actualites = ServiceActualites(central, Actualites(InternetDirect))
 
     init {
+        portee.launch { runCatching { retirerAncienWifi(central, coffre) } }
         // Séparés : un service lent ne retarde pas l'autre.
         suivre(verrouBmw) { _bmw.value = _bmw.value.copy(relie = bmw.bmw.relie, probleme = bmw.probleme); bmw.tour() }
         suivre(Mutex()) { meteo.tour() }
         suivre(Mutex()) { actualites.tour() }
-        raccordOhme.demarrer(); raccordStiga.demarrer(); raccordWifi.demarrer()
+        raccordOhme.demarrer(); raccordStiga.demarrer()
         portee.launch { verrouRobots.withLock { suivreRobots() } }
         portee.launch { while (isActive) { runCatching { Conversation.purger(central, System.currentTimeMillis()) }; delay(3_600_000) } }
     }
@@ -143,7 +141,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
         }
     }
 
-    /** Compte ou boîtier relié avec deux saisies. */
+    /** Compte relié avec deux saisies. */
     inner class Raccord(private val service: Service, private val relie: () -> Boolean, private val panne: String, private val lier: (String, String) -> Unit, private val mail: (String) -> Unit = {}, private val essai: () -> List<String> = { emptyList() }, private val defaire: () -> Unit) {
         private val _etat = MutableStateFlow(EtatConnexion())
         val etat: StateFlow<EtatConnexion> = _etat.asStateFlow()
