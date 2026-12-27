@@ -104,11 +104,25 @@ class ServicesTest {
         val e = Service.etat(n.docs.value, "bmw")!!
         assertEquals(71, e.nombre("batterie")); assertEquals(312, e.nombre("autonomie")); assertTrue(e.oui("verrouillee")); assertFalse(e.oui("charge")); assertFalse(e.a("cible"))
         assertEquals("V1", secrets["bmw-voiture"]); assertEquals("G1", secrets["bmw-groupe"]); assertFalse(n.docs.value.values.any { "V1" in it.toString() })
+        assertTrue("streaming" in appels[0].corps!!); assertEquals("https://x?user_code=ABCD", a.page)
+        assertTrue(Bmw.plausible(" 12345678-abcd-abcd-abcd-1234567890ab ")); assertFalse(Bmw.plausible("a@b.c"))
         // Une journée entière reste sous la limite, même avec des demandes répétées.
         appels.clear(); val fin = maintenant + 86_400_000L
         while (maintenant < fin) { maintenant += 60_000; Commandes.envoyer(n, "bmw", Service.ACTUALISER, null, maintenant); s.tour() }
         assertTrue(appels.count { "api-cardata" in it.url } <= 90, "${appels.count { "api-cardata" in it.url }}")
         assertTrue(Alertes.actives(n.docs.value).isEmpty())
+    }
+
+    @Test fun `un refus de bmw dit pourquoi et la lecture reessaie vite`() {
+        val b = Bmw(coffre, reseau) { maintenant }; val s = ServiceBmw(n, b) { maintenant }
+        reponses = { Reponse(400, """{"error":"invalid_client","error_description":"x"}""") }
+        assertTrue("400, invalid_client" in assertFailsWith<Reconnexion> { b.demander("c") }.message!!)
+        // Accès au flux absent : la demande repart sans lui.
+        reponses = { if ("streaming" in it.corps.orEmpty()) Reponse(400, """{"error":"invalid_scope"}""") else bmw(it) }
+        valide = ""; assertTrue(b.verifier(b.demander("c")).first)
+        reponses = { if ("api-cardata" in it.url) Reponse(403, """{"exveErrorId":"CU-104"}""") else bmw(it) }
+        s.tour(); assertEquals("Demande refusée (403, CU-104)", s.probleme); assertNull(Service.etat(n.docs.value, "bmw"))
+        reponses = ::bmw; maintenant += 5 * 60_000; s.tour(); assertNull(s.probleme); assertEquals(71, Service.etat(n.docs.value, "bmw")!!.nombre("batterie"))
     }
 
     @Test fun `bmw reprend son groupe et le refait s il a disparu`() {

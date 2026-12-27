@@ -12,8 +12,8 @@ android {
         applicationId = "fr.maison.centre"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.6.1"
         // Identifie l'application Ohme auprès de son service. Gardée hors du dépôt, qui est public.
         buildConfigField("String", "OHME_CLE", "\"${System.getenv("OHME_CLE") ?: ""}\"")
     }

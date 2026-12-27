@@ -201,8 +201,9 @@ class EcransFamilleTest : Ecrans() {
             Theme(true, false, heure) {
                 androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(c.fond).padding(d(48, 20)), androidx.compose.foundation.layout.Arrangement.spacedBy(d(44, 26))) {
                     ConnexionOhme(EtatConnexion(), { e, m -> recu = "$e/$m" }) {}
-                    ConnexionBmw(EtatConnexion(), {}) {}
-                    ConnexionBmw(EtatConnexion(autorisation = maison.services.Bmw(rien, { maison.services.Reponse(200, """{"user_code":"ABCD-1234","device_code":"D","verification_uri":"https://exemple"}""") }).demander("c")), {}) {}
+                    ConnexionBmw(EtatConnexion(erreur = "BMW refuse cet identifiant (400, invalid_client)."), {}, {})
+                    ConnexionBmw(EtatConnexion(relie = true, probleme = "Demande refusée (403, CU-104)"), {}, {})
+                    ConnexionBmw(EtatConnexion(autorisation = maison.services.Bmw(rien, { maison.services.Reponse(200, """{"user_code":"ABCD-1234","device_code":"D","verification_uri":"https://exemple"}""") }).demander("c")), {}, {})
                 }
             }
         }

@@ -33,17 +33,19 @@ class Bmw(private val coffre: Coffre, private val reseau: Reseau, private val ho
         val alea = ByteArray(48).also(SecureRandom()::nextBytes)
         val preuve = B64.encodeToString(alea)
         val defi = B64.encodeToString(MessageDigest.getInstance("SHA-256").digest(preuve.toByteArray()))
-        val r = reseau.appeler(
-            formulaire("$COMPTE/device/code", "client_id" to client.trim(), "response_type" to "device_code", "code_challenge" to defi, "code_challenge_method" to "S256",
-                "scope" to "authenticate_user openid cardata:api:read"),
+        fun demande(acces: String) = reseau.appeler(
+            formulaire("$COMPTE/device/code", "client_id" to client.trim(), "response_type" to "device_code", "code_challenge" to defi, "code_challenge_method" to "S256", "scope" to "authenticate_user openid $acces"),
         )
-        if (r.code in 400..403) throw Reconnexion("Identifiant client refusé par BMW")
+        // BMW attend les deux accès activés sur le site ; le second ne sert pas ici et peut manquer.
+        var r = demande("cardata:api:read cardata:streaming:read")
+        if (r.code in 400..403 && "scope" in r.texte) r = demande("cardata:api:read")
+        if (r.code in 400..403) throw Reconnexion("BMW refuse cet identifiant (${raison(r.code, r.texte)}). Vérifiez que « CarData API » et « CarData Stream » sont activés, attendez deux minutes, puis réessayez")
         if (!r.bon) throw Refus(r.code, r.texte)
         val o = r.objet()
         coffre.garder(CLIENT, client.trim())
+        val code = o["user_code"].chaine ?: throw IOException("Réponse incomplète")
         return Autorisation(
-            o["user_code"].chaine ?: throw IOException("Réponse incomplète"),
-            o["verification_uri_complete"].chaine ?: o["verification_uri"].chaine ?: throw IOException("Réponse incomplète"),
+            code, o["verification_uri_complete"].chaine ?: o["verification_uri"].chaine?.let { "$it?user_code=$code" } ?: throw IOException("Réponse incomplète"),
             (o["interval"].entier ?: 5).coerceIn(5, 60), horloge() + (o["expires_in"].long ?: 600) * 1000, o["device_code"].chaine.orEmpty(), preuve,
         )
     }
@@ -57,7 +59,7 @@ class Bmw(private val coffre: Coffre, private val reseau: Reseau, private val ho
         return when (runCatching { r.objet()["error"].chaine }.getOrNull()) {
             "authorization_pending" -> false to a
             "slow_down" -> false to a.copy(attente = a.attente + 5)
-            else -> throw if (r.code >= 500) Refus(r.code, r.texte) else Reconnexion("Accès refusé ou expiré")
+            else -> throw if (r.code >= 500) Refus(r.code, r.texte) else Reconnexion("BMW n’a pas validé l’accès (${raison(r.code, r.texte)}). Recommencez avec un nouveau code")
         }
     }
 
@@ -138,27 +140,30 @@ class Bmw(private val coffre: Coffre, private val reseau: Reseau, private val ho
         return neuf
     }
 
-    private companion object {
-        const val COMPTE = "https://customer.bmwgroup.com/gcdm/oauth"
-        const val NOM = "Maison"
-        const val LIMITE = 45
-        const val CLIENT = "bmw-client"
-        const val RENOUVELLEMENT = "bmw"
-        const val VOITURE = "bmw-voiture"
-        const val GROUPE = "bmw-groupe"
-        const val APPELS = "bmw-appels"
-        val B64: Base64.Encoder = Base64.getUrlEncoder().withoutPadding()
+    companion object {
+    /** Forme des identifiants client de BMW. */
+    fun plausible(client: String) = FORME.matches(client.trim())
+        private const val COMPTE = "https://customer.bmwgroup.com/gcdm/oauth"
+        private const val NOM = "Maison"
+        private val FORME = Regex("[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
+        private const val LIMITE = 45
+        private const val CLIENT = "bmw-client"
+        private const val RENOUVELLEMENT = "bmw"
+        private const val VOITURE = "bmw-voiture"
+        private const val GROUPE = "bmw-groupe"
+        private const val APPELS = "bmw-appels"
+        private val B64: Base64.Encoder = Base64.getUrlEncoder().withoutPadding()
 
-        const val NIVEAU = "vehicle.drivetrain.batteryManagement.header"
-        const val NIVEAU_AFFICHE = "vehicle.powertrain.electric.battery.stateOfCharge.displayed"
-        const val CIBLE = "vehicle.powertrain.electric.battery.stateOfCharge.target"
-        const val AUTONOMIE = "vehicle.drivetrain.electricEngine.kombiRemainingElectricRange"
-        const val AUTONOMIE_BIS = "vehicle.drivetrain.electricEngine.remainingElectricRange"
-        const val CHARGE = "vehicle.drivetrain.electricEngine.charging.status"
-        const val DUREE = "vehicle.drivetrain.electricEngine.charging.timeToFullyCharged"
-        const val PRISE = "vehicle.powertrain.tractionBattery.charging.port.anyPosition.isPlugged"
-        const val SERRURE = "vehicle.cabin.door.lock.status"
-        const val KILOMETRES = "vehicle.vehicle.travelledDistance"
-        val DONNEES = listOf(NIVEAU, NIVEAU_AFFICHE, CIBLE, AUTONOMIE, AUTONOMIE_BIS, CHARGE, DUREE, PRISE, SERRURE, KILOMETRES)
+        private const val NIVEAU = "vehicle.drivetrain.batteryManagement.header"
+        private const val NIVEAU_AFFICHE = "vehicle.powertrain.electric.battery.stateOfCharge.displayed"
+        private const val CIBLE = "vehicle.powertrain.electric.battery.stateOfCharge.target"
+        private const val AUTONOMIE = "vehicle.drivetrain.electricEngine.kombiRemainingElectricRange"
+        private const val AUTONOMIE_BIS = "vehicle.drivetrain.electricEngine.remainingElectricRange"
+        private const val CHARGE = "vehicle.drivetrain.electricEngine.charging.status"
+        private const val DUREE = "vehicle.drivetrain.electricEngine.charging.timeToFullyCharged"
+        private const val PRISE = "vehicle.powertrain.tractionBattery.charging.port.anyPosition.isPlugged"
+        private const val SERRURE = "vehicle.cabin.door.lock.status"
+        private const val KILOMETRES = "vehicle.vehicle.travelledDistance"
+        private val DONNEES = listOf(NIVEAU, NIVEAU_AFFICHE, CIBLE, AUTONOMIE, AUTONOMIE_BIS, CHARGE, DUREE, PRISE, SERRURE, KILOMETRES)
     }
 }

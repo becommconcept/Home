@@ -29,7 +29,14 @@ interface Coffre {
 class Reconnexion(message: String) : IOException(message)
 
 /** Le service a répondu, mais refuse la demande. */
-class Refus(val code: Int, val detail: String) : IOException("Demande refusée ($code)")
+class Refus(val code: Int, val detail: String) : IOException("Demande refusée (${raison(code, detail)})")
+
+/** Code et motif courts donnés par le service, sans recopier sa réponse entière. */
+internal fun raison(code: Int, texte: String): String {
+    val o = runCatching { json.parseToJsonElement(texte) }.getOrNull()
+    val motif = listOf("error", "exveErrorId", "errorCode", "code").firstNotNullOfOrNull { o[it].chaine }
+    return listOfNotNull("$code", motif?.take(40)).joinToString(", ")
+}
 
 object Internet : Reseau {
     override fun appeler(r: Requete): Reponse {

@@ -32,6 +32,10 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
 
     protected fun etat() = noeud.docs.value[Cle(TYPE, id)]
     private var panneDepuis = 0L
+    private var echecs = 0
+    /** Raison du dernier échec de lecture, à montrer dans les réglages. */
+    @Volatile var probleme: String? = null
+        private set
     private var prochain = 0L
 
     /** À appeler souvent, hors du fil principal. Ne fait un appel que s'il est dû. */
@@ -58,24 +62,27 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
             // L'heure de lecture seule ne vaut pas une mise à jour de tous les téléphones.
             if (avant == null || neuf.any { (k, v) -> avant.champs[k]?.let { valeur(avant, k) } != v?.let(::normal) } || maintenant - avant.nombre("lu") > 10 * 60_000)
                 noeud.ecrire(TYPE, id, *neuf.map { it.toPair() }.toTypedArray(), "lu" to maintenant)
-            panneDepuis = 0
+            panneDepuis = 0; echecs = 0; probleme = null
             Alertes.resoudre(noeud, id)
             prochain = maintenant + rythme(etat())
         } catch (e: Reconnexion) {
+            probleme = e.message
             Alertes.signaler(noeud, id, "$nom : reliez de nouveau le compte dans les réglages de l’écran central.", maintenant)
             prochain = maintenant + 30 * 60_000
         } catch (e: IOException) {
             if (panneDepuis == 0L) panneDepuis = maintenant
+            probleme = if (e is Refus || e is QuotaAtteint) e.message else "$nom est injoignable pour le moment"
             // Une coupure passagère ne dérange personne.
             if (e !is QuotaAtteint && maintenant - panneDepuis >= 3 * 3_600_000L) Alertes.signaler(noeud, id, "$nom ne répond plus depuis plusieurs heures.", maintenant)
-            prochain = maintenant + maxOf(5 * 60_000L, rythme(etat()))
+            // Un accès tout juste ouvert peut mettre quelques minutes à fonctionner : on réessaie vite, puis de moins en moins.
+            prochain = maintenant + if (e is QuotaAtteint) 60 * 60_000L else maxOf(5 * 60_000L, minOf(rythme(etat()), (5 * 60_000L) shl minOf(echecs++, 4)))
         }
     }
 
     fun retirer() {
         if (etat()?.supprime == false) noeud.ecrire(TYPE, id, "retire" to true)
         Alertes.resoudre(noeud, id)
-        prochain = 0; panneDepuis = 0
+        prochain = 0; panneDepuis = 0; echecs = 0; probleme = null
     }
 
     private fun normal(v: Any): String = if (v is Collection<*>) v.joinToString(" ") else v.toString()

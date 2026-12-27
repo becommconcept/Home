@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import java.io.IOException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -44,6 +45,7 @@ import maison.services.Commandes
 import maison.services.Internet as InternetDirect
 import maison.services.Ohme
 import maison.services.Reconnexion
+import maison.services.Refus
 import maison.services.ServiceBmw
 import maison.services.ServiceOhme
 import maison.socle.Central
@@ -80,7 +82,7 @@ class CoffreAndroid(c: Context) : Coffre {
     private companion object { const val NOM = "maison-coffre"; const val FORME = "AES/GCM/NoPadding" }
 }
 
-data class EtatConnexion(val relie: Boolean = false, val attente: Boolean = false, val erreur: String? = null, val autorisation: Autorisation? = null)
+data class EtatConnexion(val relie: Boolean = false, val attente: Boolean = false, val erreur: String? = null, val probleme: String? = null, val autorisation: Autorisation? = null)
 
 /** Appareils et services reliés à l'écran central. Rien de ceci ne tourne sur un téléphone. */
 class Connexions(app: Maison, private val central: Central, coffre: Coffre = CoffreAndroid(app)) {
@@ -97,8 +99,8 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
 
     init {
         // Séparés : un service lent ne retarde pas l'autre.
-        suivre(verrouOhme) { _ohme.value = _ohme.value.copy(relie = ohme.ohme.relie); ohme.tour() }
-        suivre(verrouBmw) { _bmw.value = _bmw.value.copy(relie = bmw.bmw.relie); bmw.tour() }
+        suivre(verrouOhme) { _ohme.value = _ohme.value.copy(relie = ohme.ohme.relie, probleme = ohme.probleme); ohme.tour() }
+        suivre(verrouBmw) { _bmw.value = _bmw.value.copy(relie = bmw.bmw.relie, probleme = bmw.probleme); bmw.tour() }
     }
 
     private fun suivre(verrou: Mutex, tour: () -> Unit) = portee.launch {
@@ -127,15 +129,18 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
                 _bmw.value = EtatConnexion(autorisation = a)
                 while (System.currentTimeMillis() < a.expire) {
                     delay(a.attente * 1000L)
-                    val (fait, suite) = verrouBmw.withLock { bmw.bmw.verifier(a) }
+                    // Une coupure pendant que la personne est sur la page de BMW n'annule pas la demande.
+                    val (fait, suite) = try { verrouBmw.withLock { bmw.bmw.verifier(a) } } catch (e: IOException) { if (e is Reconnexion) throw e; continue }
                     if (fait) { verrouBmw.withLock { bmw.relire() }; return@runCatching null }
                     a = suite
                 }
                 "Le code a expiré. Recommencez."
-            }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is Reconnexion) "${it.message}." else "BMW ne répond pas. Réessayez dans quelques minutes." }
-            _bmw.value = EtatConnexion(bmw.bmw.relie, erreur = erreur)
+            }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is Reconnexion || it is Refus) "${it.message}." else "BMW ne répond pas. Vérifiez l’accès à Internet de la tablette, puis réessayez." }
+            _bmw.value = EtatConnexion(bmw.bmw.relie, erreur = erreur, probleme = bmw.probleme)
         }
     }
+
+    fun relireBmw() = portee.launch { _bmw.value = _bmw.value.copy(attente = true); verrouBmw.withLock { bmw.relire() }; _bmw.value = _bmw.value.copy(attente = false, probleme = bmw.probleme) }
 
     fun oublierBmw() { demande?.cancel(); portee.launch { verrouBmw.withLock { bmw.bmw.oublier(); bmw.retirer() }; _bmw.value = EtatConnexion() } }
 }
@@ -145,7 +150,7 @@ fun ReglagesConnexions(c: Connexions) {
     val ohme by c.etatOhme.collectAsState()
     val bmw by c.etatBmw.collectAsState()
     ConnexionOhme(ohme, { e, m -> c.relierOhme(e, m) }, { c.oublierOhme() })
-    ConnexionBmw(bmw, c::relierBmw, c::oublierBmw)
+    ConnexionBmw(bmw, c::relierBmw, c::oublierBmw) { c.relireBmw() }
 }
 
 @Composable
@@ -162,12 +167,20 @@ fun ConnexionOhme(e: EtatConnexion, relier: (String, String) -> Unit, oublier: (
 }
 
 @Composable
-fun ConnexionBmw(e: EtatConnexion, relier: (String) -> Unit, oublier: () -> Unit) = Section("Voiture BMW") {
+fun ConnexionBmw(e: EtatConnexion, relier: (String) -> Unit, oublier: () -> Unit, relire: () -> Unit = {}) = Section("Voiture BMW") {
     val contexte = LocalContext.current
     var client by rememberSaveable { mutableStateOf("") }
     val a = e.autorisation
     when {
-        e.relie -> { Corps("Compte relié."); Note("BMW limite la lecture : l’état se met à jour toutes les 45 minutes."); Bouton("Retirer le compte", Modifier.fillMaxWidth(), clic = oublier) }
+        e.relie -> {
+            Corps("Compte relié.")
+            if (e.probleme == null) Note("BMW limite la lecture : l’état se met à jour toutes les 45 minutes.")
+            else {
+                Corps("Lecture de la voiture impossible : ${e.probleme}.")
+                Bouton(if (e.attente) "Lecture en cours…" else "Réessayer la lecture", Modifier.fillMaxWidth(), fort = true, actif = !e.attente, clic = relire)
+            }
+            Bouton("Retirer le compte", Modifier.fillMaxWidth(), clic = oublier)
+        }
         a != null -> {
             Corps("Ouvrez la page de BMW, connectez-vous et vérifiez ce code :")
             Texte(a.code, t(76, 34), graisse = 800)
@@ -177,12 +190,14 @@ fun ConnexionBmw(e: EtatConnexion, relier: (String) -> Unit, oublier: () -> Unit
         }
         else -> {
             Note("1. Sur le site My BMW, ouvrez votre voiture puis « BMW CarData ».")
-            Note("2. Créez un identifiant client et activez « CarData API ». Ne touchez pas « Authentifier l’appareil ».")
-            Note("3. Attendez une minute, puis recopiez l’identifiant ici.")
+            Note("2. Touchez « Créer un client CarData ». Ne touchez pas « Authentifier l’appareil ».")
+            Note("3. Activez « CarData API », attendez 30 secondes, puis activez aussi « CarData Stream ». Si un bouton revient en arrière, recommencez.")
+            Note("4. Attendez deux minutes, puis collez ici l’identifiant client : c’est une longue suite de chiffres et de lettres, pas votre adresse e-mail.")
             Bouton("Ouvrir le site My BMW", Modifier.fillMaxWidth()) { runCatching { contexte.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.bmw.fr/fr-fr/mybmw/vehicle-overview"))) } }
             Champ(client, { client = it }, "Identifiant client", Modifier.fillMaxWidth(), KeyboardCapitalization.None)
+            if (client.isNotBlank() && !Bmw.plausible(client)) Note("L’identifiant a la forme 12345678-abcd-abcd-abcd-1234567890ab.")
             e.erreur?.let { Corps(it) }
-            Bouton(if (e.attente) "Connexion…" else "Relier", Modifier.fillMaxWidth(), fort = true, actif = !e.attente && client.isNotBlank()) { relier(client) }
+            Bouton(if (e.attente) "Connexion…" else "Relier", Modifier.fillMaxWidth(), fort = true, actif = !e.attente && Bmw.plausible(client)) { relier(client) }
         }
     }
 }
