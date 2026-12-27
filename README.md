@@ -24,6 +24,10 @@ La voix et l'image passent en WebRTC directement entre les appareils ; l'écran 
 
 La musique est celle du lecteur ouvert sur l'écran central, commandé par sa session Android (`Platine.kt`).
 
+## Appareils de la maison
+
+L'écran central est le seul à parler aux appareils et aux services (`socle/.../services`) ; les téléphones lui envoient leurs demandes. Les robots iRobot sont commandés par le Wi-Fi local, la tondeuse Stiga et la borne Ohme par le service de leur application, le Wi-Fi invité par la page de réglage locale des boîtiers TP-Link. Aucune de ces liaisons n'est officielle. Leur fonctionnement a été compris grâce aux projets roombapy, roombapy-prime, stiga-api et ha-tplink-wpa.
+
 ## Ajouter un module
 
 1. Déclarer un `Module` (identifiant, nom, onglet, types de données, rôles).
@@ -37,4 +41,4 @@ gradle :socle:test :app:testDebugUnitTest
 gradle :app:assembleRelease
 ```
 
-Il faut Gradle 8.14, un JDK 17 ou plus récent et le SDK Android 36. La version signée demande `maison.jks` et la variable `MAISON_CLE`, qui ne sont pas dans ce dépôt.
+Les variables `OHME_CLE` et `STIGA_CLE` activent ces deux services ; elles ne sont pas dans ce dépôt. Il faut Gradle 8.14, un JDK 17 ou plus récent et le SDK Android 36. La version signée demande `maison.jks` et la variable `MAISON_CLE`, qui ne sont pas dans ce dépôt.

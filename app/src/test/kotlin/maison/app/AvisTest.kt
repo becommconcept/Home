@@ -8,6 +8,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import maison.regles.Alertes
+import maison.regles.Coup
+import maison.regles.Echecs
 import maison.regles.Taches
 import maison.socle.Central
 import maison.socle.Lien
@@ -65,6 +67,14 @@ class AvisTest {
         avis.affichee(true); avis.voir("messages"); assertNull(avis(Avis.ID_MESSAGES))
         ecrire("d", "2", "Vu en direct"); assertNull(avis(Avis.ID_MESSAGES))
         avis.affichee(false); ecrire("e", "2", "Encore"); assertNotNull(avis(Avis.ID_MESSAGES))
+    }
+
+    @Test fun `aux echecs une seule notification par coup recu`() {
+        val id = Echecs.commencer(foyer, "2", "1", maintenant); suite(); assertNull(avis(Avis.ID_ECHECS))
+        Echecs.jouer(foyer, id, Coup.lire("e2e4")!!, maintenant); suite(); assertEquals("Prénom 2 a joué e4.", texte(Avis.ID_ECHECS))
+        systeme.cancel(Avis.ID_ECHECS); avis.examiner(); assertNull(avis(Avis.ID_ECHECS))
+        Echecs.jouer(foyer, id, Coup.lire("e7e5")!!, maintenant); suite(); Echecs.jouer(foyer, id, Coup.lire("g1f3")!!, maintenant); suite(); assertEquals("Prénom 2 a joué Cf3.", texte(Avis.ID_ECHECS))
+        Echecs.jouer(foyer, id, Coup.lire("b8c6")!!, maintenant); suite(); assertNull(avis(Avis.ID_ECHECS))
     }
 
     @Test fun `la nuit le message est discret et le rappel attend le matin`() {

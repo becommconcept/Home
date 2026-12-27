@@ -21,10 +21,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import maison.app.modules.ArriveesApp
+import maison.app.modules.EchecsApp
 import maison.app.modules.MessagesApp
 import maison.app.modules.TachesApp
 import maison.regles.Alertes
 import maison.regles.Arrivees
+import maison.regles.Echecs
 import maison.regles.ReglageAvis
 import maison.regles.Retours
 import maison.regles.SuiviMessages
@@ -125,6 +127,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         }
         alerter(x, r, maintenant, zone)
         suggerer(x, r, maintenant, zone)
+        if (EchecsApp in modules) inviterAJouer(x, r, maintenant, zone)
 
         val attente = modules.flatMap { it.attente(x) }
         rappeler(attente, r, maintenant, zone)
@@ -155,6 +158,23 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         notifier(
             ID_RETOUR, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, ArriveesApp.module.id, "Rentrer plutôt à ${Arrivees.texte(s.heure)} ?",
             listOf("« ${s.motif} » finit à ${Arrivees.texte(s.fin)}."), actions = listOf("Non merci" to REFUSER, "Accepter" to ACCEPTER),
+        )
+    }
+
+    /** À la personne de jouer : une seule notification par coup reçu. */
+    private fun inviterAJouer(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        val attendues = Echecs.aJouer(x.docs, x.moi ?: return)
+        val cles = attendues.map { "${it.doc.id} ${it.coups.size}" }.toSet()
+        val connues = prefs.getStringSet("echecs", emptySet()).orEmpty()
+        if (cles == connues) return
+        prefs.edit().putStringSet("echecs", cles).apply()
+        val neuves = attendues.filter { "${it.doc.id} ${it.coups.size}" !in connues && maintenant - it.doc.nombre("quand") < 86_400_000L }
+        if (cles.isEmpty()) systeme.cancel(ID_ECHECS)
+        if (neuves.isEmpty() || !r.messages || devant && page == EchecsApp.module.id) return
+        val p = neuves.first(); val autre = x.nom(if (p.blancs == x.moi) p.noirs else p.blancs)
+        notifier(
+            ID_ECHECS, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, EchecsApp.module.id, "Échecs : à vous de jouer",
+            listOf(if (p.coups.isEmpty()) "$autre vous propose une partie." else "$autre a joué ${p.notation().last()}."),
         )
     }
 
@@ -233,6 +253,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         internal const val ID_RAPPEL = 11
         internal const val ID_ALERTE = 12
         internal const val ID_RETOUR = 13
+        internal const val ID_ECHECS = 14
         internal const val ACCEPTER = "accepter"
         internal const val REFUSER = "refuser"
         internal const val ALERTES = "alertes"
