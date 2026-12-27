@@ -36,6 +36,7 @@ android {
     packaging { jniLibs.useLegacyPackaging = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.maxParallelForks = 2 }
     }
 }
 

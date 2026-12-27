@@ -5,8 +5,14 @@ import androidx.compose.runtime.Composable
 import java.time.LocalDate
 import maison.app.modules.ArriveesApp
 import maison.app.modules.CoursesApp
+import maison.app.modules.MenuApp
 import maison.app.modules.MessagesApp
+import maison.app.modules.MinuteursApp
+import maison.app.modules.NotesApp
+import maison.app.modules.PresenceApp
+import maison.app.modules.TableauApp
 import maison.app.modules.TachesApp
+import maison.regles.Profils
 import maison.socle.Cle
 import maison.socle.Doc
 import maison.socle.Module
@@ -26,6 +32,8 @@ class Contexte(
     val aujourdhui: LocalDate,
 ) {
     val profils = docs.deType("profil").sortedBy { it.texte("nom").lowercase() }
+    fun profil(id: String) = profils.find { it.id == id }
+    val configure get() = Profils.peutConfigurer(docs, moi)
     fun nom(profil: String) = profils.find { it.id == profil }?.texte("nom") ?: "Maison"
 }
 
@@ -35,12 +43,14 @@ interface ModuleApp {
     @get:DrawableRes val icone: Int
     /** Résumé en une ou deux lignes pour l'accueil. */
     fun resume(x: Contexte): Pair<String, String>
+    /** Faux quand le module n'a rien à dire : il reste alors accessible par son onglet, sans tuile sur l'accueil. */
+    fun accueil(x: Contexte): Boolean = true
     /** Ce qui attend la personne de ce téléphone et mérite un rappel régulier. */
     fun attente(x: Contexte): List<String> = emptyList()
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(MessagesApp, CoursesApp, ArriveesApp, TachesApp)
+val MODULES: List<ModuleApp> = listOf(MessagesApp, MenuApp, MinuteursApp, PresenceApp, ArriveesApp, CoursesApp, TachesApp, NotesApp, TableauApp)
 private val registre = Modules(MODULES.map { it.module })
 
 fun modulesPour(role: Role, coupes: Set<String>): List<ModuleApp> {

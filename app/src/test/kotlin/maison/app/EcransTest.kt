@@ -41,53 +41,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-private const val TEL = "w390dp-h844dp-xxhdpi"
-private const val TAB = "w800dp-h1280dp-xhdpi"
-
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = TEL, application = android.app.Application::class)
-class EcransTest {
-    @get:Rule val regle = createComposeRule()
-    private val dossier = Files.createTempDirectory("ecrans").toFile()
-    private val central = Central(dossier, 0)
-    private val samedi = LocalDate.of(2026, 12, 26)
-    private val heure = samedi.atTime(17, 50)
-
-    @After fun ranger() { central.fermer(); dossier.deleteRecursively() }
-
-    private fun exemple() {
-        fun ms(h: Int, m: Int) = samedi.atTime(h, m).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        (1..4).forEach { central.ecrire("profil", "$it", "nom" to "Prénom $it") }
-        Arrivees.regler(central, "2", 6, 18 * 60 + 30)
-        Arrivees.regler(central, "3", 6, 17 * 60)
-        central.ecrire("message", "a", "texte" to "Je suis à la maison", "auteur" to "3", "quand" to ms(17, 3))
-        Arrivees.decaler(central, "2", "Prénom 2", samedi, 19 * 60 + 15, ms(17, 42))
-        central.ecrire("message", "b", "texte" to "D’accord, je lance le repas pour 19:30", "auteur" to "1", "quand" to ms(17, 45))
-        listOf("Lait", "Pain", "Œufs").forEach { central.ecrire("article", it, "nom" to it) }
-        central.ecrire("article", "Pain", "fait" to true)
-        central.ecrire(Taches.TYPE, "t1", "nom" to "Sortir les poubelles", "jour" to 6, "qui" to "2")
-        central.ecrire(Taches.TYPE, "t2", "nom" to "Mettre la table", "jour" to 6, "qui" to "")
-    }
-
-    private fun afficher(role: Role, nuit: Boolean = false, depart: String = ACCUEIL, lien: Lien = Lien.CONNECTE, quand: LocalDateTime = heure) =
-        regle.setContent {
-            Theme(role == Role.CENTRAL, nuit, quand) {
-                val docs by central.docs.collectAsState()
-                val x = Contexte(central, docs, role, if (role == Role.TELEPHONE) "1" else null, quand.toLocalDate())
-                Navigation(x, modulesPour(role, emptySet()), lien, depart) {}
-            }
-        }
-
-    private fun photo(nom: String) {
-        regle.waitForIdle()
-        val f = File("build/photos/$nom.png").apply { parentFile!!.mkdirs() }
-        val vue = (regle.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
-        val image = Bitmap.createBitmap(vue.width, vue.height, Bitmap.Config.ARGB_8888)
-        regle.runOnUiThread { vue.draw(Canvas(image)) }
-        f.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
+class EcransTest : Ecrans() {
     @Test fun telAccueil() { exemple(); afficher(Role.TELEPHONE); photo("tel-accueil") }
     @Test fun telNuitHorsLigne() { exemple(); afficher(Role.TELEPHONE, true, lien = Lien.CHERCHE); photo("tel-nuit") }
     @Test fun telMessages() { exemple(); afficher(Role.TELEPHONE, depart = "messages"); photo("tel-messages") }

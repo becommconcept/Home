@@ -35,6 +35,7 @@ import maison.app.Trait
 import maison.app.Vide
 import maison.app.c
 import maison.app.d
+import maison.regles.Presences
 import maison.regles.Taches
 import maison.socle.Module
 import maison.socle.Onglet
@@ -62,6 +63,7 @@ object TachesApp : ModuleApp {
     }
 
     override fun attente(x: Contexte) = Taches.du(x.docs, x.aujourdhui)
+        .filter { x.moi?.let(x::profil)?.let { p -> Presences.present(x.docs, p, x.aujourdhui) } != false }
         .filter { !Taches.faite(it, x.aujourdhui) && it.texte("qui").let { qui -> qui.isEmpty() || qui == x.moi } }
         .map { it.texte("nom") }
 

@@ -33,6 +33,7 @@ import maison.app.c
 import maison.app.d
 import maison.app.t
 import maison.regles.Arrivees
+import maison.regles.Presences
 import maison.socle.Doc
 import maison.socle.Module
 import maison.socle.Onglet
@@ -42,7 +43,7 @@ object ArriveesApp : ModuleApp {
     override val icone = R.drawable.ic_heure
 
     override fun resume(x: Contexte): Pair<String, String> {
-        val prevues = x.profils.mapNotNull { p -> Arrivees.du(x.docs, p.id, x.aujourdhui).heure?.let { p.texte("nom") to it } }.sortedBy { it.second }
+        val prevues = x.profils.filter { Presences.present(x.docs, it, x.aujourdhui) }.mapNotNull { p -> Arrivees.du(x.docs, p.id, x.aujourdhui).heure?.let { p.texte("nom") to it } }.sortedBy { it.second }
         if (prevues.isEmpty()) return "Aucune heure prévue" to "Régler la semaine"
         return prevues.joinToString { (nom, h) -> "$nom\u00A0${Arrivees.texte(h)}" } to "Aujourd’hui"
     }
@@ -74,10 +75,11 @@ object ArriveesApp : ModuleApp {
                 Column(Modifier.weight(1f)) {
                     Corps(p.texte("nom"), graisse = 700)
                     val prevue = a.prevue
-                    if (a.decalee && prevue != null) Note("Prévu à ${Arrivees.texte(prevue)}")
+                    if (!Presences.present(x.docs, p, x.aujourdhui)) Note("Pas à la maison aujourd’hui")
+                    else if (a.decalee && prevue != null) Note("Prévu à ${Arrivees.texte(prevue)}")
                     else if (choix && !ouvert) Note("Toucher pour changer")
                 }
-                Texte(a.heure?.let(Arrivees::texte) ?: "–", t(52, 26), graisse = 700, couleur = if (a.decalee) c.info else c.encre)
+                Texte(a.heure?.takeIf { Presences.present(x.docs, p, x.aujourdhui) }?.let(Arrivees::texte) ?: "–", t(52, 26), graisse = 700, couleur = if (a.decalee) c.info else c.encre)
             }
         }
     }

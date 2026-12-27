@@ -115,9 +115,9 @@ class FamilleTest {
     @Test fun `le tableau allege les traits et la gomme les retrouve`() {
         val p = (0..500).map { Tableau.Point(it.toFloat(), 500 + 100 * sin(it / 60f)) }
         Tableau.tracer(n, p, 0, 6, "1", 1); Tableau.tracer(n, listOf(Tableau.Point(900f, 900f)), 1, 6, "2", 2)
-        val t = Tableau.traits(docs); assertTrue(Tableau.points(t[0]).size in 5..80, "${Tableau.points(t[0]).size}")
-        assertEquals(listOf(t[0]), Tableau.touches(docs, p[250])); assertEquals(listOf(t[1]), Tableau.touches(docs, Tableau.Point(910f, 905f)))
-        assertTrue(Tableau.touches(docs, Tableau.Point(250f, 800f)).isEmpty())
+        val t = Tableau.traits(docs); val lus = t.associateWith(Tableau::points); assertTrue(Tableau.points(t[0]).size in 5..80, "${Tableau.points(t[0]).size}")
+        assertEquals(listOf(t[0]), Tableau.touches(lus, p[250])); assertEquals(listOf(t[1]), Tableau.touches(lus, Tableau.Point(910f, 905f)))
+        assertTrue(Tableau.touches(lus, Tableau.Point(250f, 800f)).isEmpty())
         Tableau.effacer(n, t); assertTrue(Tableau.traits(docs).isEmpty())
     }
 }

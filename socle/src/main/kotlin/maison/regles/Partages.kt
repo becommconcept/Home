@@ -59,15 +59,14 @@ object Tableau {
     }
 
     /** Traits touchés par la gomme. */
-    fun touches(docs: Map<Cle, Doc>, ou: Point, rayon: Float = 22f): List<Doc> = traits(docs).filter { t ->
-        val p = points(t)
-        if (p.size == 1) carre(p[0], ou) <= rayon * rayon else p.zipWithNext().any { (a, b) -> distance2(ou, a, b) <= rayon * rayon }
-    }
+    fun touches(traits: Map<Doc, List<Point>>, ou: Point, rayon: Float = 22f): List<Doc> = traits.filterValues { p ->
+        p.size == 1 && carre(p[0], ou) <= rayon * rayon || p.zipWithNext().any { (a, b) -> distance2(ou, a, b) <= rayon * rayon }
+    }.keys.toList()
 
     fun effacer(n: Noeud, traits: List<Doc>) = traits.forEach { n.supprimer(TYPE, it.id) }
 
     /** Garde la forme avec bien moins de points (Douglas-Peucker). */
-    internal fun alleger(p: List<Point>, ecart: Float = 1.5f): List<Point> {
+    internal fun alleger(p: List<Point>, ecart: Float = 1f): List<Point> {
         if (p.size < 3) return p
         val garde = BooleanArray(p.size).also { it[0] = true; it[p.size - 1] = true }
         val pile = ArrayDeque(listOf(0 to p.size - 1))

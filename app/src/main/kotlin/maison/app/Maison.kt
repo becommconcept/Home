@@ -36,6 +36,7 @@ class Maison : Application() {
     val modulesCoupes: StateFlow<Set<String>> = _coupes.asStateFlow()
 
     val avis by lazy { Avis(this) }
+    val minuterie by lazy { Minuterie(this) }
     val internet by lazy { Internet(this, { _noeud.value }) }
 
     override fun onCreate() {
@@ -76,6 +77,7 @@ class Maison : Application() {
     fun quitterFoyer() {
         _noeud.value?.fermer()
         avis.arreter()
+        minuterie.arreter()
         avis.oublier()
         internet.desactiver()
         ServiceLiaison.arreter(this)
@@ -89,6 +91,7 @@ class Maison : Application() {
     private fun demarrerCentral() {
         val n = Central(dossierCentral)
         _noeud.value = n
+        minuterie.suivre(n)
         decouverte.annoncer(n.port)
         internet.demarrer()
     }
@@ -104,6 +107,7 @@ class Maison : Application() {
         }
         _noeud.value = n
         avis.suivre(n)
+        minuterie.suivre(n)
         internet.suivre(n)
         if (internet.etat.value.run { actif && !identifie }) internet.demarrer()
     }

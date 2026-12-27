@@ -17,10 +17,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import maison.regles.Profils
 import maison.socle.Appareil
 import maison.socle.Central
 import maison.socle.Invitation
@@ -29,6 +29,9 @@ import maison.socle.supprimer
 
 @Composable
 fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) {
+    // L'écran central est commun : ses réglages s'ouvrent au nom d'un administrateur, s'il y en a.
+    var ouvert by remember { mutableStateOf(x.role == Role.TELEPHONE || Profils.admins(x.docs).isEmpty()) }
+    if (!ouvert) return ReserveAdmins(x, retour) { ouvert = true }
     var aConfirmer by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
     Column(Modifier.fillMaxSize().background(c.fond).imePadding().verticalScroll(rememberScrollState())) {
         Entete("Réglages", if (x.role == Role.CENTRAL) "Écran central" else "Ce téléphone", retour)
@@ -40,17 +43,14 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
                 Appareils(appareils, connectes, invitation, remember(invitation) { Decouverte.adresseLocale() }, central::inviter, central::annulerInvitation) { a ->
                     aConfirmer = Triple("Retirer ${a.nom} ?", "Ce téléphone devra être relié avec un nouveau code.") { central.oublier(a.id) }
                 }
-                Personnes(x) { id, nom ->
-                    aConfirmer = Triple("Retirer $nom ?", "La personne disparaît des arrivées et des tâches, sur tous les appareils.") { x.noeud.supprimer("profil", id) }
-                }
+            }
+            if (x.role == Role.TELEPHONE) x.moi?.let(x::profil)?.let { MonProfil(x, it) { app.choisirProfil(null) } }
+            if (x.role == Role.CENTRAL || x.configure) Personnes(x) { id, nom ->
+                aConfirmer = Triple("Retirer $nom ?", "La personne disparaît des arrivées et des tâches, sur tous les appareils.") { x.noeud.supprimer("profil", id) }
             }
             AccesDistance(app.internet, x)
             if (x.role == Role.TELEPHONE) ReglagesAvis(app.avis)
             ModulesActifs(x.role, coupes, app::activer)
-            if (x.role == Role.TELEPHONE) Section("Profil") {
-                Corps(x.moi?.let(x::nom).orEmpty())
-                Bouton("Changer de personne", Modifier.fillMaxWidth()) { app.choisirProfil(null) }
-            }
         }
     }
     aConfirmer?.let { (titre, texte, action) ->
@@ -92,23 +92,6 @@ fun Appareils(
             Bouton("Fermer", clic = annuler)
         }
     } else Bouton("Ajouter un téléphone", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_plus, clic = inviter)
-}
-
-@Composable
-private fun Personnes(x: Contexte, retirer: (String, String) -> Unit) = Section("Personnes de la maison") {
-    var nom by rememberSaveable { mutableStateOf("") }
-    fun ajouter() { if (nom.isNotBlank()) x.noeud.creerProfil(nom); nom = "" }
-    x.profils.forEach { p ->
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(20, 12)), Alignment.CenterVertically) {
-            Pastille(p.texte("nom"), d(76, 44))
-            Corps(p.texte("nom"), Modifier.weight(1f))
-            Bouton("Retirer") { retirer(p.id, p.texte("nom")) }
-        }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(d(16, 10)), verticalAlignment = Alignment.CenterVertically) {
-        Champ(nom, { nom = it }, "Ajouter un prénom", Modifier.weight(1f), KeyboardCapitalizationMots, valider = ::ajouter)
-        BoutonRond(R.drawable.ic_plus, "Ajouter", fort = true, clic = ::ajouter)
-    }
 }
 
 @Composable

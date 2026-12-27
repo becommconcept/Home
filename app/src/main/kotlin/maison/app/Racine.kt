@@ -122,7 +122,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     Hors(lien)
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20)).padding(top = d(20, 16))) {
         Alertes.actives(x.docs).forEach { Alerte(it.texte("texte")); Espace(20, 12) }
-        Tuiles(x, modules, ouvrir)
+        Tuiles(x, modules.filter { it.accueil(x) }, ouvrir)
         Espace(24, 14)
     }
 }
@@ -192,7 +192,7 @@ fun ChoixProfil(x: Contexte, relie: Boolean, choisir: (String) -> Unit) {
             x.profils.forEach { p ->
                 Carte(Modifier.fillMaxWidth(), { choisir(p.id) }) {
                     Row(horizontalArrangement = Arrangement.spacedBy(d(20, 14)), verticalAlignment = Alignment.CenterVertically) {
-                        Pastille(p.texte("nom"), d(76, 44)); Corps(p.texte("nom"), graisse = 700)
+                        Visage(x, p.id, d(76, 44)); Corps(p.texte("nom"), graisse = 700)
                     }
                 }
             }

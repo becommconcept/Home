@@ -29,12 +29,17 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -57,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 
 @Composable
 fun Texte(texte: String, taille: TextUnit, modifier: Modifier = Modifier, graisse: Int = 500, couleur: Color = c.encre, lignes: Int = Int.MAX_VALUE) =
@@ -80,13 +86,16 @@ fun Carte(modifier: Modifier = Modifier, clic: (() -> Unit)? = null, contenu: @C
             .clip(forme).background(Brush.verticalGradient(listOf(c.carte, c.carteBas)))
             .then(if (clic != null) Modifier.clickable(role = Role.Button, onClick = clic) else Modifier)
             .padding(d(30, 16)),
-        content = contenu,
-    )
+    ) { CompositionLocalProvider(LocalCarte provides true) { contenu() } }
 }
+
+/** Sur une carte, les boutons prennent une teinte pour rester visibles. */
+private val LocalCarte = compositionLocalOf { false }
+private val repos @Composable get() = if (LocalCarte.current) c.doux else c.carte
 
 @Composable
 fun Bouton(texte: String, modifier: Modifier = Modifier, fort: Boolean = false, actif: Boolean = true, @DrawableRes icone: Int? = null, clic: () -> Unit) {
-    val fond = if (fort) c.fort else c.carte
+    val fond = if (fort) c.fort else repos
     val encre = if (fort) c.surFort else c.encre
     Row(
         modifier.alpha(if (actif) 1f else .45f).heightIn(min = d(84, 48)).clip(CircleShape).background(fond)
@@ -100,7 +109,7 @@ fun Bouton(texte: String, modifier: Modifier = Modifier, fort: Boolean = false, 
 
 @Composable
 fun BoutonRond(@DrawableRes icone: Int, description: String, modifier: Modifier = Modifier, fort: Boolean = false, fond: Color? = null, clic: () -> Unit) = Box(
-    modifier.size(d(88, 48)).clip(CircleShape).background(fond ?: if (fort) c.fort else c.carte).clickable(role = Role.Button, onClick = clic),
+    modifier.size(d(88, 48)).clip(CircleShape).background(fond ?: if (fort) c.fort else repos).clickable(role = Role.Button, onClick = clic),
     Alignment.Center,
 ) { Icone(icone, d(40, 23), description, if (fort) c.surFort else c.encre) }
 
@@ -138,6 +147,31 @@ fun Champ(
             champ()
         }
     }
+}
+
+/** Texte de plusieurs lignes, sans cadre. */
+@Composable
+fun ChampLong(valeur: String, change: (String) -> Unit, indication: String, modifier: Modifier = Modifier) = BasicTextField(
+    valeur, change, modifier.semantics { contentDescription = indication },
+    textStyle = TextStyle(color = c.encre, fontSize = t(34, 17), lineHeight = t(48, 24), fontFamily = Manrope, fontWeight = FontWeight(500)),
+    cursorBrush = SolidColor(c.info), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+) { champ -> Box { if (valeur.isEmpty()) Corps(indication, graisse = 500, couleur = c.discret); champ() } }
+
+@Composable
+fun Confirmer(titre: String, texte: String, action: String, fermer: () -> Unit, faire: () -> Unit) = AlertDialog(
+    fermer, title = { Titre(titre) }, text = { Corps(texte, graisse = 500) },
+    confirmButton = { Bouton(action, fort = true) { faire(); fermer() } }, dismissButton = { Bouton("Annuler", clic = fermer) },
+)
+
+/** Jours choisis en UTC par le calendrier d'Android. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Calendrier(depart: LocalDate, fermer: () -> Unit, choisir: (LocalDate) -> Unit) {
+    val etat = rememberDatePickerState(depart.toEpochDay() * 86_400_000L)
+    DatePickerDialog(
+        fermer, dismissButton = { Bouton("Annuler", clic = fermer) },
+        confirmButton = { Bouton("Valider", fort = true) { etat.selectedDateMillis?.let { choisir(LocalDate.ofEpochDay(it / 86_400_000L)) } } },
+    ) { DatePicker(etat, showModeToggle = false) }
 }
 
 @Composable fun Trait() = Box(Modifier.fillMaxWidth().height(d(2, 1)).background(c.trait))
