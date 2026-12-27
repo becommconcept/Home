@@ -12,8 +12,10 @@ android {
         applicationId = "fr.maison.centre"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5"
+        versionCode = 6
+        versionName = "0.6"
+        // Identifie l'application Ohme auprès de son service. Gardée hors du dépôt, qui est public.
+        buildConfigField("String", "OHME_CLE", "\"${System.getenv("OHME_CLE") ?: ""}\"")
     }
 
     // Même clé à chaque version : sans elle, une mise à jour obligerait à désinstaller l'application.
@@ -31,6 +33,7 @@ android {
             signingConfig = signingConfigs.getByName("maison")
         }
     }
+    buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     // Bibliothèque Tailscale compressée dans le fichier d'installation : moitié moins à télécharger.
     packaging { jniLibs.useLegacyPackaging = true }

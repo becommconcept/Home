@@ -102,11 +102,11 @@ object MinuteursApp : ModuleApp {
                 Texte(if (sonne) "Prêt" else Minuteurs.texte(Minuteurs.reste(m, maintenant)), t(76, 38), graisse = 800, couleur = if (sonne) c.info else c.encre)
             }
             Espace(16, 10)
-            Row(horizontalArrangement = Arrangement.spacedBy(d(12, 8))) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(d(12, 8)), verticalArrangement = Arrangement.spacedBy(d(12, 8))) {
                 fun now() = System.currentTimeMillis()
-                Bouton("+1 min", Modifier.weight(1f)) { Minuteurs.prolonger(x.noeud, m, now()) }
-                if (!sonne) Bouton(if (m.a("reste")) "Reprendre" else "Pause", Modifier.weight(1.45f)) { if (m.a("reste")) Minuteurs.reprendre(x.noeud, m, now()) else Minuteurs.pause(x.noeud, m, now()) }
-                Bouton("Arrêter", Modifier.weight(1.1f), fort = sonne) { Minuteurs.arreter(x.noeud, m.id) }
+                Bouton("+1 min") { Minuteurs.prolonger(x.noeud, m, now()) }
+                if (!sonne) Bouton(if (m.a("reste")) "Reprendre" else "Pause") { if (m.a("reste")) Minuteurs.reprendre(x.noeud, m, now()) else Minuteurs.pause(x.noeud, m, now()) }
+                Bouton("Arrêter", fort = sonne) { Minuteurs.arreter(x.noeud, m.id) }
             }
         }
     }

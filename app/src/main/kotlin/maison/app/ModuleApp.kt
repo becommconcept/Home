@@ -10,8 +10,10 @@ import maison.app.modules.MessagesApp
 import maison.app.modules.MinuteursApp
 import maison.app.modules.NotesApp
 import maison.app.modules.PresenceApp
+import maison.app.modules.RechargeApp
 import maison.app.modules.TableauApp
 import maison.app.modules.TachesApp
+import maison.app.modules.VoitureApp
 import maison.regles.Profils
 import maison.socle.Cle
 import maison.socle.Doc
@@ -50,7 +52,7 @@ interface ModuleApp {
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(MessagesApp, MenuApp, MinuteursApp, PresenceApp, ArriveesApp, CoursesApp, TachesApp, NotesApp, TableauApp)
+val MODULES: List<ModuleApp> = listOf(MessagesApp, MenuApp, MinuteursApp, PresenceApp, ArriveesApp, CoursesApp, TachesApp, NotesApp, RechargeApp, VoitureApp, TableauApp)
 private val registre = Modules(MODULES.map { it.module })
 
 fun modulesPour(role: Role, coupes: Set<String>): List<ModuleApp> {

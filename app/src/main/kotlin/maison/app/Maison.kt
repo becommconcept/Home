@@ -36,6 +36,8 @@ class Maison : Application() {
     val modulesCoupes: StateFlow<Set<String>> = _coupes.asStateFlow()
 
     val avis by lazy { Avis(this) }
+    var connexions: Connexions? = null
+        private set
     val minuterie by lazy { Minuterie(this) }
     val internet by lazy { Internet(this, { _noeud.value }) }
 
@@ -92,6 +94,7 @@ class Maison : Application() {
         val n = Central(dossierCentral)
         _noeud.value = n
         minuterie.suivre(n)
+        connexions = Connexions(this, n)
         decouverte.annoncer(n.port)
         internet.demarrer()
     }

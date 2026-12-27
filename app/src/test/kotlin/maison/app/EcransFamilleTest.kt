@@ -3,6 +3,8 @@ package maison.app
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -22,6 +24,8 @@ import maison.regles.Presences
 import maison.regles.Repas
 import maison.regles.Sondages
 import maison.regles.Tableau
+import maison.services.Commandes
+import maison.services.Service
 import maison.socle.Role
 import maison.socle.deType
 import maison.socle.ecrire
@@ -174,4 +178,37 @@ class EcransFamilleTest : Ecrans() {
         val v = Images.reduire(c, Uri.fromFile(f), 256, true); assertEquals(256 to 256, v.width to v.height)
         assertTrue(Images.jpeg(b).size < 400_000)
     }
+
+    private fun appareils() {
+        exemple()
+        central.ecrire(Service.TYPE, "ohme", "etat" to "attente", "watts" to 0, "batterie" to 54, "objectif" to 80, "heure" to 420, "creneaux" to listOf("${ms(23, 0)}-${ms(23, 59)}"), "lu" to ms(17, 40))
+        central.ecrire(Service.TYPE, "bmw", "batterie" to 54, "autonomie" to 236, "branchee" to true, "charge" to false, "verrouillee" to true, "kilometres" to 12840, "quand" to ms(17, 12), "lu" to ms(17, 30))
+    }
+
+    @Test fun telRecharge() {
+        appareils(); afficher(Role.TELEPHONE, depart = "recharge"); photo("tel-recharge")
+        regle.onNodeWithText("Charger maintenant").performClick()
+        Commandes.enCours(docs, "ohme").single().let { assertEquals("max", it.texte("action")); assertEquals(1L, it.nombre("valeur")) }
+        regle.onNodeWithText("Demande en cours…").assertExists()
+    }
+
+    @Test fun telVoiture() { appareils(); afficher(Role.TELEPHONE, depart = "voiture"); photo("tel-voiture") }
+    @Test @Config(qualifiers = TAB) fun tabAppareils() { appareils(); afficher(Role.CENTRAL); regle.onNodeWithText("Branchée, en attente").performScrollTo(); photo("tab-appareils") }
+
+    @Test @Config(qualifiers = TAB) fun tabConnexions() {
+        var recu = ""
+        regle.setContent {
+            Theme(true, false, heure) {
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(c.fond).padding(d(48, 20)), androidx.compose.foundation.layout.Arrangement.spacedBy(d(44, 26))) {
+                    ConnexionOhme(EtatConnexion(), { e, m -> recu = "$e/$m" }) {}
+                    ConnexionBmw(EtatConnexion(), {}) {}
+                    ConnexionBmw(EtatConnexion(autorisation = maison.services.Bmw(rien, { maison.services.Reponse(200, """{"user_code":"ABCD-1234","device_code":"D","verification_uri":"https://exemple"}""") }).demander("c")), {}) {}
+                }
+            }
+        }
+        regle.onNodeWithContentDescription("Adresse e-mail").performTextInput("a@b.c"); regle.onNodeWithContentDescription("Mot de passe").performTextInput("secret")
+        photo("tab-connexions"); regle.onAllNodesWithText("Relier").onFirst().performClick(); assertEquals("a@b.c/secret", recu)
+    }
+
+    private val rien = object : maison.services.Coffre { override fun lire(nom: String): String? = null; override fun garder(nom: String, valeur: String?) = Unit }
 }

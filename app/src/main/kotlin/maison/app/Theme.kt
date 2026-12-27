@@ -75,8 +75,8 @@ fun Theme(central: Boolean, forcerNuit: Boolean? = null, heure: LocalDateTime? =
     }
     val nuit = forcerNuit ?: remember(maintenant) { Soleil.estCouche(Instant.now(), LATITUDE, LONGITUDE) }
     val couleurs = if (nuit) NUIT else JOUR
-    val schema = if (nuit) darkColorScheme(primary = couleurs.info, surface = couleurs.carteBas, onSurface = couleurs.encre)
-    else lightColorScheme(primary = couleurs.info, surface = couleurs.carte, onSurface = couleurs.encre)
+    val schema = if (nuit) darkColorScheme(primary = couleurs.info, surface = couleurs.carteBas, onSurface = couleurs.encre, surfaceContainerHigh = couleurs.fond, surfaceContainerHighest = couleurs.carteBas)
+    else lightColorScheme(primary = couleurs.info, surface = couleurs.carte, onSurface = couleurs.encre, surfaceContainerHigh = couleurs.fond, surfaceContainerHighest = couleurs.carte)
     MaterialTheme(schema) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val unite = if (central) minOf(maxWidth.value / 1080f, maxHeight.value / 1700f) else (maxWidth.value / 390f).coerceIn(.9f, 1.25f)

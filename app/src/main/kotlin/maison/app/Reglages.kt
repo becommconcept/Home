@@ -48,6 +48,7 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
             if (x.role == Role.CENTRAL || x.configure) Personnes(x) { id, nom ->
                 aConfirmer = Triple("Retirer $nom ?", "La personne disparaît des arrivées et des tâches, sur tous les appareils.") { x.noeud.supprimer("profil", id) }
             }
+            app.connexions?.let { ReglagesConnexions(it) }
             AccesDistance(app.internet, x)
             if (x.role == Role.TELEPHONE) ReglagesAvis(app.avis)
             ModulesActifs(x.role, coupes, app::activer)
