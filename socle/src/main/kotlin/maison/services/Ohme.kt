@@ -23,10 +23,11 @@ class Ohme(private val coffre: Coffre, private val reseau: Reseau, private val c
 
     val relie get() = coffre.lire(RENOUVELLEMENT) != null
 
+    private val comptes = ComptesFirebase(reseau, cle, "Ohme")
+    fun motDePasseParMail(email: String) = comptes.motDePasseParMail(email)
+
     fun relier(email: String, motDePasse: String) {
-        val r = reseau.appeler(formulaire("https://www.googleapis.com/identitytoolkit/v3/relyingparty/verifyPassword?key=$cle", "email" to email.trim(), "password" to motDePasse, "returnSecureToken" to "true"))
-        if (r.code in 400..403) throw Reconnexion("Adresse ou mot de passe refusé")
-        if (!r.bon) throw Refus(r.code, r.texte)
+        val r = comptes.entrer(email, motDePasse)
         retenir(r.objet()["idToken"].chaine, r.objet()["refreshToken"].chaine)
     }
 

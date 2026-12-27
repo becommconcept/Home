@@ -37,12 +37,25 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
         get() = coffre.lire(ROBOTS)?.let { runCatching { json.decodeFromString<List<AccesRobot>>(it) }.getOrNull() }.orEmpty()
         private set(l) = coffre.garder(ROBOTS, if (l.isEmpty()) null else json.encodeToString(l))
 
-    /** Rend le nombre de robots du compte. */
-    fun relier(email: String, motDePasse: String): Int {
+    /** Adresse du service, clé et domaine des comptes, tels qu'iRobot les annonce. */
+    private fun service(): Triple<String, String, String> {
         fun reperes(pays: String) = etape("Service iRobot") { reseau.appeler(Requete("GET", "https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code=$pays")).also { if (!it.bon) throw Refus(it.code, it.texte) }.objet() }
         val d = reperes("FR").let { if (it["gigya"]["api_key"] == null) reperes("US") else it }
         val base = d["deployments"][d["current_deployment"].chaine.orEmpty()]["httpBase"].chaine; val cle = d["gigya"]["api_key"].chaine; val domaine = d["gigya"]["datacenter_domain"].chaine
         if (base == null || cle == null || domaine == null || !base.startsWith("https://") || !Regex("[a-z0-9.-]+\\.gigya\\.com").matches(domaine)) throw Panne("Service iRobot : réponse incomplète")
+        return Triple(base, cle, domaine)
+    }
+
+    /** iRobot répond de la même façon que l'adresse soit connue ou non. */
+    fun motDePasseParMail(email: String) {
+        val (_, cle, domaine) = service()
+        val r = etape("Demande d’e-mail à iRobot") { reseau.appeler(formulaire("https://accounts.$domaine/accounts.resetPassword", "loginID" to email.trim(), "lang" to "fr", "apikey" to cle)).objet() }
+        if ((r["errorCode"].entier ?: 0) != 0) throw Panne("iRobot n’envoie pas d’e-mail pour ce compte" + r["errorMessage"].chaine?.let { " (${it.take(80)})" }.orEmpty())
+    }
+
+    /** Rend le nombre de robots du compte. */
+    fun relier(email: String, motDePasse: String): Int {
+        val (base, cle, domaine) = service()
         val g = etape("Connexion au compte iRobot") { reseau.appeler(formulaire(
             "https://accounts.$domaine/accounts.login", "loginMode" to "standard", "loginID" to email.trim(), "password" to motDePasse,
             "include" to "profile,data,emails,subscriptions,preferences,", "includeUserInfo" to "true", "targetEnv" to "mobile", "source" to "showScreenSet",
@@ -51,7 +64,7 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
         when (g["errorCode"].entier ?: 0) {
             0 -> Unit
             403041, 403120 -> throw Reconnexion("Trop d’essais : le compte est bloqué quelques minutes par iRobot")
-            403042, 400006 -> throw Reconnexion("iRobot refuse cette adresse ou ce mot de passe. Si vous entrez dans l’application iRobot avec Google ou Apple, créez d’abord un mot de passe avec « Mot de passe oublié »")
+            403042, 400006 -> throw Reconnexion("iRobot refuse cette adresse ou ce mot de passe")
             else -> throw Panne("Connexion au compte iRobot : refus ${g["errorCode"].entier}" + g["errorMessage"].chaine?.let { ", ${it.take(80)}" }.orEmpty())
         }
         val corps = buildJsonObject {

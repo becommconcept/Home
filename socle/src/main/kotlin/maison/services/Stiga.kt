@@ -73,18 +73,11 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
     val possible get() = secrets.presents
     val relie get() = coffre.lire(RENOUVELLEMENT) != null
 
+    private val comptes = ComptesFirebase(reseau, secrets.cle, "Stiga")
+    fun motDePasseParMail(email: String) = comptes.motDePasseParMail(email)
+
     fun relier(email: String, motDePasse: String) {
-        val r = etape("Connexion au compte Stiga") { reseau.appeler(formulaire("https://www.googleapis.com/identitytoolkit/v3/relyingparty/verifyPassword?key=${secrets.cle}", "email" to email.trim(), "password" to motDePasse, "returnSecureToken" to "true")) }
-        if (!r.bon) {
-            val motif = runCatching { r.objet()["error"]["message"].chaine }.getOrNull().orEmpty()
-            throw when {
-                "EMAIL_NOT_FOUND" in motif || "INVALID_EMAIL" in motif -> Reconnexion("Stiga ne connaît pas cette adresse e-mail")
-                "TOO_MANY" in motif -> Reconnexion("Trop d’essais : Stiga bloque le compte un moment. Réessayez dans une heure")
-                "PASSWORD" in motif || "CREDENTIALS" in motif -> Reconnexion("Stiga refuse ce mot de passe. Si vous entrez dans STIGA.GO avec Google ou Apple, créez d’abord un mot de passe avec « Mot de passe oublié »")
-                r.code in 400..403 -> Reconnexion("Stiga refuse la connexion" + if (motif.isEmpty()) "" else " (${motif.take(60)})")
-                else -> Panne("Connexion au compte Stiga : ${expliquer(Refus(r.code, r.texte))}")
-            }
-        }
+        val r = comptes.entrer(email, motDePasse)
         retenir(r.objet()["idToken"].chaine, r.objet()["refreshToken"].chaine)
         oublierServeurs()
         machine = null

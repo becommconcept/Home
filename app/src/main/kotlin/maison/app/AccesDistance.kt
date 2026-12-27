@@ -21,7 +21,7 @@ import maison.socle.Role
 import maison.socle.Telephone
 
 @Composable
-fun AccesDistance(internet: Internet, x: Contexte) {
+fun AccesDistance(internet: Internet, x: Contexte, titre: Boolean = true) {
     val contexte = LocalContext.current
     val etat by internet.etat.collectAsState()
     val voie by remember(x.noeud) { (x.noeud as? Telephone)?.voie ?: MutableStateFlow<Adresse?>(null) }.collectAsState()
@@ -38,15 +38,15 @@ fun AccesDistance(internet: Internet, x: Contexte) {
     }
     EtatDistance(
         x.role, etat, Distance.adresse(x.docs) != null, voie?.let { it.hote == Internet.LOCAL || Distance.privee(it.hote) } == true, ancienne,
-        { demande = true; if (!etat.actif || etat.erreur) internet.activer() }, internet::desactiver,
+        { demande = true; if (!etat.actif || etat.erreur) internet.activer() }, titre, internet::desactiver,
     )
 }
 
 /** `connue` : l'écran central a partagé son adresse. `ancienne` : l'application Tailscale séparée est encore installée. */
 @Composable
 fun EtatDistance(
-    role: Role, e: EtatInternet, connue: Boolean, parInternet: Boolean, ancienne: Boolean, connecter: () -> Unit, desactiver: () -> Unit,
-) = Section("Accès à distance") {
+    role: Role, e: EtatInternet, connue: Boolean, parInternet: Boolean, ancienne: Boolean, connecter: () -> Unit, titre: Boolean = true, desactiver: () -> Unit,
+) = Bloc(if (titre) "Accès à distance" else null) {
     val central = role == Role.CENTRAL
     when {
         e.erreur -> {

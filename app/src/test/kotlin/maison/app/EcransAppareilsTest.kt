@@ -82,4 +82,15 @@ class EcransAppareilsTest : Ecrans() {
         } } }
         photo("tab-liaisons")
     }
+
+    @Test @Config(qualifiers = TAB) fun tabComptes() {
+        var demande = ""
+        fun lignes(e: EtatConnexion, mail: (String) -> Unit) = listOf(
+            LigneCompte("Robots iRobot", R.drawable.ic_robot, "Relié, mais la lecture échoue", true) {}, LigneCompte("Tondeuse Stiga", R.drawable.ic_tondeuse, "Non relié") { ConnexionStiga(e, { _, _ -> }, mail = mail) {} },
+            LigneCompte("Borne Ohme", R.drawable.ic_recharge, "Relié") {}, LigneCompte("Boîtier TP-Link", R.drawable.ic_wifi, "Non relié") {},
+        )
+        regle.setContent { Theme(true, false, heure) { Column(Modifier.fillMaxSize().background(c.fond).verticalScroll(rememberScrollState()).padding(32.dp)) { ListeComptes(lignes(EtatConnexion()) { demande = it }) } } }
+        photo("tab-comptes"); regle.onNodeWithText("Tondeuse Stiga").performClick(); regle.onNodeWithContentDescription("Adresse e-mail").performTextInput("a@b.c")
+        regle.onNodeWithText("Je me connecte avec Google").performClick(); photo("tab-comptes-google"); regle.onNodeWithText("Recevoir l’e-mail").performClick(); regle.waitForIdle(); assertEquals("a@b.c", demande)
+    }
 }

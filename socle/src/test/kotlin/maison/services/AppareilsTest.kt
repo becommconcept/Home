@@ -151,6 +151,18 @@ class AppareilsTest {
         s.oublier(); assertTrue(Alertes.actives(n.docs.value).isEmpty()); assertFalse(t.relie)
     }
 
+    @Test fun `un mot de passe se cree par e-mail`() {
+        val appels = ArrayList<Requete>()
+        val reseau = Reseau { r -> appels += r; when {
+            "discover" in r.url -> Reponse(200, """{"current_deployment":"v011","deployments":{"v011":{"httpBase":"https://base"}},"gigya":{"api_key":"K","datacenter_domain":"us1.gigya.com"}}""")
+            "resetPassword" in r.url -> Reponse(200, """{"errorCode":0}""")
+            else -> if ("inconnu" in r.corps!!) Reponse(400, """{"error":{"code":400,"message":"EMAIL_NOT_FOUND"}}""") else Reponse(200, "{}")
+        } }
+        val t = Stiga(coffre, reseau, Stiga.Secrets("K", "", "")); t.motDePasseParMail(" a@b.c "); assertTrue("requestType=PASSWORD_RESET&email=a%40b.c" in appels.last().corps!!); assertFalse(t.relie)
+        assertTrue("ne connaît pas" in assertFailsWith<Reconnexion> { t.motDePasseParMail("inconnu@b.c") }.message!!); Ohme(coffre, reseau, "K").motDePasseParMail("a@b.c")
+        Irobot(coffre, reseau, { emptyList() }).motDePasseParMail("a@b.c"); assertEquals("https://accounts.us1.gigya.com/accounts.resetPassword", appels.last().url); assertTrue(secrets.isEmpty())
+    }
+
     /** Serveur chiffré d'OpenSSL, avec les mêmes limites que l'appareil réel ; rend ce qu'il reçoit. */
     private fun openssl(vararg options: String): Int {
         val cle = File(dossier, "k.pem"); val certificat = File(dossier, "c.pem")

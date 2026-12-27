@@ -96,18 +96,17 @@ class CoffreAndroid(c: Context) : Coffre {
     private companion object { const val NOM = "maison-coffre"; const val FORME = "AES/GCM/NoPadding" }
 }
 
-data class EtatConnexion(val relie: Boolean = false, val attente: Boolean = false, val erreur: String? = null, val probleme: String? = null, val autorisation: Autorisation? = null)
+private const val MAIL_ENVOYE = "E-mail demandé. Ouvrez-le, choisissez un mot de passe, puis revenez le saisir ici. S’il n’arrive pas en quelques minutes, regardez dans les indésirables et vérifiez l’adresse."
+
+data class EtatConnexion(val relie: Boolean = false, val attente: Boolean = false, val erreur: String? = null, val probleme: String? = null, val autorisation: Autorisation? = null, val info: String? = null)
 
 /** Appareils et services reliés à l'écran central. Rien de ceci ne tourne sur un téléphone. */
 class Connexions(app: Maison, private val central: Central, coffre: Coffre = CoffreAndroid(app)) {
     private val ohme = ServiceOhme(central, Ohme(coffre, InternetDirect, BuildConfig.OHME_CLE))
     private val bmw = ServiceBmw(central, Bmw(coffre, InternetDirect))
-    private val _ohme = MutableStateFlow(EtatConnexion())
-    val etatOhme: StateFlow<EtatConnexion> = _ohme.asStateFlow()
     private val _bmw = MutableStateFlow(EtatConnexion())
     val etatBmw: StateFlow<EtatConnexion> = _bmw.asStateFlow()
     private val portee = CoroutineScope(Dispatchers.IO)
-    private val verrouOhme = Mutex()
     private val verrouBmw = Mutex()
     private var demande: Job? = null
     private val irobot = Irobot(coffre, InternetDirect)
@@ -118,7 +117,8 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     private val verrouRobots = Mutex()
     private val stiga = ServiceTondeuse(central, Stiga(coffre, InternetDirect, BuildConfig.STIGA_CLE.split('|').let { Stiga.Secrets(it[0], it.getOrElse(1) { "" }, it.getOrElse(2) { "" }) }))
     val stigaPossible get() = stiga.stiga.possible
-    val raccordStiga = Raccord(stiga, { stiga.stiga.relie }, "Stiga ne répond pas. Réessayez dans quelques minutes.", { a, m -> stiga.stiga.relier(a, m) }, stiga::oublier)
+    val raccordOhme = Raccord(ohme, { ohme.ohme.relie }, "Ohme ne répond pas. Réessayez dans quelques minutes.", { a, m -> ohme.ohme.relier(a, m) }, { ohme.ohme.motDePasseParMail(it) }) { ohme.ohme.oublier(); ohme.retirer() }
+    val raccordStiga = Raccord(stiga, { stiga.stiga.relie }, "Stiga ne répond pas. Réessayez dans quelques minutes.", { a, m -> stiga.stiga.relier(a, m) }, { stiga.stiga.motDePasseParMail(it) }, stiga::oublier)
     private val wifi = ServiceWifi(central, Tplink(coffre))
     val raccordWifi = Raccord(wifi, { wifi.tplink.relie }, "Le boîtier ne répond pas à cette adresse.", { a, m -> wifi.tplink.relier(a, m) }) { wifi.tplink.oublier(); wifi.retirer() }
     private val meteo = ServiceMeteo(central, Meteo(InternetDirect))
@@ -126,11 +126,10 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
 
     init {
         // Séparés : un service lent ne retarde pas l'autre.
-        suivre(verrouOhme) { _ohme.value = _ohme.value.copy(relie = ohme.ohme.relie, probleme = ohme.probleme); ohme.tour() }
         suivre(verrouBmw) { _bmw.value = _bmw.value.copy(relie = bmw.bmw.relie, probleme = bmw.probleme); bmw.tour() }
         suivre(Mutex()) { meteo.tour() }
         suivre(Mutex()) { actualites.tour() }
-        raccordStiga.demarrer(); raccordWifi.demarrer()
+        raccordOhme.demarrer(); raccordStiga.demarrer(); raccordWifi.demarrer()
         portee.launch { verrouRobots.withLock { suivreRobots() } }
         portee.launch { while (isActive) { runCatching { Conversation.purger(central, System.currentTimeMillis()) }; delay(3_600_000) } }
     }
@@ -144,16 +143,8 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
         }
     }
 
-    fun relierOhme(email: String, motDePasse: String) = portee.launch {
-        _ohme.value = EtatConnexion(attente = true)
-        val erreur = runCatching { verrouOhme.withLock { ohme.ohme.relier(email, motDePasse); ohme.relire() } }.exceptionOrNull()
-        _ohme.value = EtatConnexion(ohme.ohme.relie, erreur = erreur?.let { if (it is Reconnexion) "${it.message}." else "Ohme ne répond pas. Réessayez dans quelques minutes." })
-    }
-
-    fun oublierOhme() = portee.launch { verrouOhme.withLock { ohme.ohme.oublier(); ohme.retirer() }; _ohme.value = EtatConnexion() }
-
     /** Compte ou boîtier relié avec deux saisies. */
-    inner class Raccord(private val service: Service, private val relie: () -> Boolean, private val panne: String, private val lier: (String, String) -> Unit, private val defaire: () -> Unit) {
+    inner class Raccord(private val service: Service, private val relie: () -> Boolean, private val panne: String, private val lier: (String, String) -> Unit, private val mail: (String) -> Unit = {}, private val defaire: () -> Unit) {
         private val _etat = MutableStateFlow(EtatConnexion())
         val etat: StateFlow<EtatConnexion> = _etat.asStateFlow()
         private val verrou = Mutex()
@@ -163,6 +154,11 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
             _etat.value = EtatConnexion(attente = true)
             val erreur = runCatching { verrou.withLock { lier(a, b); service.relire() } }.exceptionOrNull()
             _etat.value = EtatConnexion(relie(), erreur = erreur?.let { if (it is Reconnexion || it is Refus || it is Panne) "${it.message}." else panne }, probleme = service.probleme ?: erreur?.takeIf { relie() }?.message)
+        }
+        fun demanderMail(email: String) = portee.launch {
+            _etat.value = EtatConnexion(attente = true)
+            val erreur = runCatching { mail(email) }.exceptionOrNull()
+            _etat.value = EtatConnexion(relie(), erreur = erreur?.let { if (it is IOException) "${it.message}." else panne }, info = MAIL_ENVOYE.takeIf { erreur == null })
         }
         fun relire() = portee.launch { _etat.value = _etat.value.copy(attente = true); verrou.withLock { service.relire() }; _etat.value = _etat.value.copy(attente = false, probleme = service.probleme) }
         fun oublier() = portee.launch { verrou.withLock { defaire() }; _etat.value = EtatConnexion() }
@@ -181,7 +177,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     }
 
     private fun agirRobots(panne: String, faire: () -> EtatRobots) = portee.launch {
-        _robots.value = _robots.value.copy(attente = true, erreur = null)
+        _robots.value = _robots.value.copy(attente = true, erreur = null, info = null)
         verrouRobots.withLock {
             _robots.value = runCatching(faire).getOrElse { e -> _robots.value.copy(attente = false, erreur = if (e is Reconnexion || e is Panne || e is Refus) "${e.message}." else panne) }
             suivreRobots()
@@ -189,6 +185,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     }
 
     fun relierRobots(email: String, motDePasse: String) = agirRobots("iRobot ne répond pas. Réessayez plus tard, ou reliez les robots sans compte.") { irobot.relier(email, motDePasse); EtatRobots(problemes = _robots.value.problemes) }
+    fun mailRobots(email: String) = agirRobots("iRobot ne répond pas. Réessayez plus tard.") { irobot.motDePasseParMail(email); _robots.value.copy(attente = false, info = MAIL_ENVOYE) }
     fun chercherRobots() = agirRobots("La recherche n’a pas fonctionné. Vérifiez que l’écran central est sur le Wi-Fi.") { EtatRobots(vus = irobot.chercher(), problemes = _robots.value.problemes) }
     fun relierRobot(r: RobotVu) = agirRobots("Ce robot ne donne pas son accès directement. Utilisez le compte iRobot.") { irobot.relierDirectement(r); EtatRobots(vus = _robots.value.vus, problemes = _robots.value.problemes) }
     fun oublierRobots() = portee.launch {
@@ -225,27 +222,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
 }
 
 @Composable
-fun ReglagesConnexions(c: Connexions) {
-    val ohme by c.etatOhme.collectAsState()
-    val bmw by c.etatBmw.collectAsState()
-    ConnexionOhme(ohme, { e, m -> c.relierOhme(e, m) }, { c.oublierOhme() })
-    val robots by c.etatRobots.collectAsState()
-    ConnexionRobots(robots, { e, m -> c.relierRobots(e, m) }, { c.chercherRobots() }, { c.relierRobot(it) }, { c.relireRobots() }) { c.oublierRobots() }
-    if (c.stigaPossible) { val stiga by c.raccordStiga.etat.collectAsState(); ConnexionStiga(stiga, { e, m -> c.raccordStiga.relier(e, m) }, { c.raccordStiga.relire() }) { c.raccordStiga.oublier() } }
-    val wifi by c.raccordWifi.etat.collectAsState()
-    ConnexionWifi(wifi, { e, m -> c.raccordWifi.relier(e, m) }, { c.raccordWifi.relire() }) { c.raccordWifi.oublier() }
-    ConnexionBmw(bmw, c::relierBmw, c::oublierBmw) { c.relireBmw() }
-}
-
-@Composable
-fun ConnexionOhme(e: EtatConnexion, relier: (String, String) -> Unit, oublier: () -> Unit) = Section("Borne Ohme") {
-    if (e.relie) { Corps("Compte relié."); Bouton("Retirer le compte", Modifier.fillMaxWidth(), clic = oublier); return@Section }
-    e.erreur?.let { Corps(it) }
-    Compte("Les identifiants de votre application Ohme. Le mot de passe sert une fois et n’est pas gardé.", e.attente, relier)
-}
-
-@Composable
-fun ConnexionBmw(e: EtatConnexion, relier: (String) -> Unit, oublier: () -> Unit, relire: () -> Unit = {}) = Section("Voiture BMW") {
+fun ConnexionBmw(e: EtatConnexion, relier: (String) -> Unit, oublier: () -> Unit, relire: () -> Unit = {}) = Bloc {
     val contexte = LocalContext.current
     var client by rememberSaveable { mutableStateOf("") }
     val a = e.autorisation

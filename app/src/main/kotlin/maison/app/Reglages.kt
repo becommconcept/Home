@@ -50,8 +50,10 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
                 aConfirmer = Triple("Retirer $nom ?", "La personne disparaît des arrivées et des tâches, sur tous les appareils.") { x.noeud.supprimer("profil", id) }
             }
             if (x.role == Role.CENTRAL) { ChoixLieu(x); ReglagesVeille(x) }
-            app.connexions?.let { ReglagesConnexions(it) }
-            AccesDistance(app.internet, x)
+            app.connexions?.let { ReglagesComptes(it, app.internet, x) } ?: run {
+                Section("Comptes et appareils") { Note("Les robots, la tondeuse, la borne et la voiture se relient une seule fois, dans les réglages de l’écran central.") }
+                AccesDistance(app.internet, x)
+            }
             if (x.role == Role.TELEPHONE) ReglagesAvis(app.avis)
             ModulesActifs(x.role, coupes, app::activer)
         }
@@ -67,7 +69,10 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
 }
 
 @Composable
-fun Section(titre: String, contenu: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(d(16, 10))) { Titre(titre); contenu() }
+fun Section(titre: String, contenu: @Composable () -> Unit) = Bloc(titre, contenu)
+
+@Composable
+fun Bloc(titre: String? = null, contenu: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(d(16, 10))) { titre?.let { Titre(it) }; contenu() }
 
 @Composable
 fun Appareils(
