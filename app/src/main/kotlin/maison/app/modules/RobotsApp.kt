@@ -67,7 +67,7 @@ object RobotsApp : ModuleApp {
     @Composable
     override fun Ecran(x: Contexte) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
         val tous = ServiceRobot.tous(x.docs)
-        if (tous.isEmpty()) Vide("Reliez vos robots iRobot dans les réglages de l’écran central.")
+        if (tous.isEmpty()) Vide("Aucun robot n’a encore donné son état. Reliez-les dans les réglages de l’écran central : la raison y est écrite si la liaison échoue.")
         tous.forEach { e ->
             val attente = Commandes.enCours(x.docs, e.id).isNotEmpty()
             fun demander(action: String) = Commandes.envoyer(x.noeud, e.id, action, null, System.currentTimeMillis())

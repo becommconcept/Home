@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -47,6 +48,7 @@ import maison.services.Internet as InternetDirect
 import maison.services.Irobot
 import maison.services.Meteo
 import maison.services.Ohme
+import maison.services.Panne
 import maison.services.Reconnexion
 import maison.services.Refus
 import maison.services.RobotVu
@@ -160,27 +162,35 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
         fun relier(a: String, b: String) = portee.launch {
             _etat.value = EtatConnexion(attente = true)
             val erreur = runCatching { verrou.withLock { lier(a, b); service.relire() } }.exceptionOrNull()
-            _etat.value = EtatConnexion(relie(), erreur = erreur?.let { if (it is Reconnexion || it is Refus) "${it.message}." else panne }, probleme = service.probleme)
+            _etat.value = EtatConnexion(relie(), erreur = erreur?.let { if (it is Reconnexion || it is Refus || it is Panne) "${it.message}." else panne }, probleme = service.probleme ?: erreur?.takeIf { relie() }?.message)
         }
+        fun relire() = portee.launch { _etat.value = _etat.value.copy(attente = true); verrou.withLock { service.relire() }; _etat.value = _etat.value.copy(attente = false, probleme = service.probleme) }
         fun oublier() = portee.launch { verrou.withLock { defaire() }; _etat.value = EtatConnexion() }
     }
 
     private fun suivreRobots() {
-        irobot.robots.filter { it.id !in suivis }.forEach { r -> val s = ServiceRobot(central, irobot, r.id); val v = Mutex(); suivis[r.id] = Triple(s, v, suivre(v) { s.tour() }) }
+        irobot.robots.filter { it.id !in suivis }.forEach { r -> val s = ServiceRobot(central, irobot, r.id); val v = Mutex(); suivis[r.id] = Triple(s, v, suivre(v) { s.tour(); noter(s) }) }
         _robots.value = _robots.value.copy(noms = irobot.robots.map { it.nom })
+    }
+
+    private fun noter(s: ServiceRobot) = _robots.update { e -> e.copy(problemes = s.probleme?.let { e.problemes + (s.id to it) } ?: (e.problemes - s.id)) }
+    fun relireRobots() = portee.launch {
+        _robots.update { it.copy(attente = true) }
+        verrouRobots.withLock { suivis.values.toList() }.forEach { (s, v) -> v.withLock { s.relire() }; noter(s) }
+        _robots.update { it.copy(attente = false) }
     }
 
     private fun agirRobots(panne: String, faire: () -> EtatRobots) = portee.launch {
         _robots.value = _robots.value.copy(attente = true, erreur = null)
         verrouRobots.withLock {
-            _robots.value = runCatching(faire).getOrElse { e -> _robots.value.copy(attente = false, erreur = if (e is Reconnexion) "${e.message}." else panne) }
+            _robots.value = runCatching(faire).getOrElse { e -> _robots.value.copy(attente = false, erreur = if (e is Reconnexion || e is Panne || e is Refus) "${e.message}." else panne) }
             suivreRobots()
         }
     }
 
-    fun relierRobots(email: String, motDePasse: String) = agirRobots("iRobot ne répond pas. Réessayez plus tard, ou reliez les robots sans compte.") { irobot.relier(email, motDePasse); EtatRobots() }
-    fun chercherRobots() = agirRobots("La recherche n’a pas fonctionné. Vérifiez que l’écran central est sur le Wi-Fi.") { EtatRobots(vus = irobot.chercher()) }
-    fun relierRobot(r: RobotVu) = agirRobots("Ce robot ne donne pas son accès directement. Utilisez le compte iRobot.") { irobot.relierDirectement(r); EtatRobots(vus = _robots.value.vus) }
+    fun relierRobots(email: String, motDePasse: String) = agirRobots("iRobot ne répond pas. Réessayez plus tard, ou reliez les robots sans compte.") { irobot.relier(email, motDePasse); EtatRobots(problemes = _robots.value.problemes) }
+    fun chercherRobots() = agirRobots("La recherche n’a pas fonctionné. Vérifiez que l’écran central est sur le Wi-Fi.") { EtatRobots(vus = irobot.chercher(), problemes = _robots.value.problemes) }
+    fun relierRobot(r: RobotVu) = agirRobots("Ce robot ne donne pas son accès directement. Utilisez le compte iRobot.") { irobot.relierDirectement(r); EtatRobots(vus = _robots.value.vus, problemes = _robots.value.problemes) }
     fun oublierRobots() = portee.launch {
         verrouRobots.withLock {
             irobot.oublier()
@@ -220,10 +230,10 @@ fun ReglagesConnexions(c: Connexions) {
     val bmw by c.etatBmw.collectAsState()
     ConnexionOhme(ohme, { e, m -> c.relierOhme(e, m) }, { c.oublierOhme() })
     val robots by c.etatRobots.collectAsState()
-    ConnexionRobots(robots, { e, m -> c.relierRobots(e, m) }, { c.chercherRobots() }, { c.relierRobot(it) }) { c.oublierRobots() }
-    if (c.stigaPossible) { val stiga by c.raccordStiga.etat.collectAsState(); ConnexionStiga(stiga, { e, m -> c.raccordStiga.relier(e, m) }) { c.raccordStiga.oublier() } }
+    ConnexionRobots(robots, { e, m -> c.relierRobots(e, m) }, { c.chercherRobots() }, { c.relierRobot(it) }, { c.relireRobots() }) { c.oublierRobots() }
+    if (c.stigaPossible) { val stiga by c.raccordStiga.etat.collectAsState(); ConnexionStiga(stiga, { e, m -> c.raccordStiga.relier(e, m) }, { c.raccordStiga.relire() }) { c.raccordStiga.oublier() } }
     val wifi by c.raccordWifi.etat.collectAsState()
-    ConnexionWifi(wifi, { e, m -> c.raccordWifi.relier(e, m) }) { c.raccordWifi.oublier() }
+    ConnexionWifi(wifi, { e, m -> c.raccordWifi.relier(e, m) }, { c.raccordWifi.relire() }) { c.raccordWifi.oublier() }
     ConnexionBmw(bmw, c::relierBmw, c::oublierBmw) { c.relireBmw() }
 }
 

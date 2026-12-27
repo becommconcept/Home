@@ -19,44 +19,86 @@ data class ReseauInvite(val allume: Boolean, val nom: String, val cle: String)
  * Boîtiers CPL TP-Link, par leur page de réglage locale. Elle n'est pas documentée : une mise à jour du boîtier peut la changer.
  * Seul l'interrupteur du réseau invité est modifié ; le reste du bloc est renvoyé tel que lu.
  */
-class Tplink(private val coffre: Coffre, private val prise: Prise = PriseLocale) {
+class Tplink(
+    private val coffre: Coffre,
+    private val chercher: () -> List<String> = ::chercherBoitiers,
+    private val priseChiffree: Prise = PriseChiffree(coffre, NOM, parHote = true),
+    private val prise: Prise = PriseLocale,
+) {
     @Serializable
     private data class Acces(val adresses: List<String>, val motDePasse: String)
     private val acces get() = coffre.lire(NOM)?.let { runCatching { json.decodeFromString<Acces>(it) }.getOrNull() }
 
     val relie get() = acces != null
+    /** Sans adresse, le boîtier est cherché sur le Wi-Fi. */
     fun relier(adresses: String, motDePasse: String) {
         val l = adresses.split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        if (l.isEmpty() || l.any { !Regex("[A-Za-z0-9.-]{1,60}").matches(it) }) throw Reconnexion("Adresse non reconnue")
+        if (l.isEmpty()) {
+            val trouves = etape("Recherche du boîtier sur le Wi-Fi") { chercher() }
+            if (trouves.isEmpty()) throw Panne("Aucun boîtier TP-Link trouvé sur le Wi-Fi. Vérifiez que cette tablette est sur le même réseau que lui, ou saisissez son adresse")
+            // Seuls les boîtiers qui ont ce mot de passe et un réseau invité sont gardés.
+            val essais = trouves.map { a -> a to runCatching { lire(Acces(listOf(a), motDePasse)) } }
+            val bons = essais.filter { it.second.isSuccess }.map { it.first }
+            if (bons.isEmpty()) throw (essais.map { it.second.exceptionOrNull()!! }.let { l -> l.firstOrNull { it is Reconnexion } ?: l.first() })
+            coffre.garder(NOM, json.encodeToString(Acces(bons, motDePasse)))
+            return
+        }
+        if (l.any { !Regex("[A-Za-z0-9.-]{1,60}").matches(it) }) throw Reconnexion("Adresse non reconnue")
         lire(Acces(l, motDePasse))
         coffre.garder(NOM, json.encodeToString(Acces(l, motDePasse)))
     }
-    fun oublier() = coffre.garder(NOM, null)
+    fun oublier() { acces?.adresses?.forEach { PriseChiffree.oublier(coffre, NOM, it) }; coffre.garder(NOM, null) }
 
-    fun lire(): ReseauInvite = lire(acces ?: throw Reconnexion("Boîtier non relié"))
+    fun lire(): ReseauInvite = avecAcces { lire(it) }
+
+    /** Un boîtier peut changer d'adresse après une coupure : il est alors cherché de nouveau, une fois. */
+    private fun <T> avecAcces(faire: (Acces) -> T): T {
+        val a = acces ?: throw Reconnexion("Boîtier non relié")
+        return try { faire(a) } catch (e: Panne) {
+            if (generateSequence<Throwable>(e) { it.cause }.none { it is Absent }) throw e
+            val neuves = runCatching(chercher).getOrDefault(emptyList())
+            if (a.adresses.size != 1 || neuves.size != 1 || neuves == a.adresses) throw e
+            val b = a.copy(adresses = neuves)
+            faire(b).also { coffre.garder(NOM, json.encodeToString(b)) }
+        }
+    }
+
+    /** Le boîtier n'a pas répondu à cette adresse. */
+    private class Absent(cause: IOException) : IOException(expliquer(cause), cause)
+    /** Un appareil a répondu, mais pas comme un boîtier de ce type. */
+    private class Inconnu : IOException("ce n’est pas la page de réglage attendue")
+
+    /** Les boîtiers récents renvoient parfois vers une page chiffrée. */
+    private fun session(hote: String, motDePasse: String): Session = etape("Boîtier TP-Link à l’adresse $hote") {
+        fun ouvrir(p: Prise, port: Int, schema: String): Session = Session(try { p.ouvrir(hote, port) } catch (e: IOException) { throw if (e is Reconnexion) e else Absent(e) }, hote, schema, motDePasse)
+        try { ouvrir(prise, 80, "http") } catch (e: IOException) {
+            if (e !is Absent && e !is Inconnu) throw e
+            try { ouvrir(priseChiffree, 443, "https") } catch (autre: IOException) { throw if (autre is Absent) e else autre }
+        }
+    }
+
     private fun lire(a: Acces): ReseauInvite {
-        val blocs = a.adresses.flatMap { Session(prise, it, a.motDePasse).use { s -> invites(s) } }
+        val blocs = a.adresses.flatMap { session(it, a.motDePasse).use { s -> invites(s) } }
         val choisi = blocs.firstOrNull { it.valeur(ACTIF) == "1" } ?: blocs.first()
         return ReseauInvite(blocs.any { it.valeur(ACTIF) == "1" }, choisi.valeur("cSsid").orEmpty(), choisi.valeur("cPskSecret").orEmpty())
     }
 
     fun commander(allumer: Boolean) {
-        val a = acces ?: throw Reconnexion("Boîtier non relié")
-        a.adresses.forEach { adresse -> Session(prise, adresse, a.motDePasse).use { s ->
+        avecAcces { a -> a.adresses.forEach { adresse -> session(adresse, a.motDePasse).use { s ->
             invites(s).filter { it.valeur(ACTIF) != if (allumer) "1" else "0" }.forEach { b ->
                 s.appeler(1, b.changer(mapOf(ACTIF to if (allumer) "1" else "0", "bSecCheck" to if (allumer) "0" else "1")).envoi())
             }
-        } }
+        } } }
     }
 
     /** Réseaux invités de chaque bande. Leur place varie selon le boîtier : la première qui porte un nom de réseau est la bonne. */
     private fun invites(s: Session): List<Bloc> {
-        for (rang in 2..4) {
+        for (rang in 2..6) {
             val trouves = listOf(1, 2).mapNotNull { bande -> runCatching { s.appeler(2, "33|$bande,$rang,0") }.getOrElse { if (it is Refus) null else throw it }?.let { Bloc.lire(it, "33|$bande,$rang,0") } }
                 .filter { !it.valeur("cSsid").isNullOrEmpty() && it.valeur(ACTIF) in setOf("0", "1") }
             if (trouves.isNotEmpty()) return trouves
         }
-        throw Refus(404, """{"code":"réseau invité introuvable"}""")
+        throw Panne("Boîtier trouvé et mot de passe accepté, mais son réseau invité n’est pas reconnu. Allumez-le une fois dans l’application tpPLC, puis réessayez")
     }
 
     /** Lignes « champ valeur » d'une partie des réglages. */
@@ -75,8 +117,7 @@ class Tplink(private val coffre: Coffre, private val prise: Prise = PriseLocale)
     }
 
     /** Le boîtier lie l'identification à la liaison ouverte : tout passe par la même. */
-    private class Session(prise: Prise, private val hote: String, motDePasse: String) : Closeable {
-        private val s: Socket = prise.ouvrir(hote, 80)
+    private class Session(private val s: Socket, private val hote: String, private val schema: String, motDePasse: String) : Closeable {
         private val entree = BufferedInputStream(s.getInputStream())
         private val id: String
 
@@ -84,7 +125,7 @@ class Tplink(private val coffre: Coffre, private val prise: Prise = PriseLocale)
             try {
                 val (code, corps) = poster("/?code=7&asyn=0&id=!", "")
                 var l = lignes(corps)
-                if (code != 401 || l.size < 5) throw IOException("Ce boîtier n’est pas reconnu")
+                if (code != 401 || l.size < 5) throw Inconnu()
                 // Dix essais ratés bloquent le boîtier deux heures : on s'arrête avant.
                 if (l[1].toIntOrNull() == 1 || l[1].toIntOrNull() in setOf(3, 5) && (l[2].toIntOrNull() ?: 0) >= 8) throw Reconnexion("Le boîtier est bloqué après trop d’essais. Attendez deux heures")
                 fun essayer(): Pair<String, Pair<Int, String>> = coder(brouiller(l[3], brouiller(motDePasse, CLE, TABLE), l[4])).let { it to poster("/?code=7&asyn=0&id=$it", "") }
@@ -94,7 +135,7 @@ class Tplink(private val coffre: Coffre, private val prise: Prise = PriseLocale)
                 if (retour.first == 401 && neuf.size >= 5 && neuf.subList(3, 5) != l.subList(3, 5)) { l = neuf; essayer().let { essai = it.first; retour = it.second } }
                 id = essai
                 val reponse = retour.first
-                if (reponse == 401 || reponse == 403) throw Reconnexion("Mot de passe du boîtier refusé")
+                if (reponse == 401 || reponse == 403) throw Reconnexion("Boîtier trouvé à l’adresse $hote, mais il refuse ce mot de passe. C’est celui de sa page de réglage, choisi à la première ouverture, pas forcément celui du compte TP-Link")
                 if (reponse != 200) throw IOException("Le boîtier ne répond pas comme prévu")
             } catch (e: Throwable) { runCatching { s.close() }; throw e }
         }
@@ -120,10 +161,10 @@ class Tplink(private val coffre: Coffre, private val prise: Prise = PriseLocale)
             val o = corps.toByteArray()
             s.getOutputStream().apply {
                 write(("POST $chemin HTTP/1.1\r\nHost: $hote\r\nAccept: text/plain, */*; q=0.01\r\nContent-Type: text/plain;charset=UTF-8\r\nContent-Length: ${o.size}\r\n" +
-                    "Origin: http://$hote\r\nReferer: http://$hote/\r\nX-Requested-With: XMLHttpRequest\r\nConnection: keep-alive\r\n\r\n").toByteArray() + o)
+                    "Origin: $schema://$hote\r\nReferer: $schema://$hote/\r\nX-Requested-With: XMLHttpRequest\r\nConnection: keep-alive\r\n\r\n").toByteArray() + o)
                 flush()
             }
-            val code = ligne().split(' ').getOrNull(1)?.toIntOrNull() ?: throw IOException("Réponse illisible")
+            val code = ligne().split(' ').getOrNull(1)?.toIntOrNull() ?: throw Inconnu()
             var taille = -1; var morceaux = false
             while (true) {
                 val l = ligne().lowercase(); if (l.isEmpty()) break
@@ -143,6 +184,17 @@ class Tplink(private val coffre: Coffre, private val prise: Prise = PriseLocale)
     }
 
     companion object {
+        /** Vrai si l'appareil répond comme un boîtier de ce type. Aucun mot de passe n'est envoyé. */
+        internal fun reconnu(s: Socket, hote: String): Boolean = s.use {
+            it.soTimeout = 3_000
+            it.getOutputStream().apply { write("POST /?code=7&asyn=0&id=! HTTP/1.1\r\nHost: $hote\r\nContent-Type: text/plain;charset=UTF-8\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); flush() }
+            val e = it.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+            if (e.readLine()?.split(' ')?.getOrNull(1) != "401") return@use false
+            while (!e.readLine().isNullOrEmpty()) Unit
+            // Un code d'erreur sur cinq chiffres, parfois après la taille du morceau.
+            (1..2).any { Regex("\\d{5}").matches(e.readLine().orEmpty().trim()) }
+        }
+
         private const val NOM = "tplink"
         private const val ACTIF = "bEnable"
         private const val CLE = "RDpbLfCPsJZ7fiv"
@@ -156,6 +208,13 @@ class Tplink(private val coffre: Coffre, private val prise: Prise = PriseLocale)
             return buildString { for (i in 0 until maxOf(a.length, b.length)) append(table[((a.getOrNull(i)?.code ?: 187) xor (b.getOrNull(i)?.code ?: 187)) % table.length]) }
         }
     }
+}
+
+/** Boîtiers TP-Link du Wi-Fi, par leur page simple puis par leur page chiffrée. */
+fun chercherBoitiers(): List<String> {
+    val oubli = object : Coffre { override fun lire(nom: String): String? = null; override fun garder(nom: String, valeur: String?) = Unit }
+    return Voisinage.trouver(80) { Tplink.reconnu(PriseLocale.ouvrir(it, 80), it) }
+        .ifEmpty { Voisinage.trouver(443) { Tplink.reconnu(PriseChiffree(oubli, "recherche").ouvrir(it, 443), it) } }
 }
 
 class ServiceWifi(private val n: Noeud, val tplink: Tplink, horloge: () -> Long = System::currentTimeMillis) : Service(ID, "Wi-Fi invité", n, horloge) {

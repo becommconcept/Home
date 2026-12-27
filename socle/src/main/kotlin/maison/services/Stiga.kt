@@ -3,14 +3,14 @@ package maison.services
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.UnknownHostException
 import java.security.KeyFactory
-import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 import java.util.UUID
 import javax.net.ssl.KeyManager
-import javax.net.ssl.KeyManagerFactory
 import maison.regles.Alertes
 import maison.socle.Doc
 import maison.socle.Noeud
@@ -53,14 +53,13 @@ data class EtatTondeuse(val nom: String, val etat: String, val batterie: Int? = 
  * Tondeuse Stiga de la série A, par le service de son application. Il n'est pas public : il peut changer sans prévenir.
  * `secrets` : clé du service, puis certificat et clé de liaison de l'application Stiga, donnés à la compilation.
  */
-class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val secrets: Secrets, private val prise: Prise = PriseChiffree(coffre, CLE_SERVEUR, secrets.identite()), private val horloge: () -> Long = System::currentTimeMillis) {
+class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val secrets: Secrets, private val prise: Prise = PriseChiffree(coffre, CLE_SERVEUR, secrets.identite(), parHote = true), private val horloge: () -> Long = System::currentTimeMillis) {
     class Secrets(val cle: String, private val certificat: String, private val clePrivee: String) {
         val presents get() = cle.isNotEmpty() && certificat.isNotEmpty()
         internal fun identite(): Array<KeyManager>? = if (!presents) null else runCatching {
-            val c = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(Base64.getDecoder().decode(certificat)))
+            val c = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(Base64.getDecoder().decode(certificat))) as X509Certificate
             val k = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(clePrivee)))
-            val magasin = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null); setKeyEntry("stiga", k, CharArray(0), arrayOf(c)) }
-            KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(magasin, CharArray(0)) }.keyManagers
+            arrayOf<KeyManager>(IdentiteFixe(c, k))
         }.getOrNull()
     }
 
@@ -75,16 +74,26 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
     val relie get() = coffre.lire(RENOUVELLEMENT) != null
 
     fun relier(email: String, motDePasse: String) {
-        val r = reseau.appeler(formulaire("https://www.googleapis.com/identitytoolkit/v3/relyingparty/verifyPassword?key=${secrets.cle}", "email" to email.trim(), "password" to motDePasse, "returnSecureToken" to "true"))
-        if (r.code in 400..403) throw Reconnexion("Adresse ou mot de passe refusé")
-        if (!r.bon) throw Refus(r.code, r.texte)
+        val r = etape("Connexion au compte Stiga") { reseau.appeler(formulaire("https://www.googleapis.com/identitytoolkit/v3/relyingparty/verifyPassword?key=${secrets.cle}", "email" to email.trim(), "password" to motDePasse, "returnSecureToken" to "true")) }
+        if (!r.bon) {
+            val motif = runCatching { r.objet()["error"]["message"].chaine }.getOrNull().orEmpty()
+            throw when {
+                "EMAIL_NOT_FOUND" in motif || "INVALID_EMAIL" in motif -> Reconnexion("Stiga ne connaît pas cette adresse e-mail")
+                "TOO_MANY" in motif -> Reconnexion("Trop d’essais : Stiga bloque le compte un moment. Réessayez dans une heure")
+                "PASSWORD" in motif || "CREDENTIALS" in motif -> Reconnexion("Stiga refuse ce mot de passe. Si vous entrez dans STIGA.GO avec Google ou Apple, créez d’abord un mot de passe avec « Mot de passe oublié »")
+                r.code in 400..403 -> Reconnexion("Stiga refuse la connexion" + if (motif.isEmpty()) "" else " (${motif.take(60)})")
+                else -> Panne("Connexion au compte Stiga : ${expliquer(Refus(r.code, r.texte))}")
+            }
+        }
         retenir(r.objet()["idToken"].chaine, r.objet()["refreshToken"].chaine)
-        PriseChiffree.oublier(coffre, CLE_SERVEUR)
+        oublierServeurs()
         machine = null
         machine()
     }
 
-    fun oublier() { coffre.garder(RENOUVELLEMENT, null); PriseChiffree.oublier(coffre, CLE_SERVEUR); jeton = null; machine = null }
+    fun oublier() { coffre.garder(RENOUVELLEMENT, null); oublierServeurs(); jeton = null; machine = null }
+    private fun oublierServeurs() { PriseChiffree.oublier(coffre, CLE_SERVEUR); (listOf(GENERAL, machine?.serveur) + (1..9).map { GENERAL + it }).filterNotNull().distinct().forEach { PriseChiffree.oublier(coffre, CLE_SERVEUR, adresse(it)) } }
+    private fun adresse(serveur: String) = "robot-mqtt-$serveur.stiga.com"
 
     fun lire(): EtatTondeuse {
         val t = machine()
@@ -120,17 +129,19 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
     }
 
     private fun <T> converser(t: Machine, faire: (Mqtt) -> T): T {
-        fun ouvrir(serveur: String) = Mqtt.ouvrir(prise.ouvrir("robot-mqtt-$serveur.stiga.com", 8883), "maison_${UUID.randomUUID().toString().take(13)}", "firebaseauth|connectivity-production.stiga.com", jeton())
+        fun ouvrir(serveur: String) = Mqtt.ouvrir(prise.ouvrir(adresse(serveur), 8883), "maison_${UUID.randomUUID().toString().take(13)}", "firebaseauth|connectivity-production.stiga.com", jeton())
         // Certains modèles annoncent un serveur qui n'existe pas : le serveur général répond alors.
-        val m = try { ouvrir(t.serveur) } catch (e: IOException) { if (t.serveur == GENERAL) throw e else ouvrir(GENERAL) }
+        val m = etape("Compte Stiga accepté, mais liaison impossible avec le serveur de la tondeuse (${t.serveur})") {
+            try { ouvrir(t.serveur) } catch (e: IOException) { if (t.serveur == GENERAL) throw e else try { ouvrir(GENERAL) } catch (autre: IOException) { throw if (e is UnknownHostException) autre else e } }
+        }
         return m.use { m.abonner("CMD_ROBOT_ACK/${t.adresse}"); m.abonner("${t.adresse}/LOG/+"); faire(m) }
     }
 
     private fun machine(): Machine {
         machine?.takeIf { horloge() - vue < 12 * 3_600_000L }?.let { return it }
-        val r = api("/api/garage?relationships=base,connpack")
+        val r = etape("Compte Stiga accepté, mais liste des tondeuses refusée") { api("/api/garage?relationships=base,connpack") }
         val a = r.objet()["data"].elements.firstOrNull { it["type"].chaine == "devices" }["attributes"]
-        val adresse = a["mac_address"].chaine?.takeIf { Regex("[0-9A-Fa-f:]{12,17}").matches(it) } ?: throw IOException("Aucune tondeuse sur ce compte")
+        val adresse = a["mac_address"].chaine?.takeIf { Regex("[0-9A-Fa-f:]{12,17}").matches(it) } ?: throw Panne("Compte Stiga accepté, mais aucune tondeuse reliée à Internet n’y est enregistrée")
         val serveur = a["broker_id"].chaine?.takeIf { Regex("[a-z0-9-]{1,20}").matches(it) } ?: GENERAL
         vue = horloge()
         return Machine(adresse, a["name"].chaine ?: "Tondeuse", serveur, a["settings"].premier["hibernated"].chaine == "true").also { machine = it }
@@ -147,7 +158,7 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
     private fun jeton(): String {
         jeton?.takeIf { horloge() - recu < 45 * 60_000 }?.let { return it }
         val ancien = coffre.lire(RENOUVELLEMENT) ?: throw Reconnexion("Compte non relié")
-        val r = reseau.appeler(formulaire("https://securetoken.googleapis.com/v1/token?key=${secrets.cle}", "grant_type" to "refresh_token", "refresh_token" to ancien))
+        val r = etape("Renouvellement de l’accès Stiga") { reseau.appeler(formulaire("https://securetoken.googleapis.com/v1/token?key=${secrets.cle}", "grant_type" to "refresh_token", "refresh_token" to ancien)) }
         if (r.code in 400..403) throw Reconnexion("Le compte Stiga doit être relié de nouveau")
         if (!r.bon) throw Refus(r.code, r.texte)
         return retenir(r.objet()["id_token"].chaine, r.objet()["refresh_token"].chaine)

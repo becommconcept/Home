@@ -17,11 +17,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import maison.services.RobotVu
 
 /** `noms` : robots reliés. `vus` : robots trouvés sur le Wi-Fi, nul tant qu'aucune recherche n'a eu lieu. */
-data class EtatRobots(val noms: List<String> = emptyList(), val attente: Boolean = false, val erreur: String? = null, val vus: List<RobotVu>? = null)
+data class EtatRobots(val noms: List<String> = emptyList(), val attente: Boolean = false, val erreur: String? = null, val vus: List<RobotVu>? = null, val problemes: Map<String, String> = emptyMap())
 
 @Composable
-fun ConnexionRobots(e: EtatRobots, relier: (String, String) -> Unit, chercher: () -> Unit, relierDirectement: (RobotVu) -> Unit, oublier: () -> Unit) = Section("Robots iRobot") {
+fun ConnexionRobots(e: EtatRobots, relier: (String, String) -> Unit, chercher: () -> Unit, relierDirectement: (RobotVu) -> Unit, relire: () -> Unit = {}, oublier: () -> Unit) = Section("Robots iRobot") {
     if (e.noms.isNotEmpty()) Corps("Reliés : ${e.noms.joinToString()}.")
+    e.problemes.values.forEach { Corps("Lecture impossible. $it.") }
+    if (e.problemes.isNotEmpty()) Bouton("Réessayer la lecture", Modifier.fillMaxWidth(), fort = true, actif = !e.attente, clic = relire)
     e.erreur?.let { Corps(it) }
     if (e.noms.isEmpty()) Compte("Les identifiants de votre application iRobot Home. Ils servent une fois et le mot de passe n’est pas gardé. Ensuite, les robots sont commandés par le Wi-Fi de la maison.", e.attente, relier)
     val restants = e.vus?.filter { it.nom !in e.noms }
@@ -41,10 +43,10 @@ fun ConnexionRobots(e: EtatRobots, relier: (String, String) -> Unit, chercher: (
 }
 
 @Composable
-fun ConnexionStiga(e: EtatConnexion, relier: (String, String) -> Unit, oublier: () -> Unit) = Section("Tondeuse Stiga") {
+fun ConnexionStiga(e: EtatConnexion, relier: (String, String) -> Unit, relire: () -> Unit = {}, oublier: () -> Unit) = Section("Tondeuse Stiga") {
     if (e.relie) {
         Corps("Compte relié.")
-        e.probleme?.let { Corps("Lecture impossible : $it.") }
+        LectureImpossible(e, relire)
         Bouton("Retirer le compte", Modifier.fillMaxWidth(), clic = oublier)
     } else {
         e.erreur?.let { Corps(it) }
@@ -53,21 +55,22 @@ fun ConnexionStiga(e: EtatConnexion, relier: (String, String) -> Unit, oublier: 
 }
 
 @Composable
-fun ConnexionWifi(e: EtatConnexion, relier: (String, String) -> Unit, oublier: () -> Unit) = Section("Wi-Fi invité, boîtier TP-Link") {
+fun ConnexionWifi(e: EtatConnexion, relier: (String, String) -> Unit, relire: () -> Unit = {}, oublier: () -> Unit) = Section("Wi-Fi invité, boîtier TP-Link") {
     if (e.relie) {
         Corps("Boîtier relié.")
-        e.probleme?.let { Corps("Lecture impossible : $it.") }
+        LectureImpossible(e, relire)
         Bouton("Retirer le boîtier", Modifier.fillMaxWidth(), clic = oublier)
         return@Section
     }
     var adresse by rememberSaveable { mutableStateOf("") }
     var motDePasse by remember { mutableStateOf("") }
-    Note("Facultatif : pour allumer et éteindre le réseau invité depuis l’application. L’adresse du boîtier est dans l’application tpPLC. S’il y a plusieurs boîtiers, séparez les adresses par une virgule.")
-    Champ(adresse, { adresse = it }, "Adresse, par exemple 192.168.1.20", Modifier.fillMaxWidth(), KeyboardCapitalization.None, ImeAction.Next)
+    Note("Facultatif : pour allumer et éteindre le réseau invité depuis l’application. L’application cherche le boîtier sur le Wi-Fi : son mot de passe suffit.")
+    Champ(adresse, { adresse = it }, "Adresse du boîtier, facultative", Modifier.fillMaxWidth(), KeyboardCapitalization.None, ImeAction.Next)
     Champ(motDePasse, { motDePasse = it }, "Mot de passe du boîtier", Modifier.fillMaxWidth(), KeyboardCapitalization.None, secret = true)
+    Note("Ce mot de passe a été choisi à la première ouverture de tpPLC ou de la page de réglage. Celui du Wi-Fi ne convient pas.")
     Note("Fermez l’application tpPLC avant de relier : le boîtier n’accepte qu’un appareil à la fois.")
     e.erreur?.let { Corps(it) }
-    Bouton(if (e.attente) "Connexion…" else "Relier", Modifier.fillMaxWidth(), fort = true, actif = !e.attente && adresse.isNotBlank() && motDePasse.isNotEmpty()) { relier(adresse, motDePasse); motDePasse = "" }
+    Bouton(if (!e.attente) "Relier" else if (adresse.isBlank()) "Recherche du boîtier…" else "Connexion…", Modifier.fillMaxWidth(), fort = true, actif = !e.attente && motDePasse.isNotEmpty()) { relier(adresse, motDePasse); motDePasse = "" }
 }
 
 /** Adresse et mot de passe d'un compte. Le mot de passe n'est volontairement pas conservé si l'écran se recrée. */
@@ -79,4 +82,12 @@ internal fun Compte(note: String, attente: Boolean, relier: (String, String) -> 
     Champ(email, { email = it }, "Adresse e-mail", Modifier.fillMaxWidth(), KeyboardCapitalization.None, ImeAction.Next)
     Champ(motDePasse, { motDePasse = it }, "Mot de passe", Modifier.fillMaxWidth(), KeyboardCapitalization.None, secret = true)
     Bouton(if (attente) "Connexion…" else "Relier", Modifier.fillMaxWidth(), fort = true, actif = !attente && email.isNotBlank() && motDePasse.isNotEmpty()) { relier(email, motDePasse); motDePasse = "" }
+}
+
+/** Le compte est accepté, mais l'appareil n'a pas pu être lu : la raison et un nouvel essai. */
+@Composable
+private fun LectureImpossible(e: EtatConnexion, relire: () -> Unit) {
+    val raison = e.probleme ?: return
+    Corps("Lecture impossible. $raison.")
+    Bouton(if (e.attente) "Lecture en cours…" else "Réessayer la lecture", Modifier.fillMaxWidth(), fort = true, actif = !e.attente, clic = relire)
 }

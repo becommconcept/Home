@@ -75,7 +75,7 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
             prochain = maintenant + 30 * 60_000
         } catch (e: IOException) {
             if (panneDepuis == 0L) panneDepuis = maintenant
-            probleme = if (e is Refus || e is QuotaAtteint) e.message else "$nom est injoignable pour le moment"
+            probleme = if (e is Refus || e is QuotaAtteint || e is Panne) e.message else "$nom est injoignable pour le moment"
             // Une coupure passagère ne dérange personne.
             if (e !is QuotaAtteint && !discret && maintenant - panneDepuis >= 3 * 3_600_000L) Alertes.signaler(noeud, id, "$nom ne répond plus depuis plusieurs heures.", maintenant)
             // Un accès tout juste ouvert peut mettre quelques minutes à fonctionner : on réessaie vite, puis de moins en moins.

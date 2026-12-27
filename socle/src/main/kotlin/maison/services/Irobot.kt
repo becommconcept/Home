@@ -10,7 +10,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import maison.regles.Alertes
 import maison.socle.Doc
@@ -30,39 +32,43 @@ data class EtatRobot(val phase: String, val batterie: Int?, val erreur: Int, val
  * Robots iRobot. Le compte sert une fois, à retrouver le mot de passe de chaque robot ;
  * ensuite tout se passe sur le Wi-Fi de la maison, sans Internet.
  */
-class Irobot(private val coffre: Coffre, private val reseau: Reseau, val chercher: () -> List<RobotVu> = ::chercherRobots, private val prise: (String) -> Prise = { PriseChiffree(coffre, it) }) {
+class Irobot(private val coffre: Coffre, private val reseau: Reseau, val chercher: () -> List<RobotVu> = ::chercherRobots, private val prise: (String) -> Prise = { PriseChiffree(coffre, it, ancien = true) }) {
     var robots: List<AccesRobot>
         get() = coffre.lire(ROBOTS)?.let { runCatching { json.decodeFromString<List<AccesRobot>>(it) }.getOrNull() }.orEmpty()
         private set(l) = coffre.garder(ROBOTS, if (l.isEmpty()) null else json.encodeToString(l))
 
     /** Rend le nombre de robots du compte. */
     fun relier(email: String, motDePasse: String): Int {
-        fun reperes(pays: String) = reseau.appeler(Requete("GET", "https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code=$pays")).also { if (!it.bon) throw Refus(it.code, it.texte) }.objet()
+        fun reperes(pays: String) = etape("Service iRobot") { reseau.appeler(Requete("GET", "https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code=$pays")).also { if (!it.bon) throw Refus(it.code, it.texte) }.objet() }
         val d = reperes("FR").let { if (it["gigya"]["api_key"] == null) reperes("US") else it }
         val base = d["deployments"][d["current_deployment"].chaine.orEmpty()]["httpBase"].chaine; val cle = d["gigya"]["api_key"].chaine; val domaine = d["gigya"]["datacenter_domain"].chaine
-        if (base == null || cle == null || domaine == null || !base.startsWith("https://") || !Regex("[a-z0-9.-]+\\.gigya\\.com").matches(domaine)) throw IOException("Réponse incomplète")
-        val g = reseau.appeler(formulaire(
+        if (base == null || cle == null || domaine == null || !base.startsWith("https://") || !Regex("[a-z0-9.-]+\\.gigya\\.com").matches(domaine)) throw Panne("Service iRobot : réponse incomplète")
+        val g = etape("Connexion au compte iRobot") { reseau.appeler(formulaire(
             "https://accounts.$domaine/accounts.login", "loginMode" to "standard", "loginID" to email.trim(), "password" to motDePasse,
             "include" to "profile,data,emails,subscriptions,preferences,", "includeUserInfo" to "true", "targetEnv" to "mobile", "source" to "showScreenSet",
             "sdk" to "ios_swift_1.3.0", "sessionExpiration" to "-2", "apikey" to cle,
-        )).objet()
+        ).let { it.copy(entetes = it.entetes + ("User-Agent" to APPAREIL)) }).objet() }
         when (g["errorCode"].entier ?: 0) {
             0 -> Unit
             403041, 403120 -> throw Reconnexion("Trop d’essais : le compte est bloqué quelques minutes par iRobot")
-            403042, 400006 -> throw Reconnexion("Adresse ou mot de passe refusé")
-            else -> throw Refus(g["errorCode"].entier!!, g["errorMessage"].chaine.orEmpty())
+            403042, 400006 -> throw Reconnexion("iRobot refuse cette adresse ou ce mot de passe. Si vous entrez dans l’application iRobot avec Google ou Apple, créez d’abord un mot de passe avec « Mot de passe oublié »")
+            else -> throw Panne("Connexion au compte iRobot : refus ${g["errorCode"].entier}" + g["errorMessage"].chaine?.let { ", ${it.take(80)}" }.orEmpty())
         }
         val corps = buildJsonObject {
             put("app_id", APPLI); put("assume_robot_ownership", "0"); put("skip_ownership_check", "0"); put("multiple_authorizer_token_support", true)
-            putJsonObject("app_info") { put("device_id", APPLI); put("device_name", "Maison"); put("language", "fr_FR"); put("version", "7.16.2") }
+            putJsonObject("app_info") { put("device_id", APPLI); put("device_name", "python"); put("language", "en_US"); put("version", "7.16.2") }
             putJsonObject("authorizer_params") { put("devices_per_token", 5) }
             putJsonObject("gigya") { put("signature", g["UIDSignature"].chaine); put("timestamp", g["signatureTimestamp"].chaine); put("uid", g["UID"].chaine) }
+            // Attendu par le service, même sans notification.
+            putJsonObject("push_info") { put("platform", "APNS"); put("push_token", "0".repeat(64)); putJsonArray("supported_push_types") { listOf("cr", "cse", "bf", "ae", "pm", "te", "dt").forEach { add(it) } } }
         }
-        val r = reseau.appeler(Requete("POST", "$base/v2/login", mapOf("Content-Type" to "application/json"), corps.toString())).objet()
-        r["errorMessage"].chaine?.let { throw Refus(r["errorCode"].entier ?: 400, r.toString()) }
+        val quoi = "Compte iRobot accepté, mais liste des robots refusée"
+        val r = etape(quoi) { reseau.appeler(Requete("POST", "$base/v2/login", mapOf("Content-Type" to "application/json"), corps.toString())).objet() }
+        r["errorMessage"].chaine?.let { throw if ("mqtt slot" in it.lowercase()) Reconnexion("Fermez l’application iRobot sur tous les téléphones, attendez une minute, puis réessayez") else Panne("$quoi : ${it.take(90)}") }
         val trouves = (r["robots"] as? JsonObject).orEmpty().mapNotNull { (id, v) -> v["password"].chaine?.let { AccesRobot(id, it, v["name"].chaine ?: "Robot", modele(v["sku"].chaine)) } }
-        if (trouves.isEmpty()) throw Reconnexion("Aucun robot sur ce compte")
-        val vus = chercher()
+        if (trouves.isEmpty()) throw Panne("Compte iRobot accepté, mais aucun robot n’y est enregistré")
+        // Un robot éteint ou introuvable maintenant sera cherché de nouveau à chaque lecture.
+        val vus = runCatching(chercher).getOrDefault(emptyList())
         ajouter(trouves.map { t -> t.copy(adresse = vus.find { it.id == t.id }?.adresse.orEmpty()) })
         return trouves.size
     }
@@ -137,10 +143,10 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
     private fun <T> converser(id: String, faire: (Mqtt) -> T): T {
         val r = robots.find { it.id == id } ?: throw IOException("Robot inconnu")
         connu.clear()
-        fun essayer(adresse: String) = Mqtt.ouvrir(prise(id).ouvrir(adresse, PORT), id, id, r.motDePasse).use(faire)
-        return try { if (r.adresse.isEmpty()) throw IOException("Adresse inconnue") else essayer(r.adresse) } catch (e: IOException) {
+        fun essayer(adresse: String) = etape("${r.nom} trouvé sur le Wi-Fi à l’adresse $adresse") { Mqtt.ouvrir(prise(id).ouvrir(adresse, PORT), id, id, r.motDePasse).use(faire) }
+        return try { if (r.adresse.isEmpty()) throw Panne("${r.nom} est introuvable sur le Wi-Fi de cette tablette. Vérifiez qu’il est allumé et sur le même réseau") else essayer(r.adresse) } catch (e: IOException) {
             // L'adresse a pu changer.
-            val neuve = if (e is Reconnexion) null else chercher().find { it.id == id }?.adresse
+            val neuve = if (e is Reconnexion) null else runCatching(chercher).getOrNull()?.find { it.id == id }?.adresse
             if (neuve == null || neuve == r.adresse) throw e
             robots = robots.map { if (it.id == id) it.copy(adresse = neuve) else it }
             essayer(neuve)
@@ -160,7 +166,8 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
         const val PAUSE = "pause"
         const val ARRET = "arret"
         private const val ROBOTS = "irobot"
-        private const val APPLI = "maison"
+        private const val APPLI = "roombapy-prime"
+        private const val APPAREIL = "iRobot/7.16.2.140449 CFNetwork/1568.100.1.2.1 Darwin/24.0.0"
         private const val PORT = 8883
         private val DEMANDE = byteArrayOf(0xF0.toByte(), 5, 0xEF.toByte(), 0xCC.toByte(), 0x3B, 0x29, 0)
         private val REFUS = byteArrayOf(0xF0.toByte(), 5, 0xEF.toByte(), 0xCC.toByte(), 0x3B, 0x29, 3)
@@ -198,8 +205,10 @@ fun chercherRobots(): List<RobotVu> = DatagramSocket().use { s ->
     val question = "irobotmcs".toByteArray()
     val cibles = NetworkInterface.getNetworkInterfaces().asSequence().filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }.flatMap { it.interfaceAddresses }.mapNotNull { it.broadcast }.toSet() + InetAddress.getByName("255.255.255.255")
     val vus = LinkedHashMap<String, RobotVu>(); val tampon = ByteArray(2048)
-    repeat(3) {
-        cibles.forEach { c -> runCatching { s.send(DatagramPacket(question, question.size, c, 5678)) } }
+    for (tour in 1..4) {
+        // Certaines bornes Wi-Fi ne relaient pas les messages adressés à tous : on demande alors à chaque adresse.
+        if (tour == 4 && vus.isNotEmpty()) break
+        (if (tour == 4) Voisinage.adresses().map { InetAddress.getByName(it) } else cibles).forEach { c -> runCatching { s.send(DatagramPacket(question, question.size, c, 5678)) } }
         val fin = System.nanoTime() + 1_500_000_000
         while (true) {
             s.soTimeout = ((fin - System.nanoTime()) / 1_000_000).toInt().takeIf { it > 0 } ?: break

@@ -151,6 +151,41 @@ class AppareilsTest {
         s.oublier(); assertTrue(Alertes.actives(n.docs.value).isEmpty()); assertFalse(t.relie)
     }
 
+    /** Serveur chiffré d'OpenSSL, avec les mêmes limites que l'appareil réel ; rend ce qu'il reçoit. */
+    private fun openssl(vararg options: String): Int {
+        val cle = File(dossier, "k.pem"); val certificat = File(dossier, "c.pem")
+        fun lancer(vararg c: String) = ProcessBuilder(*c).redirectErrorStream(true).start()
+        if (!cle.exists()) check(lancer("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", cle.path, "-out", certificat.path, "-subj", "/CN=robot").also { it.inputStream.readBytes() }.waitFor() == 0)
+        val port = ServerSocket(0).use { it.localPort }
+        val p = lancer("openssl", "s_server", "-accept", "$port", "-cert", certificat.path, "-key", cle.path, "-tls1_2", "-rev", *options); serveurs += object : ServerSocket() { override fun close() { p.destroy(); super.close() } }
+        repeat(50) { if (runCatching { Socket("127.0.0.1", port).close() }.isSuccess) return port; Thread.sleep(50) }
+        error("openssl")
+    }
+    private fun dialoguer(s: Socket) = s.use { it.soTimeout = 300; assertFailsWith<java.net.SocketTimeoutException> { it.getInputStream().read() }; it.soTimeout = 5_000; it.getOutputStream().apply { write("abc\n".toByteArray()); flush() }; assertEquals("cba", it.getInputStream().bufferedReader().readLine()) }
+
+    @Test fun `les anciens robots se relient avec la bibliotheque d'Android`() {
+        val android = org.conscrypt.Conscrypt.newProvider()
+        for (chiffrement in listOf("AES128-SHA256", "AES256-SHA256", "DHE-RSA-AES128-SHA256", "AES128-SHA")) {
+            val port = openssl("-cipher", "$chiffrement:@SECLEVEL=0")
+            // Android refuse seul les trois premiers : c'était la panne de la version 0.8.
+            if (chiffrement != "AES128-SHA") assertFailsWith<javax.net.ssl.SSLException> { PriseChiffree(coffre, "robot", fournisseur = android).ouvrir("127.0.0.1", port) }
+            dialoguer(PriseChiffree(coffre, "robot", ancien = true, fournisseur = android).ouvrir("127.0.0.1", port))
+            assertEquals(1, secrets.size)
+        }
+        secrets.replaceAll { _, _ -> "autre" }; val port = openssl("-cipher", "AES128-SHA256")
+        assertFailsWith<Reconnexion> { PriseChiffree(coffre, "robot", ancien = true, fournisseur = android).ouvrir("127.0.0.1", port) }
+    }
+
+    @Test fun `la tondeuse presente son certificat meme si le serveur annonce une autre autorite`() {
+        val port = openssl("-Verify", "1", "-CAfile", File(dossier, "c.pem").path)
+        val autre = File(dossier, "autre.pem"); val cle = File(dossier, "autre.key")
+        check(ProcessBuilder("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", cle.path, "-out", autre.path, "-subj", "/CN=application").redirectErrorStream(true).start().also { it.inputStream.readBytes() }.waitFor() == 0)
+        fun nu(f: File) = f.readLines().filter { !it.startsWith("-----") }.joinToString("")
+        val identite = Stiga.Secrets("K", nu(autre), nu(cle)).identite()!!
+        dialoguer(PriseChiffree(coffre, "stiga", identite, parHote = true, fournisseur = org.conscrypt.Conscrypt.newProvider()).ouvrir("127.0.0.1", port))
+        assertEquals(setOf("cle-stiga-127.0.0.1"), secrets.keys)
+    }
+
     @Test fun `le reseau invite se commande sans toucher au reste`() {
         val blocs = mutableMapOf("33|1,1,0" to "bEnable 1\r\ncSsid Maison", "33|1,2,0" to "bEnable 0\r\ncSsid Invit%C3%A9s%20ici\r\ncPskSecret mot;de:passe\r\nbSecCheck 1\r\ncUsrPIN 123", "33|2,2,0" to "bEnable 0\r\ncSsid Invités ici\r\ncPskSecret mot;de:passe")
         val ecrits = CopyOnWriteArrayList<String>(); var rates = 0; val table = (0 until 255).map { (33 + it * 7 % 90).toChar() }.joinToString(""); val cle = "Kx7Qp2Lm9Zr4"
@@ -168,14 +203,20 @@ class AppareilsTest {
                 else if (code == "1") { ecrits += corps; blocs[corps.lines()[0].removePrefix("id ").trim()] = corps.substringAfter("\r\n").trim(); rendre(200, "00000\r\n") } else rendre(200, "00000\r\n")
             }
         }
-        val t = Tplink(coffre) { _, _ -> Socket("127.0.0.1", port) }; val s = ServiceWifi(n, t) { maintenant }
+        assertTrue(Tplink.reconnu(Socket("127.0.0.1", port), "x")); assertEquals(listOf("127.0.0.1"), Voisinage.trouver(port, listOf("127.0.0.1", "127.0.0.2")) { it.endsWith(".1") })
+        var ou = emptyList<String>(); val chiffree = Prise { _, _ -> throw java.net.ConnectException() }
+        val t = Tplink(coffre, { ou }, chiffree) { h, _ -> if (h == "192.168.1.99") throw java.net.ConnectException() else Socket("127.0.0.1", port) }; val s = ServiceWifi(n, t) { maintenant }
         assertFailsWith<Reconnexion> { t.relier("192.168.1.20", "faux") }; assertFailsWith<Reconnexion> { t.relier("a/b", "x") }; assertFalse(t.relie)
-        t.relier("192.168.1.20", "mot du boîtier"); s.tour(); assertFalse(Service.etat(n.docs.value, "wifi")!!.oui("allume"))
+        assertTrue("Aucun boîtier" in assertFailsWith<Panne> { t.relier("", "mot du boîtier") }.message!!); assertTrue("192.168.1.99" in assertFailsWith<Panne> { t.relier("192.168.1.99", "mot du boîtier") }.message!!)
+        // L'adresse est trouvée seule, puis retrouvée quand elle change.
+        ou = listOf("192.168.1.20"); t.relier("", "mot du boîtier"); assertTrue("192.168.1.20" in secrets["tplink"]!!)
+        secrets["tplink"] = secrets["tplink"]!!.replace(".20", ".99"); t.lire(); assertTrue("192.168.1.20" in secrets["tplink"]!!)
+        s.tour(); assertFalse(Service.etat(n.docs.value, "wifi")!!.oui("allume"))
         assertEquals(WifiInvite("Invités ici", "mot;de:passe"), Invites.reseau(n.docs.value)); assertEquals("""WIFI:T:WPA;S:Invités ici;P:mot\;de\:passe;;""", Invites.reseau(n.docs.value)!!.code)
         Commandes.envoyer(n, "wifi", ServiceWifi.ALLUMER, null, maintenant); s.tour(); assertTrue(Service.etat(n.docs.value, "wifi")!!.oui("allume"))
         assertEquals("id 33|1,2,0\r\nbEnable 1\r\ncSsid Invit%C3%A9s%20ici\r\ncPskSecret mot;de:passe\r\nbSecCheck 0\r\ncUsrPIN 123\r\n", ecrits[0]); assertEquals(2, ecrits.size); assertEquals("bEnable 1\r\ncSsid Maison", blocs["33|1,1,0"])
         Commandes.envoyer(n, "wifi", ServiceWifi.ETEINDRE, null, maintenant); s.tour(); assertFalse(Service.etat(n.docs.value, "wifi")!!.oui("allume"))
-        blocs.remove("33|1,2,0"); blocs.remove("33|2,2,0"); assertFailsWith<Refus> { t.lire() }; assertEquals(4, ecrits.size)
+        blocs.remove("33|1,2,0"); blocs.remove("33|2,2,0"); assertTrue("mot de passe accepté" in assertFailsWith<Panne> { t.lire() }.message!!); assertEquals(4, ecrits.size)
         rates = 8; assertTrue("deux heures" in assertFailsWith<Reconnexion> { t.lire() }.message!!)
     }
 }

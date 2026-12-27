@@ -59,7 +59,7 @@ object TondeuseApp : ModuleApp {
 
     @Composable
     override fun Ecran(x: Contexte) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
-        val e = etat(x) ?: return@Column Vide("Reliez votre compte Stiga dans les réglages de l’écran central.")
+        val e = etat(x) ?: return@Column Vide("La tondeuse n’a pas encore donné son état. Reliez votre compte Stiga dans les réglages de l’écran central : la raison y est écrite si la liaison échoue.")
         val attente = Commandes.enCours(x.docs, ServiceTondeuse.ID).isNotEmpty()
         fun demander(action: String) { Commandes.envoyer(x.noeud, ServiceTondeuse.ID, action, null, System.currentTimeMillis()) }
         val actuel = e.texte("etat")
