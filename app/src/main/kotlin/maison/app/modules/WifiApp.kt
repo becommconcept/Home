@@ -74,7 +74,7 @@ object WifiApp : ModuleApp {
                         Note("À scanner avec l’appareil photo du téléphone")
                     }
                 }
-                if (x.role == Role.CENTRAL || x.configure) Bouton("Changer le nom ou le mot de passe", Modifier.fillMaxWidth(), icone = R.drawable.ic_crayon) { modifier = true }
+                if (x.role == Role.CENTRAL || x.configure) Bouton("Modifier", Modifier.fillMaxWidth(), icone = R.drawable.ic_crayon) { modifier = true }
             }
             Espace(20, 12)
         }
