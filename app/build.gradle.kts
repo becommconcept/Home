@@ -12,8 +12,10 @@ android {
         applicationId = "fr.maison.centre"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.6.1"
+        versionCode = 8
+        versionName = "0.7"
+        // Les bibliothèques d'appel et de réseau privé n'existent que pour ces processeurs, ceux des téléphones et tablettes.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // Identifie l'application Ohme auprès de son service. Gardée hors du dépôt, qui est public.
         buildConfigField("String", "OHME_CLE", "\"${System.getenv("OHME_CLE") ?: ""}\"")
     }
@@ -51,6 +53,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.10.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")

@@ -28,7 +28,7 @@ sealed interface Message {
     /** Première liaison : l'appareil transmet sa clé, chiffrée avec le code affiché sur l'écran central. */
     @Serializable @SerialName("inscription") data class Inscription(val nom: String, val cle: String) : Message
     @Serializable @SerialName("accueil") data class Accueil(val foyer: String, val version: Int = 1) : Message
-    @Serializable @SerialName("depuis") data class Depuis(val foyer: String?, val rev: Long) : Message
+    @Serializable @SerialName("depuis") data class Depuis(val foyer: String?, val rev: Long, val version: Int = 1) : Message
     /** `complet` : l'appareil remplace tout ce qu'il connaît. */
     @Serializable @SerialName("lot") data class Lot(val docs: List<Doc>, val rev: Long, val complet: Boolean = false) : Message
     @Serializable @SerialName("modif") data class Envoi(val modif: Modif) : Message
@@ -37,6 +37,8 @@ sealed interface Message {
     @Serializable @SerialName("piece") data class Piece(val id: String, val debut: Int, val total: Int, val donnees: String) : Message
     @Serializable @SerialName("fichier") data class FichierRecu(val id: String) : Message
     @Serializable @SerialName("demande") data class Demande(val id: String) : Message
+    /** Passage direct d'un appareil à un autre, ou à tous si `vers` est nul. Rien n'en est gardé. À partir de la version 3 des deux côtés. */
+    @Serializable @SerialName("direct") data class Direct(val de: String, val vers: String?, val contenu: String) : Message
     @Serializable @SerialName("signe") data object Signe : Message
 }
 

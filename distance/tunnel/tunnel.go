@@ -45,7 +45,7 @@ type Tunnel struct {
 }
 
 // Ouvrir démarre le réseau privé et rend la main aussitôt ; la suite arrive par Systeme.Change.
-// Un portCentral non nul rend ce port local accessible aux autres appareils du réseau privé.
+// Un portCentral non nul rend ce port local et le suivant accessibles aux autres appareils du réseau privé.
 func Ouvrir(dossier, nom string, portCentral int, systeme Systeme) (*Tunnel, error) {
 	return ouvrir(&tsnet.Server{Dir: dossier, Hostname: nom, Logf: func(string, ...any) {}, UserLogf: func(string, ...any) {}}, portCentral, systeme)
 }
@@ -58,15 +58,18 @@ func ouvrir(s *tsnet.Server, portCentral int, systeme Systeme) (*Tunnel, error) 
 	t := &Tunnel{serveur: s, systeme: systeme, pret: make(chan struct{}), chemins: map[string]net.Listener{}}
 	t.arret, t.arreter = context.WithCancel(context.Background())
 	if portCentral > 0 {
-		ecoute, err := s.Listen("tcp", ":"+strconv.Itoa(portCentral))
-		if err != nil {
-			t.Fermer()
-			return nil, err
+		// Le port suivant est celui du relais des appels.
+		for _, port := range []int{portCentral, portCentral + 1} {
+			ecoute, err := s.Listen("tcp", ":"+strconv.Itoa(port))
+			if err != nil {
+				t.Fermer()
+				return nil, err
+			}
+			cible := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+			go accepter(ecoute, func(ctx context.Context) (net.Conn, error) {
+				return new(net.Dialer).DialContext(ctx, "tcp", cible)
+			})
 		}
-		cible := net.JoinHostPort("127.0.0.1", strconv.Itoa(portCentral))
-		go accepter(ecoute, func(ctx context.Context) (net.Conn, error) {
-			return new(net.Dialer).DialContext(ctx, "tcp", cible)
-		})
 	}
 	go t.suivre()
 	return t, nil

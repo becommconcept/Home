@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 
 @Composable
@@ -187,7 +188,7 @@ fun initiales(nom: String): String =
 @Composable
 fun Pastille(nom: String, taille: Dp, choisi: Boolean = false) = Box(
     Modifier.size(taille).clip(CircleShape).background(if (choisi) c.fort else c.doux), Alignment.Center,
-) { Texte(initiales(nom), if (grand) t(28, 14) else t(28, 14), graisse = 700, couleur = if (choisi) c.surFort else c.encre, lignes = 1) }
+) { Texte(initiales(nom), if (taille > d(110, 60)) (taille.value * .34f).sp else t(28, 14), graisse = 700, couleur = if (choisi) c.surFort else c.encre, lignes = 1) }
 
 /** Paysage de vignes en tête d'écran. Le texte posé dessus prend la couleur adaptée au jour ou à la nuit. */
 @Composable

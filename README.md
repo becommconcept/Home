@@ -18,6 +18,12 @@ distance/construire.sh essai   # liaison complète avec un faux serveur Tailscal
 distance/construire.sh         # fabrique app/libs/tunnel.aar, nécessaire à l'application
 ```
 
+## Appels et musique
+
+La voix et l'image passent en WebRTC directement entre les appareils ; l'écran central ne fait que passer les signaux (`socle/.../regles/Appels.kt`). Un téléphone hors de la maison utilise le relais TURN de l'écran central (`distance/tunnel/relais.go`), joignable seulement par le réseau privé ou le Wi-Fi.
+
+La musique est celle du lecteur ouvert sur l'écran central, commandé par sa session Android (`Platine.kt`).
+
 ## Ajouter un module
 
 1. Déclarer un `Module` (identifiant, nom, onglet, types de données, rôles).

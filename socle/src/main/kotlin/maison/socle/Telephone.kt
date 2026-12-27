@@ -40,6 +40,9 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
     override val fichiers = Fichiers(File(dossier, "fichiers")).also { it.nettoyer(etat.value.values, System.currentTimeMillis()) }
     private val voulus: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile private var avecFichiers = false
+    @Volatile private var avecDirects = false
+    @Volatile private var ecoute: (String, String) -> Unit = { _, _ -> }
+    override val appareil get() = fiche.appareil
     private val _lien = MutableStateFlow(Lien.CHERCHE)
     val lien: StateFlow<Lien> = _lien.asStateFlow()
     private val _voie = MutableStateFlow<Adresse?>(null)
@@ -108,6 +111,12 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
         if (fichiers.lire(id) == null && voulus.add(id) && avecFichiers) aEnvoyer.add(Message.Demande(id))
     }
 
+    override fun ecouter(recu: (String, String) -> Unit) { ecoute = recu }
+
+    /** Un appel n'attend pas : sans liaison, rien ne part plus tard. */
+    override fun direct(vers: String?, contenu: String) = (avecDirects && _lien.value == Lien.CONNECTE)
+        .also { if (it) aEnvoyer.add(Message.Direct(fiche.appareil, vers, contenu)) }
+
     override fun fermer() {
         ferme = true
         canal?.fermer()
@@ -128,7 +137,8 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
                 }
                 fiche.attente
             }
-            c.envoyer(Message.Depuis(fiche.foyer.takeIf { it == accueil.foyer }, fiche.rev))
+            c.envoyer(Message.Depuis(fiche.foyer.takeIf { it == accueil.foyer }, fiche.rev, Central.VERSION))
+            avecDirects = accueil.version >= 3
             // Ce qui a été ajouté après la copie de `attente` est déjà dans la file ; un doublon est sans effet.
             attente.forEach { c.envoyer(Message.Envoi(it)) }
             val envoi = thread(name = "envoi", isDaemon = true) {
@@ -145,11 +155,13 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
                     }
                     is Message.Piece -> reception.recevoir(m)?.let(voulus::remove)
                     is Message.FichierRecu -> synchronized(verrou) { sauver(fiche.copy(envois = fiche.envois - m.id)) }
+                    is Message.Direct -> runCatching { ecoute(m.de, m.contenu) }
                     Message.Signe -> aEnvoyer.add(Message.Signe)
                     else -> Unit
                 }
             } finally {
                 avecFichiers = false
+                avecDirects = false
                 prise.close()
                 envoi.interrupt()
                 envoi.join(2_000)

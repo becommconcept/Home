@@ -204,4 +204,16 @@ class LiaisonTest {
         assertTrue(Modules(listOf(m)).pour(Role.TELEPHONE, setOf("courses")).isEmpty())
         assertFailsWith<IllegalArgumentException> { Modules(listOf(m, m.copy(id = "autre"))) }
     }
+
+    @Test fun `un passage direct arrive au bon appareil avec sa vraie origine`() {
+        val c = central(); val a = telephone(c, "a"); val b = telephone(c, "b")
+        attendre("liaison") { a.lien.value == Lien.CONNECTE && b.lien.value == Lien.CONNECTE }
+        val recus = java.util.concurrent.CopyOnWriteArrayList<String>()
+        listOf(c to "c", a to "a", b to "b").forEach { (n, nom) -> n.ecouter { de, m -> recus += "$nom<${if (de == a.appareil) "a" else if (de == b.appareil) "b" else de}:$m" } }
+        assertTrue(a.direct(null, "tous")); attendre("tous") { recus.size == 2 }
+        assertEquals(setOf("c<a:tous", "b<a:tous"), recus.toSet()); recus.clear()
+        assertTrue(b.direct(a.appareil, "x")); assertTrue(c.direct(b.appareil, "y")); assertTrue(b.direct(Central.ID, "z"))
+        attendre("directs") { recus.size == 3 }; assertEquals(setOf("a<b:x", "b<central:y", "c<b:z"), recus.toSet())
+        c.fermer(); attendre("coupure") { a.lien.value == Lien.CHERCHE }; assertFalse(a.direct(null, "perdu"))
+    }
 }

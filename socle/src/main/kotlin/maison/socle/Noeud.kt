@@ -16,6 +16,12 @@ interface Noeud {
     fun joindre(octets: ByteArray): String
     /** Réclame un fichier cité mais absent de cet appareil. Il apparaît ensuite dans `fichiers.presents`. */
     fun demander(id: String)
+    /** Nom de cet appareil pour les passages directs. */
+    val appareil: String
+    /** Envoie à un appareil, ou à tous les autres si `vers` est nul. Faux si la liaison ne le permet pas maintenant. */
+    fun direct(vers: String?, contenu: String): Boolean
+    /** `recu` est appelé hors du fil principal avec l'appareil d'origine et le contenu. */
+    fun ecouter(recu: (de: String, contenu: String) -> Unit)
     fun fermer()
 }
 

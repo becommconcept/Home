@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import java.time.LocalDate
 import maison.app.modules.ActivitesApp
 import maison.app.modules.AgendaApp
+import maison.app.modules.AppelsApp
 import maison.app.modules.ArriveesApp
 import maison.app.modules.CoursesApp
 import maison.app.modules.FilmsApp
@@ -12,6 +13,7 @@ import maison.app.modules.MenuApp
 import maison.app.modules.MessagesApp
 import maison.app.modules.MeteoApp
 import maison.app.modules.MinuteursApp
+import maison.app.modules.MusiqueApp
 import maison.app.modules.NotesApp
 import maison.app.modules.PhotosApp
 import maison.app.modules.PresenceApp
@@ -58,7 +60,7 @@ interface ModuleApp {
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(MeteoApp, MessagesApp, MenuApp, MinuteursApp, AgendaApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RechargeApp, VoitureApp, FilmsApp, TableauApp, PhotosApp)
+val MODULES: List<ModuleApp> = listOf(MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RechargeApp, VoitureApp, MusiqueApp, FilmsApp, TableauApp, PhotosApp)
 private val registre = Modules(MODULES.map { it.module })
 
 fun modulesPour(role: Role, coupes: Set<String>): List<ModuleApp> {

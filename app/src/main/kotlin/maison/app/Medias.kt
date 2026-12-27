@@ -141,6 +141,8 @@ fun ChoixPhoto(cote: Int, carre: Boolean, fermer: () -> Unit, retirer: (() -> Un
     val prise = remember { FileProvider.getUriForFile(contexte, "${contexte.packageName}.photo", fichier) }
     val galerie = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), ::lire)
     val appareil = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { if (it) lire(prise) }
+    // L'application se sert aussi de la caméra pour la visio : Android exige alors son accord avant toute photo.
+    val accord = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) runCatching { appareil.launch(prise) } else erreur = "Autorisez la caméra pour prendre une photo." }
     fun ouvrir(action: () -> Unit) { runCatching(action).onFailure { erreur = "Aucune application pour cela sur cet appareil." } }
     AlertDialog(
         fermer, confirmButton = {}, dismissButton = { Bouton("Annuler", clic = fermer) }, title = { Titre("Ajouter une photo") },
@@ -151,7 +153,7 @@ fun ChoixPhoto(cote: Int, carre: Boolean, fermer: () -> Unit, retirer: (() -> Un
                     ouvrir { galerie.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 }
                 if (contexte.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
-                    Bouton("Prendre une photo", Modifier.fillMaxWidth(), icone = R.drawable.ic_camera) { ouvrir { appareil.launch(prise) } }
+                    Bouton("Prendre une photo", Modifier.fillMaxWidth(), icone = R.drawable.ic_camera) { ouvrir { accord.launch(Manifest.permission.CAMERA) } }
                 if (retirer != null) Bouton("Retirer la photo", Modifier.fillMaxWidth(), icone = R.drawable.ic_corbeille) { retirer(); fermer() }
             }
         },

@@ -130,4 +130,15 @@ class ServicesTest {
         val b = Bmw(coffre, reseau) { maintenant }; b.verifier(b.demander("c")); b.lire(); assertEquals("G5", secrets["bmw-groupe"])
         groupes = "[]"; secrets["bmw-groupe"] = "G0"; b.lire(); assertEquals("G1", secrets["bmw-groupe"])
     }
+
+    @Test fun `la musique ne se partage qu'aux changements et une demande ne sert qu'une fois`() {
+        val e = EtatMusique(appli = "Lecteur", titre = "Titre 1", lecture = true, position = 1_000, duree = 200_000, volume = 40, quand = maintenant)
+        Musique.publier(n, e); val rev = Service.etat(n.docs.value, Musique.ID)!!.rev
+        maintenant += 30_000; Musique.publier(n, e.copy(position = 31_200, quand = maintenant)); assertEquals(rev, Service.etat(n.docs.value, Musique.ID)!!.rev)
+        assertEquals(31_000, Musique.etat(n.docs.value)!!.avancee(maintenant)); assertEquals(200_000, e.avancee(maintenant + 900_000))
+        Musique.publier(n, e.copy(position = 90_000, quand = maintenant)); assertEquals(90_000, Musique.etat(n.docs.value)!!.position)
+        Musique.publier(n, e.copy(lecture = false, position = 90_500, quand = maintenant)); assertEquals(90_500, Musique.etat(n.docs.value)!!.avancee(maintenant + 5_000))
+        Musique.demander(n, Musique.CHERCHER, maintenant - 120_000, texte = "vieux"); Musique.demander(n, Musique.VOLUME, maintenant, 60)
+        assertEquals(listOf(60L), Musique.prendre(n, maintenant).map { it.nombre("valeur") }); assertTrue(Musique.prendre(n, maintenant).isEmpty())
+    }
 }

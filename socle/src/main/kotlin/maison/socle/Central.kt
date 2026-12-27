@@ -45,6 +45,8 @@ class Central(
     private val _invitation = MutableStateFlow<Invitation?>(null)
     val invitation: StateFlow<Invitation?> = _invitation.asStateFlow()
     private var essais = 0
+    override val appareil get() = ID
+    @Volatile private var ecoute: (String, String) -> Unit = { _, _ -> }
 
     private val clients = CopyOnWriteArrayList<Client>()
     private val serveur = ServerSocket(port)
@@ -87,6 +89,17 @@ class Central(
     /** L'écran central reçoit tous les fichiers sans les réclamer. */
     override fun demander(id: String) = Unit
 
+    override fun ecouter(recu: (String, String) -> Unit) { ecoute = recu }
+
+    override fun direct(vers: String?, contenu: String) = relayer(Message.Direct(ID, vers, contenu))
+
+    private fun relayer(m: Message.Direct): Boolean = synchronized(verrou) {
+        val cibles = clients.filter { it.version >= 3 && it.appareil != m.de && (m.vers == null || it.appareil == m.vers) }
+        cibles.forEach { it.file.add(m) }
+        if (m.de != ID && (m.vers == null || m.vers == ID)) runCatching { ecoute(m.de, m.contenu) }
+        cibles.isNotEmpty()
+    }
+
     /** Un téléphone peut réclamer une photo avant que son auteur ait fini de l'envoyer : elle part dès son arrivée. */
     private fun distribuer(id: String) = clients.forEach { if (it.attendus.remove(id)) it.file.addAll(fichiers.pieces(id)) }
 
@@ -96,7 +109,7 @@ class Central(
         synchronized(verrou) { journal.fermer() }
     }
 
-    private class Client(val appareil: String, val canal: Canal) {
+    private class Client(val appareil: String, val canal: Canal, val version: Int) {
         val file = LinkedBlockingQueue<Message>()
         val attendus: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
@@ -127,7 +140,7 @@ class Central(
             }
             canal.envoyer(Message.Accueil(foyer, VERSION))
             val depuis = canal.lire() as? Message.Depuis ?: return
-            client = Client(bonjour.appareil, canal)
+            client = Client(bonjour.appareil, canal, depuis.version)
             synchronized(verrou) {
                 // Un appareil oublié pendant l'échange ne doit pas s'abonner.
                 if (_appareils.value.none { it.id == client.appareil }) return
@@ -146,6 +159,8 @@ class Central(
             while (true) when (val m = canal.lire()) {
                 is Message.Envoi -> { modifier(m.modif); client.file.add(Message.Recu(m.modif.op)) }
                 is Message.Piece -> reception.recevoir(m)?.let { client.file.add(Message.FichierRecu(it)); distribuer(it) }
+                // L'écran central inscrit lui-même l'origine : un appareil ne peut pas se faire passer pour un autre.
+                is Message.Direct -> relayer(m.copy(de = client.appareil))
                 is Message.Demande -> if (Fichiers.valide(m.id)) { client.attendus.add(m.id); if (fichiers.lire(m.id) != null) distribuer(m.id) }
                 else -> Unit
             }
@@ -172,8 +187,9 @@ class Central(
 
     companion object {
         const val PORT = 47810
-        /** 2 : photos et sons. */
-        private const val VERSION = 2
+        const val ID = "central"
+        /** 2 : photos et sons. 3 : passages directs, pour les appels. */
+        internal const val VERSION = 3
         const val DUREE_CODE = 10 * 60_000L
         internal const val SILENCE = 130_000
         private const val RYTHME = 50L

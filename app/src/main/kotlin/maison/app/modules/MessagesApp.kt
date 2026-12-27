@@ -163,6 +163,11 @@ object MessagesApp : ModuleApp {
             { ajout = false }, confirmButton = {}, dismissButton = { Bouton("Annuler") { ajout = false } }, title = { Titre("Conversation") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(d(16, 10))) {
+                    val app = LocalContext.current.applicationContext as? maison.app.Maison
+                    if (x.profils.any { it.id != x.moi }) {
+                        Bouton("Appeler la famille", Modifier.fillMaxWidth(), icone = R.drawable.ic_appel) { ajout = false; app?.telephonie?.lancer(AppelsApp.tous(x), false) }
+                        Bouton("Visio avec la famille", Modifier.fillMaxWidth(), icone = R.drawable.ic_visio) { ajout = false; app?.telephonie?.lancer(AppelsApp.tous(x), true) }
+                    }
                     Bouton("Photo", Modifier.fillMaxWidth(), icone = R.drawable.ic_photo) { ajout = false; photo = true }
                     Bouton("Sondage", Modifier.fillMaxWidth(), icone = R.drawable.ic_sondage) { ajout = false; sondage = true }
                     if (messages.isNotEmpty()) Bouton("Effacer la conversation", Modifier.fillMaxWidth(), icone = R.drawable.ic_corbeille) { ajout = false; effacer = true }

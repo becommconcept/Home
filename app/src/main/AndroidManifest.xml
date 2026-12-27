@@ -14,14 +14,22 @@
 
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <queries>
         <package android:name="com.tailscale.ipn" />
         <package android:name="de.bmw.connected.mobile20.row" />
+        <package android:name="com.amazon.mp3" />
     </queries>
 
     <!-- Pas de sauvegarde dans le cloud : les clés de liaison restent sur l'appareil. -->
@@ -47,6 +55,29 @@
             android:name=".ServiceLiaison"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <!-- Écran à part : visible sur un téléphone verrouillé sans ouvrir le reste de l'application. -->
+        <activity
+            android:name=".EcranAppel"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:taskAffinity="" />
+        <service
+            android:name=".ServiceAppel"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera|connectedDevice" />
+        <service
+            android:name=".AccesMusique"
+            android:exported="true"
+            android:label="@string/acces_musique"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+            <!-- Aucune notification n'est transmise : seul l'accès aux lecteurs de musique sert. -->
+            <meta-data android:name="android.service.notification.default_filter_types" android:value="" />
+            <meta-data android:name="android.service.notification.disabled_filter_types" android:value="conversations|alerting|silent|ongoing" />
+        </service>
+        <receiver android:name=".GesteAppel" android:exported="false" />
         <receiver android:name=".Reveil" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

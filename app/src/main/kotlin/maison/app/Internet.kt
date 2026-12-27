@@ -6,6 +6,7 @@ import android.os.Build
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.security.SecureRandom
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import maison.regles.Alertes
 import maison.regles.Distance
+import maison.regles.Relais
 import maison.socle.Adresse
 import maison.socle.Central
 import maison.socle.Noeud
@@ -37,6 +39,8 @@ data class EtatInternet(
 interface Reseau {
     fun chemin(ip: String, port: Int): Int
     fun reseauChange(interfaceActive: String, passerelle: String)
+    /** Ouvre le relais des appels de l'écran central, ou suit son changement d'adresse. */
+    fun relais(ip: String, port: Int, mot: String) = Unit
     fun deconnecter()
     fun fermer()
 }
@@ -46,10 +50,12 @@ fun interface Ouvreur { fun ouvrir(dossier: String, nom: String, portCentral: In
 private val TAILSCALE = Ouvreur { dossier, nom, port, systeme ->
     val t = Tunnel.ouvrir(dossier, nom, port.toLong(), systeme)
     object : Reseau {
+        private var relais: maison.tunnel.Relais? = null
+        override fun relais(ip: String, port: Int, mot: String) { relais?.adresse(ip) ?: run { relais = Tunnel.ouvrirRelais(ip, port.toLong(), mot) } }
         override fun chemin(ip: String, port: Int) = t.chemin(ip, port.toLong()).toInt()
         override fun reseauChange(interfaceActive: String, passerelle: String) = t.reseauChange(interfaceActive, passerelle)
         override fun deconnecter() = t.deconnecter()
-        override fun fermer() = t.fermer()
+        override fun fermer() { relais?.fermer(); t.fermer() }
     }
 }
 
@@ -134,6 +140,15 @@ class Internet(private val app: Context, private val noeud: () -> Noeud?, privat
         val p = c.activeNetwork?.let(c::getLinkProperties)
         val passerelle = p?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address && !it.gateway!!.isAnyLocalAddress }?.gateway?.hostAddress
         runCatching { r.reseauChange(p?.interfaceName.orEmpty(), passerelle.orEmpty()) }
+        (noeud() as? Central)?.let { n -> runCatching { ouvrirRelais(n, r) } }
+    }
+
+    /** Un téléphone hors de la maison ne peut recevoir la voix et l'image que par l'écran central. */
+    private fun ouvrirRelais(n: Central, r: Reseau) {
+        val ip = Decouverte.adresseLocale() ?: return
+        val mot = prefs.getString("relais", null) ?: ByteArray(24).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }.also { prefs.edit().putString("relais", it).apply() }
+        r.relais(ip, n.port + 1, mot)
+        Relais.publier(n, Relais(n.port + 1, mot))
     }
 
     override fun change(connexion: String, ip: String) {

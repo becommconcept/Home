@@ -39,12 +39,16 @@ class Maison : Application() {
     private val _geste = MutableStateFlow(0L)
     /** Dernier toucher de l'écran, pour la mise en veille de l'écran central. */
     val geste: StateFlow<Long> = _geste.asStateFlow()
+    /** Vrai quand l'application est affichée. */
+    var devant = false
     fun toucher() { _geste.value = System.nanoTime() }
 
     val avis by lazy { Avis(this) }
     var connexions: Connexions? = null
         private set
     val agenda by lazy { AgendaTelephone(this, { _noeud.value }, { _moi.value }) }
+    private var platine: Platine? = null
+    val telephonie by lazy { Telephonie(this) }
     val minuterie by lazy { Minuterie(this) }
     val internet by lazy { Internet(this, { _noeud.value }) }
 
@@ -94,6 +98,7 @@ class Maison : Application() {
         _noeud.value?.fermer()
         avis.arreter()
         minuterie.arreter()
+        telephonie.arreter()
         avis.oublier()
         agenda.oublier()
         internet.desactiver()
@@ -109,7 +114,9 @@ class Maison : Application() {
         val n = Central(dossierCentral)
         _noeud.value = n
         minuterie.suivre(n)
+        telephonie.suivre(n)
         connexions = Connexions(this, n)
+        platine = Platine(this, n)
         decouverte.annoncer(n.port)
         internet.demarrer()
     }
@@ -126,6 +133,7 @@ class Maison : Application() {
         _noeud.value = n
         avis.suivre(n)
         minuterie.suivre(n)
+        telephonie.suivre(n)
         agenda.actualiser()
         internet.suivre(n)
         if (internet.etat.value.run { actif && !identifie }) internet.demarrer()

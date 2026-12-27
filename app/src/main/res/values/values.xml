@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="nom">Maison</string>
+    <string name="acces_musique">Maison : musique</string>
     <color name="fond_icone">#1D5FA8</color>
     <style name="Theme.Maison" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#DDE7EF</item>
