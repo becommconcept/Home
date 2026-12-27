@@ -3,7 +3,6 @@ package maison.services
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.UnknownHostException
 import java.security.KeyFactory
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -11,9 +10,13 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 import java.util.UUID
 import javax.net.ssl.KeyManager
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import maison.regles.Alertes
 import maison.socle.Doc
 import maison.socle.Noeud
+import maison.socle.json
 
 /** Lecture et écriture minimales du format compact des messages de la tondeuse. */
 internal object Compact {
@@ -63,12 +66,18 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
         }.getOrNull()
     }
 
-    private class Machine(val adresse: String, val nom: String, val serveur: String, val hiberne: Boolean)
+    private class Machine(val id: String?, val adresse: String?, val nom: String, val serveur: String, val hiberne: Boolean, val modele: String)
+
+    /** Réponse claire de la tondeuse : inutile d'essayer un autre chemin. */
+    private class Refusee : IOException("La tondeuse a refusé")
 
     private var jeton: String? = null
     private var recu = 0L
     private var machine: Machine? = null
     private var vue = 0L
+    /** Serveur où la tondeuse a répondu, et moment avant lequel la liaison directe n'est pas réessayée en premier. */
+    private var bon: String? = null
+    private var reprise = 0L
 
     val possible get() = secrets.presents
     val relie get() = coffre.lire(RENOUVELLEMENT) != null
@@ -79,31 +88,53 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
     fun relier(email: String, motDePasse: String) {
         val r = comptes.entrer(email, motDePasse)
         retenir(r.objet()["idToken"].chaine, r.objet()["refreshToken"].chaine)
-        oublierServeurs()
-        machine = null
+        repartir()
         machine()
     }
 
-    fun oublier() { coffre.garder(RENOUVELLEMENT, null); oublierServeurs(); jeton = null; machine = null }
-    private fun oublierServeurs() { PriseChiffree.oublier(coffre, CLE_SERVEUR); (listOf(GENERAL, machine?.serveur) + (1..9).map { GENERAL + it }).filterNotNull().distinct().forEach { PriseChiffree.oublier(coffre, CLE_SERVEUR, adresse(it)) } }
+    fun oublier() { coffre.garder(RENOUVELLEMENT, null); repartir(); jeton = null }
+    private fun repartir() {
+        (listOf(GENERAL, machine?.serveur) + (1..9).map { GENERAL + it }).filterNotNull().distinct().forEach { PriseChiffree.oublier(coffre, CLE_SERVEUR, adresse(it)) }
+        machine = null; bon = null; reprise = 0
+    }
     private fun adresse(serveur: String) = "robot-mqtt-$serveur.stiga.com"
 
     fun lire(): EtatTondeuse {
         val t = machine()
-        return converser(t) { m -> demanderEtat(m, t) } ?: EtatTondeuse(t.nom, if (t.hiberne) HIVER else MUETTE)
+        return parDeuxVoies(t, { direct(t) { m -> demanderEtat(m, t) } }) { etatParService(t) } ?: EtatTondeuse(t.nom, if (t.hiberne) HIVER else MUETTE)
     }
 
     fun commander(action: String): EtatTondeuse {
         val t = machine()
         val ordre = when (action) { LANCER -> 1; ARRETER -> 0; RENTRER -> 4; else -> throw IOException("Demande inconnue") }
-        return converser(t) { m ->
-            m.publier("${t.adresse}/CMD_ROBOT", Compact.ecrire(1 to ordre, 3 to ordre), sur = true)
-            attendre(m, "CMD_ROBOT_ACK/${t.adresse}", 12_000) { a -> if ((Compact.entier(a, 1) ?: 0) != ordre) null else (Compact.entier(a, 2) == 1) }
-                .let { if (it != true) throw IOException(if (it == null) "La tondeuse ne répond pas" else "La tondeuse a refusé") }
-            // Le temps qu'elle change d'état.
-            m.lire(2_000)
-            demanderEtat(m, t)
-        } ?: EtatTondeuse(t.nom, MUETTE)
+        return parDeuxVoies(t, {
+            direct(t) { m ->
+                m.publier("${t.adresse}/CMD_ROBOT", Compact.ecrire(1 to ordre, 3 to ordre), sur = true)
+                val accord = attendre(m, "CMD_ROBOT_ACK/${t.adresse}", 12_000) { a -> if ((Compact.entier(a, 1) ?: 0) != ordre) null else (Compact.entier(a, 2) == 1) }
+                if (accord == false) throw Refusee()
+                if (accord == null) null else {
+                    // Le temps qu'elle change d'état. La demande est acceptée, même si l'état tarde.
+                    m.lire(2_000)
+                    demanderEtat(m, t) ?: EtatTondeuse(t.nom, ATTENDU.getValue(action))
+                }
+            }
+        }) { commanderParService(t, action) } ?: throw IOException("La tondeuse ne répond pas")
+    }
+
+    /**
+     * Deux chemins mènent à la tondeuse : la liaison directe avec son serveur, plus précise, et le service en ligne, plus simple.
+     * Rien : la tondeuse n'a répondu par aucun. Une erreur n'est montrée que si les deux échouent.
+     */
+    private fun <T : Any> parDeuxVoies(t: Machine, direct: () -> T?, service: () -> T?): T? {
+        val voies = listOfNotNull(direct.takeIf { t.adresse != null }, service.takeIf { t.id != null }).let { if (horloge() < reprise) it.reversed() else it }
+        val echecs = ArrayList<IOException>(); var muette = false
+        for (v in voies) try {
+            val r = v()
+            if (r != null) { if (v === service && voies.first() === direct) reprise = horloge() + 3_600_000L; return r }
+            muette = true
+        } catch (e: Refusee) { throw e } catch (e: IOException) { echecs += e }
+        if (muette) return null
+        throw if (echecs.size < 2 || echecs[0] is Reconnexion) echecs.first() else Panne("${echecs[0].message}. Par l’autre chemin : ${echecs[1].message}", echecs[0])
     }
 
     private fun demanderEtat(m: Mqtt, t: Machine): EtatTondeuse? {
@@ -121,28 +152,77 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
         }
     }
 
-    private fun <T> converser(t: Machine, faire: (Mqtt) -> T): T {
-        fun ouvrir(serveur: String) = Mqtt.ouvrir(prise.ouvrir(adresse(serveur), 8883), "maison_${UUID.randomUUID().toString().take(13)}", "firebaseauth|connectivity-production.stiga.com", jeton())
-        // Certains modèles annoncent un serveur qui n'existe pas : le serveur général répond alors.
-        val m = etape("Compte Stiga accepté, mais liaison impossible avec le serveur de la tondeuse (${t.serveur})") {
-            try { ouvrir(t.serveur) } catch (e: IOException) { if (t.serveur == GENERAL) throw e else try { ouvrir(GENERAL) } catch (autre: IOException) { throw if (e is UnknownHostException) autre else e } }
-        }
+    /** Certains comptes annoncent un serveur où la tondeuse ne répond pas : le serveur général est alors essayé. */
+    private fun serveurs(t: Machine) = listOfNotNull(bon, t.serveur, GENERAL).distinct()
+
+    private fun <T : Any> direct(t: Machine, faire: (Mqtt) -> T?): T? {
+        var echec: IOException? = null; var muette = false
+        for (s in serveurs(t)) try {
+            converser(t, s, faire)?.let { bon = s; return it }
+            muette = true
+        } catch (e: Refusee) { throw e } catch (e: IOException) { if (echec == null) echec = e }
+        if (muette) return null
+        throw echec!!
+    }
+
+    private fun <T> converser(t: Machine, serveur: String, faire: (Mqtt) -> T): T {
+        val acces = jeton()
+        val m = try { Mqtt.ouvrir(prise.ouvrir(adresse(serveur), 8883), "maison_${UUID.randomUUID().toString().take(13)}", "firebaseauth|connectivity-production.stiga.com", acces) }
+        catch (e: Exception) { throw Panne("Compte Stiga accepté, mais liaison impossible avec le serveur de la tondeuse ($serveur) : ${expliquer(e)}", e) }
         return m.use { m.abonner("CMD_ROBOT_ACK/${t.adresse}"); m.abonner("${t.adresse}/LOG/+"); faire(m) }
+    }
+
+    /** Rien si le service n'a pas de nouvelles de la tondeuse. */
+    private fun etatParService(t: Machine): EtatTondeuse? {
+        val r = etape("Compte Stiga accepté, mais état de la tondeuse refusé par le service") { api("GET", "/api/devices/${t.id}/mqttstatus").objet() }
+        return comprendreService(t.nom, r)
+    }
+
+    private fun commanderParService(t: Machine, action: String): EtatTondeuse {
+        // Ce chemin ne sait pas arrêter sur place : la tondeuse rentre à sa base.
+        etape("Le service Stiga n’a pas transmis la demande") { api("POST", "/api/devices/${t.id}/command/" + if (action == LANCER) "startsession" else "endsession") }
+        val attendu = ATTENDU.getValue(if (action == ARRETER) RENTRER else action)
+        val lu = runCatching { etatParService(t) }.getOrNull() ?: return EtatTondeuse(t.nom, attendu)
+        // Le service a un peu de retard : l'état d'avant la demande ne doit pas s'afficher.
+        val avant = if (action == LANCER) setOf(BASE, CHARGE, ATTENTE) else setOf(TONTE, PREPARE)
+        return if (lu.etat in avant) lu.copy(etat = attendu) else lu
     }
 
     private fun machine(): Machine {
         machine?.takeIf { horloge() - vue < 12 * 3_600_000L }?.let { return it }
-        val r = etape("Compte Stiga accepté, mais liste des tondeuses refusée") { api("/api/garage?relationships=base,connpack") }
-        val a = r.objet()["data"].elements.firstOrNull { it["type"].chaine == "devices" }["attributes"]
-        val adresse = a["mac_address"].chaine?.takeIf { Regex("[0-9A-Fa-f:]{12,17}").matches(it) } ?: throw Panne("Compte Stiga accepté, mais aucune tondeuse reliée à Internet n’y est enregistrée")
-        val serveur = a["broker_id"].chaine?.takeIf { Regex("[a-z0-9-]{1,20}").matches(it) } ?: GENERAL
+        // La liste complète, sinon celle que Stiga réserve aux autres applications.
+        val (a, id) = etape("Compte Stiga accepté, mais liste des tondeuses refusée") {
+            fun liste(chemin: String) = runCatching { choisir(api("GET", chemin).objet()) }
+            val complete = liste("/api/garage?relationships=base,connpack")
+            complete.getOrNull() ?: liste("/api/garage/integration").getOrElse { throw complete.exceptionOrNull() ?: it }
+        } ?: throw Panne("Compte Stiga accepté, mais aucune tondeuse n’y est enregistrée. Vérifiez que c’est bien le compte de l’application STIGA.GO")
+        val adresse = a["mac_address"].chaine?.takeIf { Regex("[0-9A-Fa-f:]{12,17}").matches(it) }
+        if (adresse == null && id == null) throw Panne("Compte Stiga accepté, mais la tondeuse n’est pas reliée à Internet")
+        // « broker1 » est souvent annoncé, mais il n'existe pas.
+        val serveur = a["broker_id"].chaine?.takeIf { Regex("[a-z0-9-]{1,20}").matches(it) && it != "broker1" } ?: GENERAL
         vue = horloge()
-        return Machine(adresse, a["name"].chaine ?: "Tondeuse", serveur, a["settings"].premier["hibernated"].chaine == "true").also { machine = it }
+        return Machine(id, adresse, a["name"].chaine ?: "Tondeuse", serveur, a["settings"].premier["hibernated"].chaine == "true", a["product_code"].chaine?.take(30) ?: "inconnu").also { machine = it }
     }
 
-    private fun api(chemin: String): Reponse {
+    /** Le compte peut contenir d'autres machines : la tondeuse est celle qui a une adresse et un serveur. */
+    private fun choisir(r: JsonElement): Pair<JsonElement, String?>? = (r as? JsonArray ?: r["data"].let { it as? JsonArray ?: listOfNotNull(it) })
+        .map { m -> (m["attributes"] ?: m).let { a -> a to (a["uuid"].chaine ?: m["id"].chaine)?.takeIf { Regex("[0-9A-Za-z-]{4,64}").matches(it) } } }
+        .filter { (a, id) -> a["mac_address"].chaine != null || id != null }
+        .maxByOrNull { (a, _) -> listOf("mac_address", "broker_id", "base_uuid").count { a[it].chaine != null } }
+
+    /** Essaie chaque étape et raconte ce qui s'est passé, sans adresse ni identifiant. */
+    fun essayer(): List<String> = buildList {
+        vue = 0
+        val t = try { machine() } catch (e: IOException) { add("Compte : ${e.message}"); return@buildList }
+        add("Compte : accepté, tondeuse trouvée (modèle ${t.modele}, serveur ${t.serveur}${if (t.hiberne) ", en hivernage" else ""})")
+        fun noter(quoi: String, lire: () -> EtatTondeuse?) = add("$quoi : " + try { lire()?.let { "la tondeuse répond (${it.etat}${it.batterie?.let { b -> ", batterie $b %" }.orEmpty()})" } ?: "relié, mais la tondeuse ne répond pas" } catch (e: IOException) { e.message })
+        if (t.adresse == null) add("Liaison directe : adresse de la tondeuse absente du compte") else serveurs(t).forEach { s -> noter("Liaison directe, $s") { converser(t, s) { m -> demanderEtat(m, t) } } }
+        if (t.id == null) add("Service en ligne : identifiant de la tondeuse absent du compte") else noter("Service en ligne") { etatParService(t) }
+    }
+
+    private fun api(methode: String, chemin: String): Reponse {
         repeat(2) { essai ->
-            val r = reseau.appeler(Requete("GET", "https://connectivity-production.stiga.com$chemin", mapOf("Authorization" to "Bearer ${jeton()}", "Accept" to "application/json", "Content-Type" to "application/json")))
+            val r = reseau.appeler(Requete(methode, "https://connectivity-production.stiga.com$chemin", mapOf("Authorization" to "Bearer ${jeton()}", "Accept" to "application/json", "Content-Type" to "application/json")))
             if (r.code == 401 && essai == 0) jeton = null else return if (r.bon) r else throw Refus(r.code, r.texte)
         }
         error("impossible")
@@ -153,7 +233,7 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
         val ancien = coffre.lire(RENOUVELLEMENT) ?: throw Reconnexion("Compte non relié")
         val r = etape("Renouvellement de l’accès Stiga") { reseau.appeler(formulaire("https://securetoken.googleapis.com/v1/token?key=${secrets.cle}", "grant_type" to "refresh_token", "refresh_token" to ancien)) }
         if (r.code in 400..403) throw Reconnexion("Le compte Stiga doit être relié de nouveau")
-        if (!r.bon) throw Refus(r.code, r.texte)
+        if (!r.bon) throw Panne("Renouvellement de l’accès Stiga : ${expliquer(Refus(r.code, r.texte))}")
         return retenir(r.objet()["id_token"].chaine, r.objet()["refresh_token"].chaine)
     }
 
@@ -177,9 +257,37 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
         const val ATTENTE = "attente"
         const val HIVER = "hiver"
         const val MUETTE = "muette"
+        private val ATTENDU = mapOf(LANCER to PREPARE, ARRETER to ATTENTE, RENTRER to RETOUR)
         private const val GENERAL = "broker"
         private const val RENOUVELLEMENT = "stiga"
         private const val CLE_SERVEUR = "stiga"
+
+        /** État donné par le service en ligne : des mots, ou des nombres pour les plus anciens modèles. */
+        internal fun comprendreService(nom: String, r: JsonElement): EtatTondeuse? {
+            fun ouvrir(e: JsonElement?) = if (e is JsonPrimitive) runCatching { json.parseToJsonElement(e.content) }.getOrNull() else e
+            val infos = r["data"]["attributes"]["device_info"]
+            val e = ouvrir(infos["status"]["description"]) ?: r["attributes"] ?: r
+            val batterie = ouvrir(infos["battery"]["description"]) ?: e["battery"]
+            if (e["hasData"].chaine == "false") return null
+            val action = e["currentAction"].chaine?.uppercase(); val mode = e["mowingMode"].chaine?.uppercase()
+            if (action == null && mode == null && e["isDocked"] == null) return null
+            val etat = ACTIONS[action] ?: if (e["isDocked"].chaine == "true") BASE else MODES[mode] ?: ATTENTE
+            return EtatTondeuse(nom, if (etat == ATTENTE && e["isDocked"].chaine == "true") BASE else etat, batterie["percentage"].entier?.coerceIn(0, 100), when {
+                action == "LID_OPEN" -> "le capot est ouvert"
+                action == "STARTUP_REQUIRED" -> "elle demande à être démarrée sur place"
+                etat == BLOQUEE -> "elle demande votre aide"
+                else -> null
+            })
+        }
+
+        private val ACTIONS = mapOf(
+            TONTE to "MOWING WORKING BORDER BORDER_CUTTING CUTTING_BORDER", PREPARE to "PLANNING_ONGOING REACHING_FIRST_POINT NAVIGATING_TO_AREA CALIBRATION BLADES_CALIBRATING UPDATING STORING_DATA",
+            RETOUR to "GOING_HOME BACK_HOME BACK_HOME_MANUAL", CHARGE to "CHARGING", BASE to "DOCKED AT_HOME", ATTENTE to "PAUSE WAITING WAITING_FOR_COMMAND STOPPED NONE",
+            BLOQUEE to "ERROR ROBOT_ERROR BLOCKED LID_OPEN STARTUP_REQUIRED",
+        ).flatMap { (e, mots) -> mots.split(' ').map { it to e } }.toMap()
+        private val MODES = mapOf(
+            TONTE to "WORKING BORDER MANUAL 1 7", RETOUR to "GOING_HOME", CHARGE to "CHARGING", BASE to "SLEEPING UPDATING 0 5 8", ATTENTE to "PAUSE 2 3", BLOQUEE to "ERROR LOCKED 4 6",
+        ).flatMap { (e, mots) -> mots.split(' ').map { it to e } }.toMap()
 
         internal fun comprendre(nom: String, e: Map<Int, Any>): EtatTondeuse {
             val genre = Compact.entier(e, 3) ?: 0

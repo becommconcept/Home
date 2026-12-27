@@ -46,7 +46,7 @@ class AppareilsTest {
     /** Serveur MQTT minimal : confirme tout et laisse l'appareil répondre. */
     private class Appareil(val s: Socket) {
         private val e = DataInputStream(s.getInputStream())
-        var client = ""; var motDePasse = ""
+        var client = ""; var motDePasse = ""; val sujets = CopyOnWriteArrayList<String>()
         fun dire(sujet: String, o: ByteArray, qualite: Int = 0) = paquet(0x30 or (qualite shl 1), court(sujet.toByteArray()) + (if (qualite > 0) byteArrayOf(0, 9) else ByteArray(0)) + o)
         private fun court(o: ByteArray) = byteArrayOf((o.size shr 8).toByte(), o.size.toByte()) + o
         private fun paquet(g: Int, o: ByteArray) = s.getOutputStream().run { var r = o.size; val t = ArrayList<Byte>(); do { val b = r and 127; r = r shr 7; t += (if (r > 0) b or 128 else b).toByte() } while (r > 0); write(byteArrayOf(g.toByte()) + t.toByteArray() + o); flush() }
@@ -59,7 +59,7 @@ class AppareilsTest {
                     1 -> { var i = 10; val t = ArrayList<String>(); while (i < l) { t += o.decodeToString(i + 2, i + 2 + nb(i)); i += 2 + nb(i) }; client = t[0]; motDePasse = t[2]; val ok = accepte(this); paquet(0x20, byteArrayOf(0, if (ok) 0 else 5)); if (!ok) return; debut(this) }
                     3 -> { val q = g shr 1 and 3; val s = nb(0); recu(this, o.decodeToString(2, 2 + s), o.copyOfRange(2 + s + if (q > 0) 2 else 0, l)); if (q == 2) paquet(0x50, o.copyOfRange(2 + s, 4 + s)) }
                     6 -> paquet(0x70, o)
-                    8 -> paquet(0x90, o.copyOf(2) + 0)
+                    8 -> { sujets += o.decodeToString(4, 4 + nb(2)); paquet(0x90, o.copyOf(2) + 0) }
                 }
             }
         }
@@ -70,7 +70,7 @@ class AppareilsTest {
         val ordres = CopyOnWriteArrayList<String>()
         fun etat() = """{"state":{"reported":{"cleanMissionStatus":{"cycle":"$cycle","phase":"$phase","error":$erreur}}}}""".toByteArray()
         val port = serveur { c -> Appareil(c).servir({ it.client == "BLID1" && it.motDePasse == ":1:secret" }, { it.dire("\$aws/things/BLID1/shadow/update", """{"state":{"reported":{"batPct":87,"bin":{"present":true,"full":false}}}}""".toByteArray()); it.dire("x", etat()) }) { a, sujet, o ->
-            assertEquals("cmd", sujet); val ordre = json(o)["command"].chaine!!; ordres += ordre
+            assertEquals("cmd", sujet); assertEquals(listOf("#"), a.sujets.toList()); val ordre = json(o)["command"].chaine!!; ordres += ordre
             when (ordre) { "start", "resume" -> { cycle = "clean"; phase = "run" }; "pause" -> phase = "stop"; "stop" -> { cycle = "none"; phase = "stop" }; "dock" -> phase = "hmUsrDock" }
             a.dire("x", etat(), 1)
         } }
@@ -142,13 +142,38 @@ class AppareilsTest {
         val s = ServiceTondeuse(n, t) { maintenant }
         assertFailsWith<Reconnexion> { t.relier("a", "faux") }; assertFalse(t.relie); t.relier("a", "bon"); s.tour()
         fun doc() = Service.etat(n.docs.value, "stiga")!!
-        assertEquals("base", doc().texte("etat")); assertEquals(88, doc().nombre("batterie")); assertEquals(listOf("robot-mqtt-broker1.stiga.com", "robot-mqtt-broker.stiga.com"), hotes.take(2))
+        assertEquals("base", doc().texte("etat")); assertEquals(88, doc().nombre("batterie")); assertEquals("robot-mqtt-broker.stiga.com", hotes.first()) // broker1 n'existe pas
         fun demander(a: String) { Commandes.envoyer(n, "stiga", a, null, maintenant); s.tour() }
         demander(Stiga.LANCER); assertEquals("tonte", doc().texte("etat")); assertEquals(40, doc().nombre("avancement")); demander(Stiga.ARRETER); assertEquals("attente", doc().texte("etat")); demander(Stiga.RENTRER); assertEquals("retour", doc().texte("etat")); assertEquals(listOf(1, 0, 4), ordres.toList())
         genre = 6; cause = 0x1B0; maintenant += 3_600_000; accepte = 1; demander(Service.ACTUALISER)
         assertEquals("Tondeuse : elle est soulevée.", Alertes.actives(n.docs.value).single().texte("texte"))
         genre = 255; accepte = 0; demander(Stiga.LANCER); assertTrue(doc().texte("erreur").isNotEmpty())
         s.oublier(); assertTrue(Alertes.actives(n.docs.value).isEmpty()); assertFalse(t.relie)
+    }
+
+    @Test fun `la tondeuse passe par le service en ligne quand la liaison directe echoue`() {
+        var action = "DOCKED"; var arrimee = true; var parle = true; var liste = true; var code = 200; val hotes = ArrayList<String>(); val demandes = ArrayList<String>(); var muette = false
+        val port = serveur { c -> Appareil(c).servir({ true }, {}) { _, _, _ -> } }
+        val reseau = Reseau { r -> when {
+            "verifyPassword" in r.url -> Reponse(200, """{"idToken":"j1","refreshToken":"r1"}""")
+            "securetoken" in r.url -> Reponse(200, """{"id_token":"j2","refresh_token":"r2"}""")
+            "relationships" in r.url -> if (liste) Reponse(200, """{"data":[{"type":"devices","id":"batterie-1","attributes":{"name":"Batterie"}},{"type":"devices","id":"abcd-1234","attributes":{"uuid":"abcd-1234","name":"Jardin","product_code":"A 750","mac_address":"AABBCCDDEEFF","broker_id":"broker2"}}]}""") else Reponse(500, "")
+            "integration" in r.url -> Reponse(200, """{"data":[{"id":"abcd-1234","attributes":{"name":"Jardin"}}]}""")
+            "mqttstatus" in r.url -> { assertEquals("https://connectivity-production.stiga.com/api/devices/abcd-1234/mqttstatus", r.url); if (code != 200) Reponse(code, "") else Reponse(200, """{"data":{"attributes":{"device_info":{"status":{"description":"{\"hasData\":$parle,\"mowingMode\":\"SCHEDULED\",\"currentAction\":\"$action\",\"isDocked\":$arrimee}"},"battery":{"description":"{\"percentage\":64}"}}}}}""") }
+            "/command/" in r.url -> { assertEquals("POST", r.methode); demandes += r.url.substringAfterLast('/'); Reponse(204, "") }
+            else -> Reponse(404, "")
+        } }
+        val t = Stiga(coffre, reseau, Stiga.Secrets("K", "", ""), { h, _ -> hotes += h; if (muette) Socket("127.0.0.1", port) else throw java.net.SocketTimeoutException() }) { maintenant }
+        t.relier("a", "b"); assertEquals(EtatTondeuse("Jardin", "base", 64), t.lire()); assertEquals(listOf("robot-mqtt-broker2.stiga.com", "robot-mqtt-broker.stiga.com"), hotes)
+        // La liaison directe vient d'échouer : la demande suivante part tout de suite par le service.
+        assertEquals("prepare", t.commander(Stiga.LANCER).etat); action = "MOWING"; arrimee = false; assertEquals("tonte", t.lire().etat)
+        assertEquals("retour", t.commander(Stiga.ARRETER).etat); assertEquals("retour", t.commander(Stiga.RENTRER).etat); assertEquals(listOf("startsession", "endsession", "endsession"), demandes); assertEquals(2, hotes.size)
+        action = "BLOCKED"; assertEquals("elle demande votre aide", t.lire().panne); parle = false; assertEquals("muette", t.lire().etat)
+        code = 503; val e = assertFailsWith<Panne> { t.lire() }.message!!; assertTrue("503" in e && "broker2" in e, e)
+        code = 200; parle = true; val essai = t.essayer(); assertEquals(4, essai.size); assertTrue("A 750" in essai[0] && "la tondeuse répond" in essai[3]); assertFalse(essai.any { "AABB" in it || "abcd" in it })
+        // Connectée mais sans réponse de la tondeuse, puis liste complète indisponible.
+        muette = true; maintenant += 3_700_000; action = "7"; assertEquals("attente", t.lire().etat)
+        liste = false; t.relier("a", "b"); hotes.clear(); assertEquals("Jardin", t.lire().nom); assertTrue(hotes.isEmpty())
     }
 
     @Test fun `un mot de passe se cree par e-mail`() {

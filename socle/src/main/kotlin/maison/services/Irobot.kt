@@ -126,8 +126,8 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
 
     private val connu = HashMap<String, JsonElement>()
 
-    /** Le robot envoie son état par morceaux dès la connexion. */
-    private fun suivre(m: Mqtt, delai: Int = 12_000, assez: (JsonObject) -> Boolean): EtatRobot {
+    /** Le robot envoie son état par morceaux dès la connexion. Un ancien modèle peut mettre plus de vingt secondes. */
+    private fun suivre(m: Mqtt, delai: Int = 40_000, assez: (JsonObject) -> Boolean): EtatRobot {
         val fin = System.nanoTime() + delai * 1_000_000L
         while (true) {
             val (_, contenu) = m.lire(((fin - System.nanoTime()) / 1_000_000).toInt()) ?: break
@@ -156,13 +156,22 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
     private fun <T> converser(id: String, faire: (Mqtt) -> T): T {
         val r = robots.find { it.id == id } ?: throw IOException("Robot inconnu")
         connu.clear()
-        fun essayer(adresse: String) = etape("${r.nom} trouvé sur le Wi-Fi à l’adresse $adresse") { Mqtt.ouvrir(prise(id).ouvrir(adresse, PORT), id, id, r.motDePasse).use(faire) }
+        fun essayer(adresse: String) = etape("${r.nom} trouvé sur le Wi-Fi à l’adresse $adresse") { Mqtt.ouvrir(prise(id).ouvrir(adresse, PORT), id, id, r.motDePasse).use { m -> m.abonner("#"); faire(m) } }
         return try { if (r.adresse.isEmpty()) throw Panne("${r.nom} est introuvable sur le Wi-Fi de cette tablette. Vérifiez qu’il est allumé et sur le même réseau") else essayer(r.adresse) } catch (e: IOException) {
             // L'adresse a pu changer.
             val neuve = if (e is Reconnexion) null else runCatching(chercher).getOrNull()?.find { it.id == id }?.adresse
             if (neuve == null || neuve == r.adresse) throw e
             robots = robots.map { if (it.id == id) it.copy(adresse = neuve) else it }
             essayer(neuve)
+        }
+    }
+
+    /** Essaie chaque étape et raconte ce qui s'est passé, sans adresse ni identifiant. */
+    fun essayer(): List<String> = buildList {
+        val vus = runCatching(chercher).getOrDefault(emptyList())
+        add("Robots vus sur le Wi-Fi : " + if (vus.isEmpty()) "aucun" else vus.joinToString { "${it.nom} (${it.modele})" })
+        robots.forEach { r ->
+            add("${r.nom} (${r.modele}) : " + (if (vus.any { it.id == r.id }) "vu sur le Wi-Fi, " else "pas vu sur le Wi-Fi, ") + try { lire(r.id).let { "il répond (${it.phase}, batterie ${it.batterie ?: "?"} %)" } } catch (e: IOException) { e.message.orEmpty().replace(Regex("\\d+\\.\\d+\\.\\d+\\.\\d+"), "trouvée") })
         }
     }
 

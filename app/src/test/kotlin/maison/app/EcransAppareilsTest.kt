@@ -78,7 +78,7 @@ class EcransAppareilsTest : Ecrans() {
     @Test @Config(qualifiers = TAB) fun tabConnexions() {
         regle.setContent { Theme(true, false, heure) { Column(Modifier.fillMaxSize().background(c.fond).verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.spacedBy(24.dp)) {
             ConnexionRobots(EtatRobots(listOf("Salon"), vus = listOf(RobotVu("x", "Cuisine", "Braava jet", "")), problemes = mapOf("a" to "Salon est introuvable sur le Wi-Fi de cette tablette. Vérifiez qu’il est allumé et sur le même réseau")), { _, _ -> }, {}, {}) {}
-            ConnexionRobots(EtatRobots(), { _, _ -> }, {}, {}) {}; ConnexionStiga(EtatConnexion(relie = true, probleme = "Compte Stiga accepté, mais liaison impossible avec le serveur de la tondeuse (broker2) : pas de réponse"), { _, _ -> }) {}; ConnexionWifi(EtatConnexion(), { _, _ -> }) {}
+            ConnexionRobots(EtatRobots(), { _, _ -> }, {}, {}) {}; ConnexionStiga(EtatConnexion(relie = true, probleme = "Compte Stiga accepté, mais liaison impossible avec le serveur de la tondeuse (broker2) : pas de réponse", essai = listOf("Compte : accepté, tondeuse trouvée (modèle A 750, serveur broker2)", "Liaison directe, broker2 : relié, mais la tondeuse ne répond pas", "Service en ligne : la tondeuse répond (base, batterie 64 %)")), { _, _ -> }) {}; ConnexionWifi(EtatConnexion(), { _, _ -> }) {}
         } } }
         photo("tab-liaisons")
     }

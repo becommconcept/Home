@@ -98,7 +98,7 @@ class CoffreAndroid(c: Context) : Coffre {
 
 private const val MAIL_ENVOYE = "E-mail demandé. Ouvrez-le, choisissez un mot de passe, puis revenez le saisir ici. S’il n’arrive pas en quelques minutes, regardez dans les indésirables et vérifiez l’adresse."
 
-data class EtatConnexion(val relie: Boolean = false, val attente: Boolean = false, val erreur: String? = null, val probleme: String? = null, val autorisation: Autorisation? = null, val info: String? = null)
+data class EtatConnexion(val relie: Boolean = false, val attente: Boolean = false, val erreur: String? = null, val probleme: String? = null, val autorisation: Autorisation? = null, val info: String? = null, val essai: List<String>? = null)
 
 /** Appareils et services reliés à l'écran central. Rien de ceci ne tourne sur un téléphone. */
 class Connexions(app: Maison, private val central: Central, coffre: Coffre = CoffreAndroid(app)) {
@@ -118,7 +118,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     private val stiga = ServiceTondeuse(central, Stiga(coffre, InternetDirect, BuildConfig.STIGA_CLE.split('|').let { Stiga.Secrets(it[0], it.getOrElse(1) { "" }, it.getOrElse(2) { "" }) }))
     val stigaPossible get() = stiga.stiga.possible
     val raccordOhme = Raccord(ohme, { ohme.ohme.relie }, "Ohme ne répond pas. Réessayez dans quelques minutes.", { a, m -> ohme.ohme.relier(a, m) }, { ohme.ohme.motDePasseParMail(it) }) { ohme.ohme.oublier(); ohme.retirer() }
-    val raccordStiga = Raccord(stiga, { stiga.stiga.relie }, "Stiga ne répond pas. Réessayez dans quelques minutes.", { a, m -> stiga.stiga.relier(a, m) }, { stiga.stiga.motDePasseParMail(it) }, stiga::oublier)
+    val raccordStiga = Raccord(stiga, { stiga.stiga.relie }, "Stiga ne répond pas. Réessayez dans quelques minutes.", { a, m -> stiga.stiga.relier(a, m) }, { stiga.stiga.motDePasseParMail(it) }, { stiga.stiga.essayer() }, stiga::oublier)
     private val wifi = ServiceWifi(central, Tplink(coffre))
     val raccordWifi = Raccord(wifi, { wifi.tplink.relie }, "Le boîtier ne répond pas à cette adresse.", { a, m -> wifi.tplink.relier(a, m) }) { wifi.tplink.oublier(); wifi.retirer() }
     private val meteo = ServiceMeteo(central, Meteo(InternetDirect))
@@ -144,7 +144,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     }
 
     /** Compte ou boîtier relié avec deux saisies. */
-    inner class Raccord(private val service: Service, private val relie: () -> Boolean, private val panne: String, private val lier: (String, String) -> Unit, private val mail: (String) -> Unit = {}, private val defaire: () -> Unit) {
+    inner class Raccord(private val service: Service, private val relie: () -> Boolean, private val panne: String, private val lier: (String, String) -> Unit, private val mail: (String) -> Unit = {}, private val essai: () -> List<String> = { emptyList() }, private val defaire: () -> Unit) {
         private val _etat = MutableStateFlow(EtatConnexion())
         val etat: StateFlow<EtatConnexion> = _etat.asStateFlow()
         private val verrou = Mutex()
@@ -161,6 +161,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
             _etat.value = EtatConnexion(relie(), erreur = erreur?.let { if (it is IOException) "${it.message}." else panne }, info = MAIL_ENVOYE.takeIf { erreur == null })
         }
         fun relire() = portee.launch { _etat.value = _etat.value.copy(attente = true); verrou.withLock { service.relire() }; _etat.value = _etat.value.copy(attente = false, probleme = service.probleme) }
+        fun essayer() = portee.launch { _etat.value = _etat.value.copy(attente = true, essai = null); val l = verrou.withLock { runCatching(essai).getOrElse { listOf(panne) } }; _etat.value = _etat.value.copy(attente = false, essai = l) }
         fun oublier() = portee.launch { verrou.withLock { defaire() }; _etat.value = EtatConnexion() }
     }
 
@@ -174,6 +175,13 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
         _robots.update { it.copy(attente = true) }
         verrouRobots.withLock { suivis.values.toList() }.forEach { (s, v) -> v.withLock { s.relire() }; noter(s) }
         _robots.update { it.copy(attente = false) }
+    }
+
+    fun essayerRobots() = agirRobots("Le test n’a pas pu se faire.") {
+        // Le robot n'accepte qu'une liaison à la fois : la lecture en cours finit d'abord.
+        val verrous = suivis.values.map { it.second }
+        kotlinx.coroutines.runBlocking { verrous.forEach { it.lock() } }
+        try { _robots.value.copy(attente = false, essai = irobot.essayer()) } finally { verrous.forEach { it.unlock() } }
     }
 
     private fun agirRobots(panne: String, faire: () -> EtatRobots) = portee.launch {

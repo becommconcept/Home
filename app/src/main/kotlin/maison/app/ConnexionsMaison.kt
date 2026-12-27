@@ -1,5 +1,6 @@
 package maison.app
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,15 +14,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import maison.services.RobotVu
 
 /** `noms` : robots reliés. `vus` : robots trouvés sur le Wi-Fi, nul tant qu'aucune recherche n'a eu lieu. */
-data class EtatRobots(val noms: List<String> = emptyList(), val attente: Boolean = false, val erreur: String? = null, val vus: List<RobotVu>? = null, val problemes: Map<String, String> = emptyMap(), val info: String? = null)
+data class EtatRobots(val noms: List<String> = emptyList(), val attente: Boolean = false, val erreur: String? = null, val vus: List<RobotVu>? = null, val problemes: Map<String, String> = emptyMap(), val info: String? = null, val essai: List<String>? = null)
 
 @Composable
-fun ConnexionRobots(e: EtatRobots, relier: (String, String) -> Unit, chercher: () -> Unit, relierDirectement: (RobotVu) -> Unit, relire: () -> Unit = {}, email: MutableState<String> = saisie(), mail: (String) -> Unit = {}, oublier: () -> Unit) = Bloc {
+fun ConnexionRobots(e: EtatRobots, relier: (String, String) -> Unit, chercher: () -> Unit, relierDirectement: (RobotVu) -> Unit, relire: () -> Unit = {}, email: MutableState<String> = saisie(), mail: (String) -> Unit = {}, essayer: () -> Unit = {}, oublier: () -> Unit) = Bloc {
     if (e.noms.isNotEmpty()) Corps("Reliés : ${e.noms.joinToString()}.")
     e.problemes.values.forEach { Corps("Lecture impossible. $it.") }
     if (e.problemes.isNotEmpty()) Bouton("Réessayer la lecture", Modifier.fillMaxWidth(), fort = true, actif = !e.attente, clic = relire)
@@ -40,14 +42,16 @@ fun ConnexionRobots(e: EtatRobots, relier: (String, String) -> Unit, chercher: (
         }
         Bouton(if (e.attente) "Un instant…" else "Chercher de nouveau", Modifier.fillMaxWidth(), actif = !e.attente, clic = chercher)
     }
+    if (e.noms.isNotEmpty()) Essai(e.essai, e.attente, essayer)
     if (e.noms.isNotEmpty()) Bouton("Retirer les robots", Modifier.fillMaxWidth(), clic = oublier)
 }
 
 @Composable
-fun ConnexionStiga(e: EtatConnexion, relier: (String, String) -> Unit, relire: () -> Unit = {}, email: MutableState<String> = saisie(), mail: (String) -> Unit = {}, oublier: () -> Unit) = Bloc {
+fun ConnexionStiga(e: EtatConnexion, relier: (String, String) -> Unit, relire: () -> Unit = {}, email: MutableState<String> = saisie(), mail: (String) -> Unit = {}, essayer: () -> Unit = {}, oublier: () -> Unit) = Bloc {
     if (e.relie) {
         Corps("Compte relié.")
         LectureImpossible(e, relire)
+        Essai(e.essai, e.attente, essayer)
         Bouton("Retirer le compte", Modifier.fillMaxWidth(), clic = oublier)
     } else {
         e.erreur?.let { Corps(it) }
@@ -102,6 +106,18 @@ fun ConnexionOhme(e: EtatConnexion, relier: (String, String) -> Unit, relire: ()
     } else {
         e.erreur?.let { Corps(it) }
         Compte("Les identifiants de votre application Ohme. Le mot de passe sert une fois et n’est pas gardé.", e.attente, email, e.info, mail, relier)
+    }
+}
+
+/** Chaque étape de la liaison, essayée devant la personne. Le résultat ne contient ni adresse ni identifiant : il peut être envoyé. */
+@Composable
+private fun Essai(resultat: List<String>?, attente: Boolean, essayer: () -> Unit) {
+    val contexte = LocalContext.current
+    resultat?.forEach { Corps(it) }
+    Bouton(if (attente) "Un instant…" else "Tester la liaison", Modifier.fillMaxWidth(), actif = !attente, clic = essayer)
+    if (attente) Note("Le test peut durer une minute.")
+    if (!resultat.isNullOrEmpty()) Bouton("Partager le résultat", Modifier.fillMaxWidth()) {
+        runCatching { contexte.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Maison ${BuildConfig.VERSION_NAME}\n" + resultat.joinToString("\n")), null)) }
     }
 }
 

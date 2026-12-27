@@ -47,9 +47,9 @@ fun ReglagesComptes(c: Connexions, internet: Internet, x: Contexte) {
     val distance by internet.etat.collectAsState()
     ListeComptes(listOfNotNull(
         LigneCompte("Robots iRobot", R.drawable.ic_robot, etatDe(robots.noms.isNotEmpty(), robots.attente, robots.problemes.isNotEmpty(), robots.erreur != null), !robots.attente && (robots.problemes.isNotEmpty() || robots.erreur != null)) {
-            ConnexionRobots(robots, { e, m -> c.relierRobots(e, m) }, { c.chercherRobots() }, { c.relierRobot(it) }, { c.relireRobots() }, email, { c.mailRobots(it) }) { c.oublierRobots() }
+            ConnexionRobots(robots, { e, m -> c.relierRobots(e, m) }, { c.chercherRobots() }, { c.relierRobot(it) }, { c.relireRobots() }, email, { c.mailRobots(it) }, { c.essayerRobots() }) { c.oublierRobots() }
         },
-        if (!c.stigaPossible) null else ligne("Tondeuse Stiga", R.drawable.ic_tondeuse, stiga) { ConnexionStiga(stiga, { e, m -> c.raccordStiga.relier(e, m) }, { c.raccordStiga.relire() }, email, { c.raccordStiga.demanderMail(it) }) { c.raccordStiga.oublier() } },
+        if (!c.stigaPossible) null else ligne("Tondeuse Stiga", R.drawable.ic_tondeuse, stiga) { ConnexionStiga(stiga, { e, m -> c.raccordStiga.relier(e, m) }, { c.raccordStiga.relire() }, email, { c.raccordStiga.demanderMail(it) }, { c.raccordStiga.essayer() }) { c.raccordStiga.oublier() } },
         ligne("Borne Ohme", R.drawable.ic_recharge, ohme) { ConnexionOhme(ohme, { e, m -> c.raccordOhme.relier(e, m) }, { c.raccordOhme.relire() }, email, { c.raccordOhme.demanderMail(it) }) { c.raccordOhme.oublier() } },
         ligne("Boîtier TP-Link", R.drawable.ic_wifi, wifi) { ConnexionWifi(wifi, { e, m -> c.raccordWifi.relier(e, m) }, { c.raccordWifi.relire() }) { c.raccordWifi.oublier() } },
         ligne("Voiture BMW", R.drawable.ic_voiture, bmw) { ConnexionBmw(bmw, c::relierBmw, c::oublierBmw) { c.relireBmw() } },
