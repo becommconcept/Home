@@ -117,6 +117,14 @@ class AvisTest {
         assertEquals(Avis.ALERTES, shadowOf(systeme).getNotification("fumee", Avis.ID_ALERTE).channelId)
     }
 
+    @Test fun `un retour suggere est notifie une fois et se regle depuis la notification`() {
+        maison.regles.Arrivees.regler(foyer, "1", 6, 18 * 60)
+        foyer.ecrire("activite", "p", "nom" to "Piano", "qui" to "1", "jour" to 6, "debut" to 18 * 60, "fin" to 19 * 60); suite()
+        assertEquals("Rentrer plutôt à 19:30 ?", titre(Avis.ID_RETOUR)); assertEquals(2, avis(Avis.ID_RETOUR).actions.size)
+        systeme.cancel(Avis.ID_RETOUR); maintenant += 3_600_000; avis.examiner(); assertNull(avis(Avis.ID_RETOUR))
+        avis.repondre(Avis.ACCEPTER); suite(); assertEquals(19 * 60 + 30, maison.regles.Arrivees.du(foyer.docs.value, "1", LocalDate.of(2026, 12, 26)).heure)
+    }
+
     @Test fun `tout peut etre coupe`() {
         avis.regler(avis.reglage.value.copy(messages = false, rappel = 0)); suite()
         ecrire("b", "2", "Silence"); maintenant += 7_200_000; avis.examiner()

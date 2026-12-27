@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,7 +38,13 @@ import androidx.compose.ui.semantics.Role as RoleAcces
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.delay
+import maison.app.modules.degres
+import maison.app.modules.enMs
 import maison.regles.Alertes
+import maison.regles.Ciel
+import maison.regles.Meteos
+import maison.regles.Reglages as ReglagesMaison
 import maison.socle.Central
 import maison.socle.Lien
 import maison.socle.Noeud
@@ -60,7 +68,7 @@ fun Racine(app: Maison, noeud: Noeud) {
     val coupes by app.modulesCoupes.collectAsState()
     val lien by remember(noeud) { (noeud as? Telephone)?.lien ?: MutableStateFlow(Lien.CONNECTE) }.collectAsState()
     val role = if (noeud is Central) Role.CENTRAL else Role.TELEPHONE
-    val x = Contexte(noeud, docs, role, moi, LocalMaintenant.current.toLocalDate())
+    val x = Contexte(noeud, docs, role, moi, LocalMaintenant.current.toLocalDate(), LocalMaintenant.current.enMs())
 
     if (lien == Lien.OUBLIE) return LienPerdu(app::quitterFoyer)
     // Un téléphone sans profil, ou dont le profil a été retiré, demande d'abord qui l'utilise.
@@ -68,11 +76,25 @@ fun Racine(app: Maison, noeud: Noeud) {
         return ChoixProfil(x, lien == Lien.CONNECTE, app::choisirProfil)
     }
     val demande by app.avis.aOuvrir.collectAsState()
+    if (role == Role.CENTRAL) {
+        val geste by app.geste.collectAsState()
+        val minutes = ReglagesMaison.veille(docs).minutes
+        var veille by remember { mutableLongStateOf(0) }
+        LaunchedEffect(geste, minutes) { veille = 0; if (minutes > 0) { delay(minutes * 60_000L); veille = System.currentTimeMillis() } }
+        if (veille > 0) return CompositionLocalProvider(LocalTemps provides temps(x)) { Veille(x, veille) { app.toucher() } }
+    }
     Navigation(x, modulesPour(role, coupes), lien, demande = demande, vue = app.avis::voir) { retour -> Reglages(app, x, coupes, retour) }
 }
 
 @Composable
-fun Navigation(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String = ACCUEIL, demande: String? = null, vue: (String) -> Unit = {}, reglages: @Composable (() -> Unit) -> Unit) {
+fun Navigation(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String = ACCUEIL, demande: String? = null, vue: (String) -> Unit = {}, reglages: @Composable (() -> Unit) -> Unit) =
+    CompositionLocalProvider(LocalTemps provides temps(x)) { Pages(x, modules, lien, depart, demande, vue, reglages) }
+
+/** Paysage du moment. La neige n'est montrée que si elle est vraiment là. */
+fun temps(x: Contexte): Temps = Meteos.etat(x.docs, x.maintenant).let { Temps(Meteos.saison(x.aujourdhui), it?.neigeAuSol == true || it?.ciel == Ciel.NEIGE, it?.ciel) }
+
+@Composable
+private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String, demande: String?, vue: (String) -> Unit, reglages: @Composable (() -> Unit) -> Unit) {
     var page by rememberSaveable { mutableStateOf(depart) }
     // Page demandée en touchant une notification.
     LaunchedEffect(demande) { if (demande == ACCUEIL || modules.any { it.module.id == demande }) page = demande!! }
@@ -115,14 +137,18 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     val date = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH).format(m).replaceFirstChar { it.uppercase() }
     val heure = DateTimeFormatter.ofPattern("HH:mm").format(m)
     if (grand) {
-        Entete(heure, date, maison = true) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
+        val temps = Meteos.etat(x.docs, x.maintenant)
+        Entete(heure, date, maison = true, dessous = { if (temps != null) Texte("${degres(temps.temperature)}, ${temps.ciel.nom.lowercase()}", t(34, 16), graisse = 600, couleur = if (LocalNuit.current) Color.White else Color(0xFF122033)) }) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
     } else {
-        Entete(date, "Bonjour ${x.moi?.let(x::nom).orEmpty()}") { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
+        Entete(date, "${if (m.hour in 5..17) "Bonjour" else "Bonsoir"} ${x.moi?.let(x::nom).orEmpty()}") { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
     }
     Hors(lien)
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20)).padding(top = d(20, 16))) {
         Alertes.actives(x.docs).forEach { Alerte(it.texte("texte")); Espace(20, 12) }
-        Tuiles(x, modules.filter { it.accueil(x) }, ouvrir)
+        val moment = Moment.de(m.hour)
+        val carte = duMoment(x, modules, moment)
+        carte?.second?.let { it(ouvrir); Espace(24, 12) }
+        Tuiles(x, moment.ordonner(modules.filter { it.accueil(x) && it.module.id !in carte?.first.orEmpty() }), ouvrir)
         Espace(24, 14)
     }
 }

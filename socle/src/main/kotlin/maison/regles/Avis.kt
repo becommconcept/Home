@@ -5,7 +5,6 @@ import java.time.ZoneId
 import kotlinx.serialization.Serializable
 import maison.socle.Cle
 import maison.socle.Doc
-import maison.socle.deType
 
 /** Réglages de notification d'un téléphone. Heures en minutes depuis minuit ; `rappel` à 0 coupe les rappels. */
 @Serializable
@@ -48,8 +47,7 @@ data class SuiviMessages(val signales: Set<String>? = null, val lus: Set<String>
         private fun identite(m: Doc) = "${m.id}@${m.nombre("quand")}"
 
         /** Messages des autres : ni ceux écrits par cette personne, ni l'annonce de sa propre arrivée. */
-        fun recus(docs: Map<Cle, Doc>, moi: String): List<Doc> = docs.deType("message")
+        fun recus(docs: Map<Cle, Doc>, moi: String): List<Doc> = Conversation.messages(docs, moi)
             .filter { it.texte("auteur") != moi && !(it.oui("auto") && it.id.startsWith("arrivee-$moi-")) }
-            .sortedWith(compareBy({ it.nombre("quand") }, { it.id }))
     }
 }

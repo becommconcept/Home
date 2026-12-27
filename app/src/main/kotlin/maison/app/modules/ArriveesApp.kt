@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import java.time.ZoneId
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Contexte
@@ -34,6 +35,7 @@ import maison.app.d
 import maison.app.t
 import maison.regles.Arrivees
 import maison.regles.Presences
+import maison.regles.Retours
 import maison.socle.Doc
 import maison.socle.Module
 import maison.socle.Onglet
@@ -54,6 +56,9 @@ object ArriveesApp : ModuleApp {
         var choisi by rememberSaveable { mutableStateOf<String?>(null) }
         val profil = x.profils.find { it.id == (x.moi ?: choisi) }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
+            x.profils.filter { x.moi == null || it.id == x.moi }.forEach { p ->
+                Retours.suggestion(x.docs, p.id, x.maintenant, ZoneId.systemDefault())?.let { Suggestion(x, p, it) }
+            }
             Titre("Aujourd’hui")
             if (x.profils.isEmpty()) Vide("Ajoutez d’abord les personnes de la maison dans les réglages.")
             x.profils.forEach { p -> Personne(x, p, x.moi == null, p.id == profil?.id) { choisi = if (choisi == p.id) null else p.id } }
@@ -64,6 +69,19 @@ object ArriveesApp : ModuleApp {
                 Semaine(x, profil)
             }
             Espace(20, 12)
+        }
+    }
+
+    @Composable
+    private fun Suggestion(x: Contexte, p: Doc, s: Retours.Suggestion) = Carte(Modifier.fillMaxWidth()) {
+        val nom = p.texte("nom")
+        fun repondre(oui: Boolean) = Retours.repondre(x.noeud, p.id, nom, s, oui, System.currentTimeMillis(), ZoneId.systemDefault())
+        Corps(if (x.moi == p.id) "Rentrer plutôt à ${Arrivees.texte(s.heure)} ?" else "$nom : arrivée à ${Arrivees.texte(s.heure)} ?", graisse = 800)
+        Note("« ${s.motif} » finit à ${Arrivees.texte(s.fin)}. Si vous acceptez, la famille est prévenue.")
+        Espace(16, 10)
+        Row(horizontalArrangement = Arrangement.spacedBy(d(12, 8))) {
+            Bouton("Non merci", Modifier.weight(1f)) { repondre(false) }
+            Bouton("Accepter", Modifier.weight(1f), fort = true) { repondre(true) }
         }
     }
 
@@ -89,7 +107,11 @@ object ArriveesApp : ModuleApp {
         val a = Arrivees.du(x.docs, p.id, x.aujourdhui)
         val nom = p.texte("nom")
         var horloge by rememberSaveable(p.id) { mutableStateOf(false) }
-        fun changer(minutes: Int?) = Arrivees.decaler(x.noeud, p.id, nom, x.aujourdhui, minutes, System.currentTimeMillis())
+        fun changer(minutes: Int?) {
+            // Choisir soi-même son heure répond aussi à la suggestion en cours.
+            Retours.suggestion(x.docs, p.id, x.maintenant, ZoneId.systemDefault())?.let { Retours.repondre(x.noeud, p.id, nom, it, false, x.maintenant, ZoneId.systemDefault()) }
+            Arrivees.decaler(x.noeud, p.id, nom, x.aujourdhui, minutes, System.currentTimeMillis())
+        }
         Titre(if (x.moi == p.id) "Changer mon arrivée" else "Changer l’arrivée de $nom")
         Note("La famille reçoit un message automatique dans la conversation.")
         val heure = a.heure

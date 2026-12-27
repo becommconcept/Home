@@ -8,6 +8,7 @@ import maison.socle.Doc
 import maison.socle.Noeud
 import maison.socle.deType
 import maison.socle.ecrire
+import maison.socle.enJson
 import maison.socle.supprimer
 
 /** Demande faite depuis n'importe quel appareil, exécutée par l'écran central puis retirée. */
@@ -29,6 +30,9 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
     protected abstract fun executer(action: String, valeur: Int?)
     /** Temps avant la lecture suivante. */
     protected abstract fun rythme(etat: Doc?): Long
+
+    /** Un service sans gravité ne crée pas d'alerte quand il ne répond plus. */
+    protected open val discret get() = false
 
     protected fun etat() = noeud.docs.value[Cle(TYPE, id)]
     private var panneDepuis = 0L
@@ -60,7 +64,7 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
             val neuf = lire()
             val avant = etat()
             // L'heure de lecture seule ne vaut pas une mise à jour de tous les téléphones.
-            if (avant == null || neuf.any { (k, v) -> avant.champs[k]?.let { valeur(avant, k) } != v?.let(::normal) } || maintenant - avant.nombre("lu") > 10 * 60_000)
+            if (avant == null || neuf.any { (k, v) -> avant.champs[k] != v?.enJson() } || maintenant - avant.nombre("lu") > 10 * 60_000)
                 noeud.ecrire(TYPE, id, *neuf.map { it.toPair() }.toTypedArray(), "lu" to maintenant)
             panneDepuis = 0; echecs = 0; probleme = null
             Alertes.resoudre(noeud, id)
@@ -73,7 +77,7 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
             if (panneDepuis == 0L) panneDepuis = maintenant
             probleme = if (e is Refus || e is QuotaAtteint) e.message else "$nom est injoignable pour le moment"
             // Une coupure passagère ne dérange personne.
-            if (e !is QuotaAtteint && maintenant - panneDepuis >= 3 * 3_600_000L) Alertes.signaler(noeud, id, "$nom ne répond plus depuis plusieurs heures.", maintenant)
+            if (e !is QuotaAtteint && !discret && maintenant - panneDepuis >= 3 * 3_600_000L) Alertes.signaler(noeud, id, "$nom ne répond plus depuis plusieurs heures.", maintenant)
             // Un accès tout juste ouvert peut mettre quelques minutes à fonctionner : on réessaie vite, puis de moins en moins.
             prochain = maintenant + if (e is QuotaAtteint) 60 * 60_000L else maxOf(5 * 60_000L, minOf(rythme(etat()), (5 * 60_000L) shl minOf(echecs++, 4)))
         }
@@ -84,9 +88,6 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
         Alertes.resoudre(noeud, id)
         prochain = 0; panneDepuis = 0; echecs = 0; probleme = null
     }
-
-    private fun normal(v: Any): String = if (v is Collection<*>) v.joinToString(" ") else v.toString()
-    private fun valeur(d: Doc, k: String) = d.liste(k).ifEmpty { null }?.joinToString(" ") ?: d.texte(k)
 
     companion object {
         const val TYPE = "service"

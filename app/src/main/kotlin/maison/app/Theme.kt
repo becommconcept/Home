@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.time.LocalDateTime
 import kotlinx.coroutines.delay
+import maison.regles.Lieu
 import maison.regles.Soleil
 
 data class Couleurs(
@@ -63,17 +64,17 @@ val grand @Composable get() = LocalGrand.current
 @Composable fun d(central: Int, tel: Int): Dp = ((if (grand) central else tel) * LocalUnite.current).dp
 @Composable fun t(central: Int, tel: Int): TextUnit = ((if (grand) central else tel) * LocalUnite.current).sp
 
-/** Centre de la France, en attendant l'emplacement de la maison : quelques minutes d'écart au plus. */
+/** Centre de la France, tant que la commune n'est pas choisie : quelques minutes d'écart au plus. */
 private const val LATITUDE = 46.6
 private const val LONGITUDE = 2.4
 
 @Composable
-fun Theme(central: Boolean, forcerNuit: Boolean? = null, heure: LocalDateTime? = null, contenu: @Composable () -> Unit) {
+fun Theme(central: Boolean, forcerNuit: Boolean? = null, heure: LocalDateTime? = null, lieu: Lieu? = null, contenu: @Composable () -> Unit) {
     var maintenant by remember { mutableStateOf(heure ?: LocalDateTime.now()) }
     if (heure == null) LaunchedEffect(Unit) {
         while (true) { delay(60_000L - System.currentTimeMillis() % 60_000); maintenant = LocalDateTime.now() }
     }
-    val nuit = forcerNuit ?: remember(maintenant) { Soleil.estCouche(Instant.now(), LATITUDE, LONGITUDE) }
+    val nuit = forcerNuit ?: remember(maintenant, lieu) { Soleil.estCouche(Instant.now(), lieu?.latitude ?: LATITUDE, lieu?.longitude ?: LONGITUDE) }
     val couleurs = if (nuit) NUIT else JOUR
     val schema = if (nuit) darkColorScheme(primary = couleurs.info, surface = couleurs.carteBas, onSurface = couleurs.encre, surfaceContainerHigh = couleurs.fond, surfaceContainerHighest = couleurs.carteBas)
     else lightColorScheme(primary = couleurs.info, surface = couleurs.carte, onSurface = couleurs.encre, surfaceContainerHigh = couleurs.fond, surfaceContainerHighest = couleurs.carte)

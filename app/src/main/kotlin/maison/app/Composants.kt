@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -190,18 +191,18 @@ fun Pastille(nom: String, taille: Dp, choisi: Boolean = false) = Box(
 
 /** Paysage de vignes en tête d'écran. Le texte posé dessus prend la couleur adaptée au jour ou à la nuit. */
 @Composable
-fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = null, maison: Boolean = false, droite: @Composable RowScope.() -> Unit = {}) {
-    val image = when {
-        maison -> if (LocalNuit.current) R.drawable.central_nuit else R.drawable.central_jour
-        else -> if (LocalNuit.current) R.drawable.tel_nuit else R.drawable.tel_jour
-    }
+fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = null, maison: Boolean = false, dessous: @Composable () -> Unit = {}, droite: @Composable RowScope.() -> Unit = {}) {
+    val temps = LocalTemps.current
+    val image = Decor.paysage(temps, LocalNuit.current, maison)
     val encre = if (LocalNuit.current) Color.White else Color(0xFF122033)
     Box(Modifier.fillMaxWidth()) {
         Image(
             painterResource(image), null,
             if (maison) Modifier.fillMaxWidth().aspectRatio(1080f / 780f) else Modifier.matchParentSize(),
-            contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter,
+            contentScale = ContentScale.Crop, alignment = if (maison) Alignment.BottomCenter else BiasAlignment(0f, -.35f),
         )
+        Box(Modifier.matchParentSize().temps(temps, LocalNuit.current))
+        if (!maison) Box(Modifier.matchParentSize().background(Brush.verticalGradient(.6f to Color.Transparent, 1f to c.fond)))
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
                 .padding(start = d(48, 20), end = d(48, 20), top = d(36, 14), bottom = if (maison) 0.dp else d(104, 58)),
@@ -211,11 +212,15 @@ fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = nul
             Column(Modifier.weight(1f)) {
                 Texte(titre, t(62, 27), Modifier.semantics { heading() }, 700, encre, 1)
                 if (sousTitre != null) Texte(sousTitre, t(34, 16), graisse = 600, couleur = encre)
+                dessous()
             }
             droite()
         }
     }
 }
+
+/** Partie d'une carte qui se touche, sans cadre propre. */
+fun Modifier.toucher(description: String, clic: () -> Unit) = clickable(onClickLabel = description, role = Role.Button, onClick = clic)
 
 @Composable fun Vide(texte: String) = Note(texte, Modifier.padding(vertical = d(20, 12)))
 @Composable fun Espace(central: Int, tel: Int) = Spacer(Modifier.size(d(central, tel)))

@@ -12,7 +12,8 @@ import kotlinx.serialization.json.contentOrNull
 import maison.socle.json
 
 data class Requete(val methode: String, val url: String, val entetes: Map<String, String> = emptyMap(), val corps: String? = null)
-data class Reponse(val code: Int, val texte: String) {
+/** `suite` : nouvelle adresse indiquée par le site. */
+data class Reponse(val code: Int, val texte: String, val suite: String? = null) {
     val bon get() = code in 200..299
     fun objet(): JsonElement = runCatching { json.parseToJsonElement(texte) }.getOrElse { throw IOException("Réponse illisible") }
 }
@@ -49,7 +50,7 @@ object Internet : Reseau {
             else if (r.methode in setOf("POST", "PUT")) { c.doOutput = true; c.outputStream.close() }
             val code = c.responseCode
             val flux = if (code < 400) c.inputStream else c.errorStream
-            return Reponse(code, flux?.use { it.readBytes().decodeToString() }.orEmpty())
+            return Reponse(code, flux?.use { it.readBytes().decodeToString() }.orEmpty(), c.getHeaderField("Location"))
         } finally { c.disconnect() }
     }
 }

@@ -3,12 +3,17 @@ package maison.app
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import java.time.LocalDate
+import maison.app.modules.ActivitesApp
+import maison.app.modules.AgendaApp
 import maison.app.modules.ArriveesApp
 import maison.app.modules.CoursesApp
+import maison.app.modules.FilmsApp
 import maison.app.modules.MenuApp
 import maison.app.modules.MessagesApp
+import maison.app.modules.MeteoApp
 import maison.app.modules.MinuteursApp
 import maison.app.modules.NotesApp
+import maison.app.modules.PhotosApp
 import maison.app.modules.PresenceApp
 import maison.app.modules.RechargeApp
 import maison.app.modules.TableauApp
@@ -32,6 +37,7 @@ class Contexte(
     val role: Role,
     val moi: String?,
     val aujourdhui: LocalDate,
+    val maintenant: Long = System.currentTimeMillis(),
 ) {
     val profils = docs.deType("profil").sortedBy { it.texte("nom").lowercase() }
     fun profil(id: String) = profils.find { it.id == id }
@@ -52,7 +58,7 @@ interface ModuleApp {
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(MessagesApp, MenuApp, MinuteursApp, PresenceApp, ArriveesApp, CoursesApp, TachesApp, NotesApp, RechargeApp, VoitureApp, TableauApp)
+val MODULES: List<ModuleApp> = listOf(MeteoApp, MessagesApp, MenuApp, MinuteursApp, AgendaApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RechargeApp, VoitureApp, FilmsApp, TableauApp, PhotosApp)
 private val registre = Modules(MODULES.map { it.module })
 
 fun modulesPour(role: Role, coupes: Set<String>): List<ModuleApp> {

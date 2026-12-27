@@ -10,6 +10,7 @@ import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import maison.regles.Agendas
 import maison.regles.Distance
 import maison.socle.Adresse
 import maison.socle.Central
@@ -35,9 +36,15 @@ class Maison : Application() {
     private val _coupes = MutableStateFlow(emptySet<String>())
     val modulesCoupes: StateFlow<Set<String>> = _coupes.asStateFlow()
 
+    private val _geste = MutableStateFlow(0L)
+    /** Dernier toucher de l'écran, pour la mise en veille de l'écran central. */
+    val geste: StateFlow<Long> = _geste.asStateFlow()
+    fun toucher() { _geste.value = System.nanoTime() }
+
     val avis by lazy { Avis(this) }
     var connexions: Connexions? = null
         private set
+    val agenda by lazy { AgendaTelephone(this, { _noeud.value }, { _moi.value }) }
     val minuterie by lazy { Minuterie(this) }
     val internet by lazy { Internet(this, { _noeud.value }) }
 
@@ -67,7 +74,14 @@ class Maison : Application() {
         Handler(Looper.getMainLooper()).post { demarrerTelephone() }
     }
 
-    fun choisirProfil(id: String?) { avis.oublier(); prefs.edit().putString("moi", id).apply(); _moi.value = id }
+    fun choisirProfil(id: String?) {
+        avis.oublier()
+        // L'agenda de ce téléphone suit la personne qui l'utilise : il quitte l'ancien profil.
+        _moi.value?.takeIf { it != id }?.let { ancien -> _noeud.value?.let { Agendas.partager(it, ancien, emptyList(), false) } }
+        prefs.edit().putString("moi", id).apply()
+        _moi.value = id
+        agenda.actualiser()
+    }
 
     fun activer(module: String, oui: Boolean) {
         val suite = if (oui) _coupes.value - module else _coupes.value + module
@@ -81,6 +95,7 @@ class Maison : Application() {
         avis.arreter()
         minuterie.arreter()
         avis.oublier()
+        agenda.oublier()
         internet.desactiver()
         ServiceLiaison.arreter(this)
         decouverte.arreter()
@@ -111,6 +126,7 @@ class Maison : Application() {
         _noeud.value = n
         avis.suivre(n)
         minuterie.suivre(n)
+        agenda.actualiser()
         internet.suivre(n)
         if (internet.etat.value.run { actif && !identifie }) internet.demarrer()
     }

@@ -56,6 +56,8 @@ abstract class Ecrans {
 
     @After fun ranger() { central.fermer(); dossier.deleteRecursively() }
 
+    init { Decor.anime = false }
+
     protected fun exemple() {
         fun ms(h: Int, m: Int) = samedi.atTime(h, m).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         (1..4).forEach { central.ecrire("profil", "$it", "nom" to "Prénom $it") }
@@ -74,7 +76,7 @@ abstract class Ecrans {
         regle.setContent {
             Theme(role == Role.CENTRAL, nuit, quand) {
                 val docs by central.docs.collectAsState()
-                val x = Contexte(central, docs, role, if (role == Role.TELEPHONE) "1" else null, quand.toLocalDate())
+                val x = Contexte(central, docs, role, if (role == Role.TELEPHONE) "1" else null, quand.toLocalDate(), quand.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
                 Navigation(x, modulesPour(role, emptySet()), lien, depart) {}
             }
         }

@@ -60,6 +60,7 @@ import maison.app.Carte
 import maison.app.Champ
 import maison.app.ChoixPhoto
 import maison.app.Coche
+import maison.app.Confirmer
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Enregistreur
@@ -77,12 +78,12 @@ import maison.app.Visage
 import maison.app.c
 import maison.app.d
 import maison.app.image
+import maison.regles.Conversation
 import maison.regles.Minuteurs
 import maison.regles.Sondages
 import maison.socle.Doc
 import maison.socle.Module
 import maison.socle.Onglet
-import maison.socle.deType
 import maison.socle.ecrire
 import maison.socle.supprimer
 
@@ -90,10 +91,10 @@ fun LocalDateTime.enMs() = atZone(ZoneId.systemDefault()).toInstant().toEpochMil
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 object MessagesApp : ModuleApp {
-    override val module = Module("messages", "Messages", Onglet.FAMILLE, setOf("message", Sondages.VOTE))
+    override val module = Module("messages", "Messages", Onglet.FAMILLE, setOf(Conversation.TYPE, Sondages.VOTE, Conversation.EFFACEMENT))
     override val icone = R.drawable.ic_message
 
-    private fun liste(x: Contexte) = x.docs.deType("message").sortedWith(compareBy({ it.nombre("quand") }, { it.id }))
+    private fun liste(x: Contexte) = Conversation.messages(x.docs, x.moi)
 
     private fun auteur(x: Contexte, m: Doc) = if (m.oui("auto")) "Message automatique" else x.nom(m.texte("auteur"))
 
@@ -129,6 +130,7 @@ object MessagesApp : ModuleApp {
         var ajout by rememberSaveable { mutableStateOf(false) }
         var photo by rememberSaveable { mutableStateOf(false) }
         var retirer by rememberSaveable { mutableStateOf<String?>(null) }
+        var effacer by rememberSaveable { mutableStateOf(false) }
         var entiere by rememberSaveable { mutableStateOf<String?>(null) }
         val messages = liste(x)
         val position = rememberLazyListState()
@@ -149,7 +151,7 @@ object MessagesApp : ModuleApp {
                     Corps("Enregistrement… ${Minuteurs.texte(depuis)}", Modifier.weight(1f), couleur = c.info)
                     BoutonRond(R.drawable.ic_envoyer, "Envoyer le message vocal", fort = true, clic = vocal.envoyer)
                 } else {
-                    BoutonRond(R.drawable.ic_plus, "Ajouter une photo ou un sondage") { ajout = true }
+                    BoutonRond(R.drawable.ic_plus, "Ajouter une photo, un sondage ou effacer") { ajout = true }
                     Champ(saisie, { saisie = it }, "Écrire un message", Modifier.weight(1f), action = ImeAction.Send, valider = ::poster)
                     if (saisie.isBlank()) BoutonRond(R.drawable.ic_micro, "Enregistrer un message vocal", fort = true, clic = vocal.commencer)
                     else BoutonRond(R.drawable.ic_envoyer, "Envoyer", fort = true, clic = ::poster)
@@ -158,15 +160,19 @@ object MessagesApp : ModuleApp {
             vocal.probleme?.let { Note(it) }
         }
         if (ajout) AlertDialog(
-            { ajout = false }, confirmButton = {}, dismissButton = { Bouton("Annuler") { ajout = false } }, title = { Titre("Ajouter à la conversation") },
+            { ajout = false }, confirmButton = {}, dismissButton = { Bouton("Annuler") { ajout = false } }, title = { Titre("Conversation") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(d(16, 10))) {
                     Bouton("Photo", Modifier.fillMaxWidth(), icone = R.drawable.ic_photo) { ajout = false; photo = true }
                     Bouton("Sondage", Modifier.fillMaxWidth(), icone = R.drawable.ic_sondage) { ajout = false; sondage = true }
+                    if (messages.isNotEmpty()) Bouton("Effacer la conversation", Modifier.fillMaxWidth(), icone = R.drawable.ic_corbeille) { ajout = false; effacer = true }
                 }
             },
         )
         if (photo) ChoixPhoto(1280, false, { photo = false }) { octets, rapport -> envoyer(x, "photo" to x.noeud.joindre(octets), "rapport" to (rapport * 1000).toInt()) }
+        if (effacer) Confirmer(
+            "Effacer la conversation ?", if (x.moi == null) "Elle disparaît de l’écran central. Chacun la garde sur son téléphone." else "Elle disparaît pour vous seul. Les autres la gardent.", "Effacer", { effacer = false },
+        ) { Conversation.effacer(x.noeud, x.moi, System.currentTimeMillis()) }
         entiere?.let { PhotoEntiere(x.noeud, it) { entiere = null } }
         retirer?.let { id ->
             AlertDialog(

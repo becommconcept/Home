@@ -38,15 +38,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
+import maison.regles.Conversation
+import maison.services.Actualites
 import maison.services.Autorisation
 import maison.services.Bmw
 import maison.services.Coffre
 import maison.services.Commandes
 import maison.services.Internet as InternetDirect
+import maison.services.Meteo
 import maison.services.Ohme
 import maison.services.Reconnexion
 import maison.services.Refus
+import maison.services.ServiceActualites
 import maison.services.ServiceBmw
+import maison.services.ServiceMeteo
 import maison.services.ServiceOhme
 import maison.socle.Central
 import maison.socle.deType
@@ -96,11 +101,16 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     private val verrouOhme = Mutex()
     private val verrouBmw = Mutex()
     private var demande: Job? = null
+    private val meteo = ServiceMeteo(central, Meteo(InternetDirect))
+    private val actualites = ServiceActualites(central, Actualites(InternetDirect))
 
     init {
         // Séparés : un service lent ne retarde pas l'autre.
         suivre(verrouOhme) { _ohme.value = _ohme.value.copy(relie = ohme.ohme.relie, probleme = ohme.probleme); ohme.tour() }
         suivre(verrouBmw) { _bmw.value = _bmw.value.copy(relie = bmw.bmw.relie, probleme = bmw.probleme); bmw.tour() }
+        suivre(Mutex()) { meteo.tour() }
+        suivre(Mutex()) { actualites.tour() }
+        portee.launch { while (isActive) { runCatching { Conversation.purger(central, System.currentTimeMillis()) }; delay(3_600_000) } }
     }
 
     private fun suivre(verrou: Mutex, tour: () -> Unit) = portee.launch {

@@ -1,0 +1,174 @@
+package maison.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import maison.app.modules.ChoixLieu
+import maison.app.modules.enMs
+import maison.regles.Activites
+import maison.regles.Agendas
+import maison.regles.Arrivees
+import maison.regles.Films
+import maison.regles.Lieu
+import maison.regles.Reglages
+import maison.regles.Repas
+import maison.services.Service
+import maison.socle.Role
+import maison.socle.deType
+import maison.socle.ecrire
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+
+@Config(sdk = [34], qualifiers = TEL, application = android.app.Application::class)
+class EcransLoisirsTest : Ecrans() {
+    private val docs get() = central.docs.value
+    private val zone = ZoneId.systemDefault()
+    private fun ms(h: Int, m: Int = 0, date: LocalDate = samedi) = date.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+
+    private fun meteo(quand: LocalDateTime, code: Int, temperature: Int, neige: Boolean = false) {
+        Reglages.situer(central, Lieu("Beaune", 47.02, 4.84))
+        central.ecrire(
+            Service.TYPE, "meteo", "code" to code, "temperature" to temperature, "neige" to neige, "lu" to quand.enMs(),
+            "heures" to (0..23).map { "${quand.enMs() + it * 3_600_000L};${if (it in 5..8) 61 else code};${temperature + it % 6};${if (it in 5..8) 70 else 0}" },
+            "jours" to (0..6).map { "${quand.toLocalDate().plusDays(it.toLong())};${listOf(code, 3, 61, 2, 0, 45, 95)[it]};${temperature - 3 + it};${temperature + 4 + it};${it * 12}" },
+        )
+    }
+
+    private fun loisirs() {
+        exemple()
+        Agendas.partager(central, "1", listOf(Agendas.Evenement("Dentiste", ms(9), ms(10), lieu = "Centre-ville"), Agendas.Evenement("Réunion d’équipe", ms(18), ms(19, 30)), Agendas.Evenement("Vacances", ms(0, date = samedi.plusDays(2)), ms(0, date = samedi.plusDays(5)), true)), false)
+        Agendas.creer(central, null, "Repas de famille", ms(12, 0, samedi.plusDays(1)), ms(15, 0, samedi.plusDays(1)), false, "Chez Mamie", emptyList())
+        central.ecrire(Activites.TYPE, "p", "nom" to "Piano", "qui" to "3", "jour" to 6, "debut" to 14 * 60, "fin" to 15 * 60, "lieu" to "École de musique")
+        central.ecrire(Activites.TYPE, "n", "nom" to "Natation", "qui" to "1", "jour" to 3, "debut" to 17 * 60, "fin" to 18 * 60 + 15, "lieu" to "Piscine")
+        Films.proposer(central, "Titre du film 1", false, "2", 1); Films.proposer(central, "Titre de la série 1", true, "3", 2); Films.proposer(central, "Titre du film 2", false, null, 3)
+        Films.envie(central, Films.aVoir(docs)[1].doc.id, "4", true)
+        Repas.ecrire(central, samedi, "soir", "Lasagnes aux légumes")
+    }
+
+    @Test fun telAgenda() {
+        loisirs(); afficher(Role.TELEPHONE, depart = "agenda", quand = samedi.atTime(8, 0)); photo("tel-agenda")
+        regle.onNodeWithText("Ajouter un rendez-vous").performClick()
+        regle.onNodeWithContentDescription("Titre").performTextInput("Garagiste"); photo("tel-rendezvous")
+        regle.onNodeWithText("Garder").performScrollTo().performClick()
+        docs.deType(Agendas.COMMUN).single { it.texte("titre") == "Garagiste" }.let { assertEquals(ms(9), it.nombre("debut")); assertEquals(listOf("1"), it.liste("qui")) }
+        regle.onNodeWithText("Garagiste").performScrollTo().performClick(); regle.onNodeWithText("Retirer ce rendez-vous").performScrollTo().performClick(); regle.onNodeWithText("Retirer").performClick()
+        assertEquals(1, docs.deType(Agendas.COMMUN).size)
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabAgenda() { loisirs(); afficher(Role.CENTRAL, depart = "agenda", quand = samedi.atTime(8, 0)); photo("tab-agenda") }
+
+    @Test fun telPartageAgenda() {
+        var choix: Pair<Set<Long>, Boolean>? = null
+        regle.setContent { Theme(false, false, heure) { PartageAgenda(listOf(AgendaTelephone.Agenda(1, "Travail", "compte@exemple.fr"), AgendaTelephone.Agenda(2, "Famille", "Famille")), setOf(2), false, {}) { a, b -> choix = a to b } } }
+        regle.onNodeWithText("Travail").performClick(); regle.onNodeWithText("Seulement « Occupé »").performClick(); photo("tel-partage")
+        assertEquals(setOf(1L, 2L) to true, choix)
+    }
+
+    @Test fun telActivites() {
+        loisirs(); afficher(Role.TELEPHONE, depart = "activites"); photo("tel-activites")
+        regle.onNodeWithText("Annuler aujourd’hui").performScrollTo().performClick()
+        assertTrue(Activites.annulee(Activites.toutes(docs).single { it.id == "p" }, samedi)); regle.onNodeWithText("Rétablir aujourd’hui").assertExists()
+        regle.onNodeWithText("Ajouter une activité").performScrollTo().performClick()
+        regle.onNodeWithContentDescription("Nom de l’activité").performTextInput("Judo"); regle.onNodeWithText("Mardi").performScrollTo().performClick(); photo("tel-activite")
+        regle.onNodeWithText("Garder").performScrollTo().performClick()
+        Activites.toutes(docs).single { it.texte("nom") == "Judo" }.let { assertEquals("1", it.texte("qui")); assertEquals(2, it.nombre("jour")) }
+    }
+
+    @Test fun telRetour() {
+        loisirs(); Arrivees.regler(central, "1", 6, 18 * 60 + 30); afficher(Role.TELEPHONE, depart = "arrivees", quand = samedi.atTime(8, 0)); photo("tel-retour")
+        assertTrue(regle.onAllNodesWithText("Rentrer plutôt à 20:00 ?").fetchSemanticsNodes().size == 1)
+    }
+
+    @Test fun telFilms() {
+        loisirs(); afficher(Role.TELEPHONE, depart = "films"); photo("tel-films")
+        assertEquals("Titre de la série 1", Films.aVoir(docs).first().doc.texte("titre"))
+        regle.onNodeWithText("Épisode vu").performClick(); regle.onNodeWithText("Série, saison 1, épisode 2").assertExists()
+        regle.onAllNodesWithText("J’ai envie").onFirst().performClick(); assertTrue("1" in Films.aVoir(docs).first().envies)
+        regle.onNodeWithContentDescription("Autres choix pour Titre de la série 1").performClick(); photo("tel-film-choix"); regle.onNodeWithText("Série terminée").performClick()
+        regle.onNodeWithText("Déjà vus (1)").performScrollTo().performClick(); regle.onNodeWithText("Revoir").performScrollTo().performClick(); assertEquals(3, Films.aVoir(docs).size)
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabFilms() {
+        loisirs(); afficher(Role.CENTRAL, depart = "films"); photo("tab-films")
+        regle.onAllNodesWithText("J’ai envie").onFirst().performClick(); regle.onNodeWithText("Prénom 2").performClick(); assertEquals(3, Films.aVoir(docs).first().envies.size)
+    }
+
+    @Test fun telEffacer() {
+        exemple(); afficher(Role.TELEPHONE, depart = "messages")
+        regle.onNodeWithContentDescription("Ajouter une photo, un sondage ou effacer").performClick(); regle.onNodeWithText("Effacer la conversation").performClick(); photo("tel-effacer")
+        regle.onNodeWithText("Effacer").performClick(); regle.onNodeWithText("Aucun message pour l’instant.").assertExists(); assertEquals(3, docs.deType("message").size)
+    }
+
+    @Test fun telMeteo() { exemple(); meteo(heure, 2, 4); afficher(Role.TELEPHONE, depart = "meteo"); photo("tel-meteo") }
+    @Test @Config(qualifiers = TAB) fun tabMeteo() { exemple(); meteo(heure, 73, -1, true); afficher(Role.CENTRAL, depart = "meteo"); photo("tab-meteo") }
+
+    @Test fun telLieu() {
+        exemple()
+        regle.setContent { Theme(false, false, heure) { androidx.compose.foundation.layout.Column { ChoixLieu(Contexte(central, docs, Role.TELEPHONE, "1", samedi)) { listOf(Lieu("Beaune", 47.0, 4.8, "Côte-d’Or, France")) } } } }
+        regle.onNodeWithContentDescription("Nom de la commune").performTextInput("Beaune"); regle.onNodeWithText("Chercher").performClick()
+        Thread.sleep(300); regle.waitForIdle(); photo("tel-lieu"); regle.onNodeWithText("Côte-d’Or, France").performClick()
+        assertEquals("Beaune", Reglages.lieu(docs)?.nom)
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabMatin() { loisirs(); val q = samedi.atTime(7, 30); meteo(q, 73, -1, true); afficher(Role.CENTRAL, quand = q); photo("tab-matin") }
+    @Test @Config(qualifiers = TAB) fun tabSoir() { loisirs(); meteo(heure, 61, 8); afficher(Role.CENTRAL, true); photo("tab-soir"); regle.onNodeWithText("Ce soir").assertExists() }
+    @Test @Config(qualifiers = TAB) fun tabEte() { exemple(); val q = LocalDateTime.of(2026, 7, 4, 14, 0); meteo(q, 2, 27); afficher(Role.CENTRAL, quand = q); photo("tab-ete") }
+    @Test fun telMatin() { loisirs(); val q = samedi.atTime(7, 30); meteo(q, 61, 6); afficher(Role.TELEPHONE, quand = q); photo("tel-matin") }
+    @Test fun telAutomne() { exemple(); val q = LocalDateTime.of(2026, 10, 14, 18, 0); meteo(q, 45, 11); afficher(Role.TELEPHONE, quand = q); photo("tel-automne") }
+
+    private fun veille(nom: String, quand: LocalDateTime, minutes: Int, nuit: Boolean = false) {
+        regle.setContent {
+            Theme(true, nuit, quand) {
+                val x = Contexte(central, docs, Role.CENTRAL, null, quand.toLocalDate(), quand.enMs())
+                CompositionLocalProvider(LocalTemps provides temps(x)) { Veille(x, quand.minusMinutes(minutes.toLong()).enMs()) {} }
+            }
+        }
+        repeat(3) { Thread.sleep(200); regle.waitForIdle() }; photo(nom)
+    }
+
+    private fun actualites() = central.ecrire(Service.TYPE, "actualites", "source" to "franceinfo", "lu" to ms(17), "titres" to JsonArray((1..7).map {
+        JsonObject(mapOf("titre" to JsonPrimitive("Titre d’actualité numéro $it, assez long pour occuper deux lignes à l’écran"), "texte" to JsonPrimitive("Résumé de l’article en une ou deux phrases, tel que le journal le donne."), "quand" to JsonPrimitive(ms(17, it))))
+    }))
+
+    @Test @Config(qualifiers = TAB) fun tabVeille() { exemple(); meteo(heure, 73, -1, true); veille("tab-veille", heure, 2) }
+    @Test @Config(qualifiers = TAB) fun tabVeilleNuit() { exemple(); meteo(heure, 0, 3); veille("tab-veille-nuit", samedi.atTime(22, 10), 2, true) }
+    @Test @Config(qualifiers = TAB) fun tabVeilleActus() { exemple(); actualites(); meteo(heure, 3, 3); veille("tab-veille-actus", heure, 7) }
+    @Test @Config(qualifiers = TAB) fun tabVeillePhotos() {
+        exemple(); val b = Bitmap.createBitmap(1500, 1000, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(90, 140, 190)); Canvas(this).drawCircle(700f, 500f, 300f, Paint().apply { color = Color.rgb(240, 200, 90) }) }
+        central.ecrire("cadre", "c", "photo" to central.joindre(Images.jpeg(b)), "quand" to 1); veille("tab-veille-photos", heure, 7)
+    }
+    @Test fun telPhotos() { exemple(); central.ecrire("cadre", "c", "photo" to central.joindre(Images.jpeg(Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) })), "quand" to 1); afficher(Role.TELEPHONE, depart = "photos"); Thread.sleep(300); photo("tel-photos") }
+
+    @Test fun alternance() {
+        assertEquals(listOf(Scene.MAISON, Scene.ACTUALITES, Scene.PHOTOS, Scene.ACTUALITES, Scene.MAISON), (0L..4L).map { scene(it * 5, true, true) })
+        assertEquals(listOf(Scene.MAISON, Scene.PHOTOS, Scene.MAISON), (0L..2L).map { scene(it * 5, true, false) }); assertEquals(Scene.MAISON, scene(5, false, false))
+        assertFalse(scene(12, false, true) == Scene.ACTUALITES)
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabReglages() {
+        exemple()
+        regle.setContent { Theme(true, false, heure) { androidx.compose.foundation.layout.Column { val d by central.docs.collectAsState(); val x = Contexte(central, d, Role.CENTRAL, null, samedi); ReglagesVeille(x) } } }
+        regle.onNodeWithText("Le Monde").performClick(); regle.onNodeWithText("Jamais").performClick(); photo("tab-reglages-veille")
+        assertEquals(Reglages.Veille(0, true, "lemonde"), Reglages.veille(docs))
+    }
+}

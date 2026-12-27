@@ -80,7 +80,7 @@ class EcransFamilleTest : Ecrans() {
 
     @Test fun telSondage() {
         famille(); afficher(Role.TELEPHONE, depart = "messages")
-        regle.onNodeWithContentDescription("Ajouter une photo ou un sondage").performClick(); regle.onNodeWithText("Sondage").performClick()
+        regle.onNodeWithContentDescription("Ajouter une photo, un sondage ou effacer").performClick(); regle.onNodeWithText("Sondage").performClick()
         regle.onNodeWithContentDescription("Votre question").performTextInput("Cinéma ?")
         regle.onNodeWithContentDescription("Choix 1").performTextInput("Oui"); regle.onNodeWithContentDescription("Choix 2").performTextInput("Non")
         regle.onNodeWithContentDescription("Choix 3").assertExists(); photo("tel-sondage")

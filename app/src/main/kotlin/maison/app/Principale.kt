@@ -13,6 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.MutableStateFlow
+import maison.regles.Reglages
 import maison.socle.Central
 import maison.socle.Telephone
 
@@ -22,7 +25,8 @@ class Principale : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val noeud by maison.noeud.collectAsState()
-            Theme(central = noeud is Central) {
+            val docs by remember(noeud) { noeud?.docs ?: MutableStateFlow(emptyMap()) }.collectAsState()
+            Theme(central = noeud is Central, lieu = Reglages.lieu(docs)) {
                 when (val n = noeud) {
                     null -> Demarrage(maison)
                     else -> Racine(maison, n)
@@ -51,12 +55,14 @@ class Principale : ComponentActivity() {
         Fond.demander(this)
     }
 
+    override fun onUserInteraction() { super.onUserInteraction(); maison.toucher() }
+
     override fun onStart() { super.onStart(); maison.avis.affichee(true) }
 
     override fun onStop() { maison.avis.affichee(false); super.onStop() }
 
     override fun onResume() {
         super.onResume()
-        (maison.noeud.value as? Telephone)?.reessayer()
+        (maison.noeud.value as? Telephone)?.let { it.reessayer(); maison.agenda.actualiser() }
     }
 }

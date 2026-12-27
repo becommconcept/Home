@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
@@ -19,11 +20,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import maison.app.modules.ArriveesApp
 import maison.app.modules.MessagesApp
 import maison.app.modules.TachesApp
 import maison.regles.Alertes
+import maison.regles.Arrivees
 import maison.regles.ReglageAvis
+import maison.regles.Retours
 import maison.regles.SuiviMessages
+import maison.socle.Cle
 import maison.socle.Lien
 import maison.socle.Noeud
 import maison.socle.Role
@@ -96,7 +101,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         val maintenant = horloge()
         val zone = ZoneId.systemDefault()
         val r = _reglage.value
-        val x = Contexte(n, n.docs.value, Role.TELEPHONE, moi, Instant.ofEpochMilli(maintenant).atZone(zone).toLocalDate())
+        val x = Contexte(n, n.docs.value, Role.TELEPHONE, moi, Instant.ofEpochMilli(maintenant).atZone(zone).toLocalDate(), maintenant)
         val modules = modulesPour(Role.TELEPHONE, app.modulesCoupes.value)
 
         val recus = if (MessagesApp in modules) SuiviMessages.recus(x.docs, moi) else emptyList()
@@ -119,6 +124,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
             )
         }
         alerter(x, r, maintenant, zone)
+        suggerer(x, r, maintenant, zone)
 
         val attente = modules.flatMap { it.attente(x) }
         rappeler(attente, r, maintenant, zone)
@@ -137,6 +143,29 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         }
     }
 
+    /** Retour plus tardif suggéré : une seule notification, avec la réponse à portée de doigt. */
+    private fun suggerer(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        val moi = x.moi ?: return
+        val s = Retours.suggestion(x.docs, moi, maintenant, zone)
+        if (s == null) { systeme.cancel(ID_RETOUR); return }
+        val cle = "${x.aujourdhui} ${s.heure}"
+        if (prefs.getString("retour", null) == cle) return
+        prefs.edit().putString("retour", cle).apply()
+        if (devant && page == ArriveesApp.module.id) return
+        notifier(
+            ID_RETOUR, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, ArriveesApp.module.id, "Rentrer plutôt à ${Arrivees.texte(s.heure)} ?",
+            listOf("« ${s.motif} » finit à ${Arrivees.texte(s.fin)}."), actions = listOf("Non merci" to REFUSER, "Accepter" to ACCEPTER),
+        )
+    }
+
+    fun repondre(action: String) {
+        val n = telephone ?: return
+        val moi = app.moi.value ?: return
+        val s = Retours.suggestion(n.docs.value, moi, horloge(), ZoneId.systemDefault())
+        if (s != null) Retours.repondre(n, moi, n.docs.value[Cle("profil", moi)]?.texte("nom").orEmpty(), s, action == ACCEPTER, horloge(), ZoneId.systemDefault())
+        systeme.cancel(ID_RETOUR)
+    }
+
     private fun rappeler(attente: List<String>, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
         if (attente.isEmpty() || r.rappel == 0) { systeme.cancel(ID_RAPPEL); return }
         val du = r.rappelDu(dernierRappel, maintenant, zone) && !devant
@@ -148,7 +177,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         if (du) rappele(maintenant)
     }
 
-    private fun notifier(id: Int, canal: String, page: String, titre: String, lignes: List<String>, muet: Boolean = false, etiquette: String? = null) {
+    private fun notifier(id: Int, canal: String, page: String, titre: String, lignes: List<String>, muet: Boolean = false, etiquette: String? = null, actions: List<Pair<String, String>> = emptyList()) {
         if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) return
         val ouvrir = PendingIntent.getActivity(
             app, id, Intent(app, Principale::class.java).putExtra(PAGE, page), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -167,6 +196,11 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
                 .setContentIntent(ouvrir)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(muet)
+                .apply {
+                    actions.forEach { (nom, action) ->
+                        addAction(0, nom, PendingIntent.getBroadcast(app, action.hashCode(), Intent(app, ReponseRetour::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE))
+                    }
+                }
                 .build(),
         )
     }
@@ -198,9 +232,16 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         internal const val ID_MESSAGES = 10
         internal const val ID_RAPPEL = 11
         internal const val ID_ALERTE = 12
+        internal const val ID_RETOUR = 13
+        internal const val ACCEPTER = "accepter"
+        internal const val REFUSER = "refuser"
         internal const val ALERTES = "alertes"
         internal const val MESSAGES = "messages"
         internal const val RAPPELS = "rappels"
         internal const val DISCRET = "discret"
     }
+}
+
+class ReponseRetour : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) { c.maison.avis.repondre(i.action.orEmpty()) }
 }
