@@ -16,6 +16,7 @@ import maison.app.modules.MessagesApp
 import maison.app.modules.MeteoApp
 import maison.app.modules.MinuteursApp
 import maison.app.modules.MusiqueApp
+import maison.app.modules.NavalApp
 import maison.app.modules.NotesApp
 import maison.app.modules.PhotosApp
 import maison.app.modules.PresenceApp
@@ -52,8 +53,11 @@ class Contexte(
     fun nom(profil: String) = profils.find { it.id == profil }?.texte("nom") ?: "Maison"
 }
 
-/** Page intérieure d'un module, comme une conversation : le retour ramène à la page du module. */
-class Interieure(val id: String? = null, val ouvrir: (String) -> Unit = {})
+/**
+ * Page intérieure d'un module, comme une conversation : le retour ramène à la page du module.
+ * `retour` et `relie` servent aux modules en plein écran, qui dessinent eux-mêmes leur en-tête.
+ */
+class Interieure(val id: String? = null, val retour: () -> Unit = {}, val relie: Boolean = true, val ouvrir: (String) -> Unit = {})
 val LocalInterieure = compositionLocalOf { Interieure() }
 
 /** Partie visible d'un module. Pour en ajouter un : créer son fichier dans `modules`, puis l'inscrire ci-dessous. */
@@ -62,6 +66,8 @@ interface ModuleApp {
     @get:DrawableRes val icone: Int
     /** Nom sous une petite icône. */
     val nomCourt: String get() = module.nom.substringBefore(" ")
+    /** Le module occupe tout l'écran, sans l'en-tête ni la barre d'onglets. */
+    val pleinEcran: Boolean get() = false
     /** Titre de la page, ou de la page intérieure ouverte. */
     fun titre(x: Contexte, interieure: String?): String = module.nom
     /** Résumé en une ou deux lignes pour l'accueil. */
@@ -76,7 +82,7 @@ interface ModuleApp {
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, EchecsApp, TableauApp, PhotosApp)
+val MODULES: List<ModuleApp> = listOf(MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, TableauApp, PhotosApp, NavalApp, EchecsApp)
 private val registre = Modules(MODULES.map { it.module })
 
 fun modulesPour(role: Role, coupes: Set<String>): List<ModuleApp> {

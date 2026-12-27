@@ -23,11 +23,16 @@ import java.nio.file.Files
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlin.random.Random
+import maison.regles.ArbitreNaval
 import maison.regles.Arrivees
+import maison.regles.Naval
 import maison.regles.Taches
 import maison.socle.Central
 import maison.socle.Invitation
 import maison.socle.Lien
+import maison.socle.Modif
+import maison.socle.Noeud
 import maison.socle.Role
 import maison.socle.deType
 import maison.socle.ecrire
@@ -50,7 +55,8 @@ const val TAB = "w800dp-h1280dp-xhdpi"
 abstract class Ecrans {
     @get:Rule val regle = createComposeRule()
     protected val dossier = Files.createTempDirectory("ecrans").toFile()
-    protected val central = Central(dossier, 0)
+    protected val arbitre = ArbitreNaval(Random(5)) { 1_800_000_000_000 }
+    protected val central = Central(dossier, 0, arbitres = listOf(arbitre))
     protected val samedi = LocalDate.of(2026, 12, 26)
     protected val heure = samedi.atTime(17, 50)
 
@@ -76,10 +82,15 @@ abstract class Ecrans {
         regle.setContent {
             Theme(role == Role.CENTRAL, nuit, quand) {
                 val docs by central.docs.collectAsState()
-                val x = Contexte(central, docs, role, if (role == Role.TELEPHONE) "1" else null, quand.toLocalDate(), quand.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+                val x = Contexte(if (role == Role.TELEPHONE) poste("1") else central, docs, role, if (role == Role.TELEPHONE) "1" else null, quand.toLocalDate(), quand.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
                 Navigation(x, modulesPour(role, emptySet()), lien, depart) {}
             }
         }
+
+    /** Téléphone d'une personne : l'écran central sait de qui vient chaque demande de jeu. */
+    protected fun poste(profil: String): Noeud = object : Noeud by central {
+        override fun modifier(modif: Modif) = if (modif.type == Naval.ORDRE) arbitre.trancher(central, false, profil, modif) else central.modifier(modif)
+    }
 
     protected fun photo(nom: String) {
         regle.waitForIdle()

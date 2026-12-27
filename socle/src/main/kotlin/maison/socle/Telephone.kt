@@ -42,6 +42,9 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
     @Volatile private var avecFichiers = false
     @Volatile private var avecDirects = false
     private var avecPrive = false
+    private val _versionCentrale = MutableStateFlow<Int?>(null)
+    /** Version annoncée par l'écran central, nulle avant la première liaison. */
+    val versionCentrale: StateFlow<Int?> = _versionCentrale.asStateFlow()
     private val _centralAncien = MutableStateFlow(false)
     /** L'écran central ne sait pas encore garder une donnée privée : elle attend sur ce téléphone. */
     val centralAncien: StateFlow<Boolean> = _centralAncien.asStateFlow()
@@ -107,7 +110,7 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
     }
 
     /** Un écran central plus ancien montrerait à tous une donnée privée. */
-    private fun peutPartir(modif: Modif) = avecPrive || ENTRE !in modif.champs && etat.value[modif.cle]?.a(ENTRE) != true
+    private fun peutPartir(modif: Modif) = if (modif.type.endsWith(ORDRE_ARBITRE)) (_versionCentrale.value ?: 0) >= 5 else avecPrive || ENTRE !in modif.champs && etat.value[modif.cle]?.a(ENTRE) != true
 
     override fun modifier(modif: Modif) {
         synchronized(verrou) {
@@ -151,6 +154,7 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
                 aEnvoyer.clear()
                 avecFichiers = accueil.version >= 2
                 avecPrive = accueil.version >= 4
+                _versionCentrale.value = accueil.version
                 _centralAncien.value = !avecPrive
                 if (avecFichiers) {
                     voulus.forEach { aEnvoyer.add(Message.Demande(it)) }

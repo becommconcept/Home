@@ -17,6 +17,21 @@ data class Invitation(val code: String, val expire: Long) {
     val affiche get() = code.chunked(4).joinToString("-")
 }
 
+/** Fin du nom des types confiés à un arbitre. Un téléphone les garde tant que l'écran central est trop ancien pour les traiter en secret. */
+const val ORDRE_ARBITRE = "_ordre"
+
+/**
+ * Règles que seul l'écran central applique, pour un jeu dont les appareils ne doivent pas tout savoir.
+ * Une demande (`ordres`) n'est ni gardée ni diffusée : elle est confiée à `trancher`, une à la fois.
+ */
+interface Arbitre {
+    val ordres: Set<String>
+    /** Types que seul l'écran central écrit : un téléphone ne peut pas les changer lui-même. */
+    val proteges: Set<String>
+    /** `profil` : personne qui utilise le téléphone d'origine, d'après la liaison. */
+    fun trancher(n: Noeud, central: Boolean, profil: String?, modif: Modif)
+}
+
 /** Écran central : garde les données du foyer, les ordonne et les diffuse aux téléphones. */
 class Central(
     dossier: File,
@@ -24,6 +39,7 @@ class Central(
     private val horloge: () -> Long = System::currentTimeMillis,
     /** Version annoncée aux téléphones, plus ancienne seulement pour les essais. */
     private val version: Int = VERSION,
+    private val arbitres: List<Arbitre> = emptyList(),
 ) : Noeud {
     private val verrou = Any()
     private val journal = Journal(File(dossier.apply { mkdirs() }, "donnees.jsonl"))
@@ -75,7 +91,15 @@ class Central(
         clients.filter { it.appareil == appareil }.forEach { it.canal.fermer() }
     }
 
-    override fun modifier(modif: Modif) = synchronized(verrou) {
+    override fun modifier(modif: Modif) { if (!arbitrer(modif, central = true, null)) appliquer(modif) }
+
+    /** Vrai si la demande relève d'un arbitre. Une demande illisible est abandonnée. */
+    private fun arbitrer(modif: Modif, central: Boolean, profil: String?): Boolean = synchronized(verrou) {
+        arbitres.find { modif.type in it.ordres }?.let { runCatching { it.trancher(this, central, profil, modif) }; return true }
+        !central && arbitres.any { modif.type in it.proteges }
+    }
+
+    private fun appliquer(modif: Modif): Unit = synchronized(verrou) {
         val ancien = etat.value[modif.cle]
         // Les destinataires sont fixés à la création : une donnée privée ne s'ouvre pas ensuite à d'autres.
         val nouveau = (if (ancien == null) modif else modif.copy(champs = modif.champs - ENTRE)).appliquerA(ancien)
@@ -160,7 +184,7 @@ class Central(
             }
             val reception = Reception(fichiers)
             while (true) when (val m = canal.lire()) {
-                is Message.Envoi -> { if (etat.value[m.modif.cle]?.visiblePar(client.profil) != false) modifier(m.modif); client.file.add(Message.Recu(m.modif.op)) }
+                is Message.Envoi -> { if (!arbitrer(m.modif, central = false, client.profil) && etat.value[m.modif.cle]?.visiblePar(client.profil) != false) appliquer(m.modif); client.file.add(Message.Recu(m.modif.op)) }
                 is Message.Piece -> reception.recevoir(m)?.let { client.file.add(Message.FichierRecu(it)); distribuer(it) }
                 // L'écran central inscrit lui-même l'origine : un appareil ne peut pas se faire passer pour un autre.
                 is Message.Direct -> relayer(m.copy(de = client.appareil))
@@ -191,8 +215,8 @@ class Central(
     companion object {
         const val PORT = 47810
         const val ID = "central"
-        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. */
-        internal const val VERSION = 4
+        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. 5 : jeux arbitrés. */
+        internal const val VERSION = 5
         const val DUREE_CODE = 10 * 60_000L
         internal const val SILENCE = 130_000
         private const val RYTHME = 50L

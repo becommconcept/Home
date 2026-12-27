@@ -8,7 +8,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import maison.regles.Alertes
+import maison.regles.ArbitreNaval
+import maison.regles.ConfigNavale
 import maison.regles.Coup
+import maison.regles.Naval
+import maison.regles.OrdreNaval
 import maison.regles.Echecs
 import maison.regles.Taches
 import maison.socle.Central
@@ -85,6 +89,18 @@ class AvisTest {
         systeme.cancel(Avis.ID_ECHECS); avis.examiner(); assertNull(avis(Avis.ID_ECHECS))
         Echecs.jouer(foyer, id, Coup.lire("e7e5")!!, maintenant); suite(); Echecs.jouer(foyer, id, Coup.lire("g1f3")!!, maintenant); suite(); assertEquals("Prénom 2 a joué Cf3.", texte(Avis.ID_ECHECS))
         Echecs.jouer(foyer, id, Coup.lire("b8c6")!!, maintenant); suite(); assertNull(avis(Avis.ID_ECHECS))
+    }
+
+    @Test fun `a la bataille navale une notification par invitation, placement et tour`() {
+        val arbitre = ArbitreNaval(kotlin.random.Random(1)) { maintenant }
+        fun ordre(qui: String, o: OrdreNaval) { arbitre.trancher(foyer, false, qui, maison.socle.Modif("o", Naval.ORDRE, "o", mapOf("contenu" to maison.socle.json.encodeToJsonElement(OrdreNaval.serializer(), o)))); suite() }
+        suite(); ordre("2", OrdreNaval.Creer("p", ConfigNavale(flotte = listOf(2)))); assertEquals("Prénom 2 vous propose une partie.", texte(Avis.ID_NAVAL))
+        ordre("1", OrdreNaval.Rejoindre("p")); assertNull(avis(Avis.ID_NAVAL)); ordre("2", OrdreNaval.Lancer("p", 1)); assertEquals("Placez votre flotte.", texte(Avis.ID_NAVAL))
+        ordre("1", OrdreNaval.Placer("p", 2, listOf(listOf(0, 1)))); assertNull(avis(Avis.ID_NAVAL)); ordre("2", OrdreNaval.Placer("p", 2, listOf(listOf(0, 1))))
+        fun p() = Naval.partie(foyer.docs.value, "p")!!
+        if (p().actif == "2") ordre("2", OrdreNaval.Tirer("p", 2, p().coup, 143)); assertEquals("À vous de tirer.", texte(Avis.ID_NAVAL))
+        // Le second tir du même tour n'est pas annoncé de nouveau.
+        systeme.cancel(Avis.ID_NAVAL); ordre("1", OrdreNaval.Tirer("p", 2, p().coup, 0)); assertEquals("1", p().actif); assertNull(avis(Avis.ID_NAVAL))
     }
 
     @Test fun `la nuit le message est discret et le rappel attend le matin`() {

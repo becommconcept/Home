@@ -28,6 +28,10 @@ La musique est celle du lecteur ouvert sur l'écran central, commandé par sa se
 
 L'écran central est le seul à parler aux appareils et aux services (`socle/.../services`) ; les téléphones lui envoient leurs demandes. Les robots iRobot sont commandés par le Wi-Fi local, la tondeuse Stiga et la borne Ohme par le service de leur application. Aucune de ces liaisons n'est officielle. Leur fonctionnement a été compris grâce aux projets roombapy, roombapy-prime, stiga-api et stiga_lawn_mower_hacs.
 
+## Jeux
+
+Les échecs partagent la liste des coups. La bataille navale cache les flottes : l'écran central arbitre seul la partie et ne donne à chaque téléphone que ce qu'il a le droit de voir. Voir [bataille-navale.md](bataille-navale.md).
+
 ## Ajouter un module
 
 1. Déclarer un `Module` (identifiant, nom, onglet, types de données, rôles).

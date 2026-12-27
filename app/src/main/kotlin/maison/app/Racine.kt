@@ -43,11 +43,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.delay
+import maison.app.modules.NavalApp
 import maison.app.modules.degres
 import maison.app.modules.enMs
 import maison.regles.Alertes
 import maison.regles.Ciel
 import maison.regles.Meteos
+import maison.regles.Naval
+import maison.regles.PhaseNavale
 import maison.regles.Reglages as ReglagesMaison
 import maison.socle.Central
 import maison.socle.Lien
@@ -64,6 +67,7 @@ private fun Onglet.entree() = when (this) {
     Onglet.AGENDA -> Entree(name, "Agenda", R.drawable.ic_agenda)
     Onglet.TACHES -> Entree(name, "Tâches", R.drawable.ic_taches)
     Onglet.LOISIRS -> Entree(name, "Loisirs", R.drawable.ic_loisirs)
+    Onglet.JEUX -> Entree(name, "Jeux", R.drawable.ic_jeux)
 }
 
 @Composable
@@ -85,6 +89,13 @@ fun Racine(app: Maison, noeud: Noeud) {
         val geste by app.geste.collectAsState()
         val minutes = ReglagesMaison.veille(docs).minutes
         var veille by remember { mutableLongStateOf(0) }
+        // Une partie lancée depuis un téléphone s'affiche d'elle-même, sauf si quelqu'un se sert de l'écran à cet instant.
+        val lancees = remember(docs) { Naval.parties(docs).filter { it.phase == PhaseNavale.PLACEMENT }.map { "${it.id} ${it.version}" }.toSet() }
+        var connues by remember { mutableStateOf(lancees) }
+        LaunchedEffect(lancees) {
+            val neuve = (lancees - connues).firstOrNull(); connues = lancees
+            if (neuve != null && NavalApp.module.id !in coupes && System.nanoTime() - app.geste.value > 20_000_000_000L) { app.toucher(); app.avis.ouvrir("${NavalApp.module.id}/${neuve.substringBefore(' ')}") }
+        }
         LaunchedEffect(geste, minutes) { veille = 0; if (minutes > 0) { delay(minutes * 60_000L); veille = System.currentTimeMillis() } }
         if (veille > 0) return CompositionLocalProvider(LocalTemps provides temps(x)) { Veille(x, veille) { app.toucher() } }
     }
@@ -109,6 +120,8 @@ private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: Str
     val retour = { page = if (module != null && interieure != null) module.module.id else module?.let { m -> m.module.onglet.name.takeIf { o -> plusieurs(modules, o) } } ?: ACCUEIL }
     BackHandler(page != ACCUEIL) { retour() }
     if (page == REGLAGES) return reglages { page = ACCUEIL }
+    val dedans = Interieure(interieure, retour, lien == Lien.CONNECTE) { page = "${module?.module?.id}/$it" }
+    if (module?.pleinEcran == true) return CompositionLocalProvider(LocalInterieure provides dedans) { module.Ecran(x) }
 
     val onglet = module?.module?.onglet?.name ?: page
     Column(Modifier.fillMaxSize().background(c.fond).navigationBarsPadding().imePadding()) {
@@ -117,7 +130,7 @@ private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: Str
             module != null -> {
                 Entete(module.titre(x, interieure), retour = retour)
                 Hors(lien)
-                Column(marge) { CompositionLocalProvider(LocalInterieure provides Interieure(interieure) { page = "${module.module.id}/$it" }) { module.Ecran(x) } }
+                Column(marge) { CompositionLocalProvider(LocalInterieure provides dedans) { module.Ecran(x) } }
             }
             page == ACCUEIL -> Accueil(x, modules, lien) { page = it }
             else -> {
@@ -219,18 +232,20 @@ private fun Alerte(texte: String) =
 @Composable
 private fun Barre(entrees: List<Entree>, choisi: String, ouvrir: (String) -> Unit) = Row(
     Modifier.fillMaxWidth().padding(horizontal = d(40, 14), vertical = d(18, 10)).clip(RoundedCornerShape(d(50, 24))).background(c.carte.copy(alpha = .6f)).padding(d(8, 5)),
-    Arrangement.spacedBy(d(6, 4)),
+    Arrangement.spacedBy(d(6, if (entrees.size > 6) 1 else 4)),
 ) {
+    // Au-delà de six onglets, le nom passe sous l'icône sur l'écran central et rétrécit sur un téléphone.
+    val serre = entrees.size > 6
     entrees.forEach { e ->
         val actif = e.id == choisi
         val encre = if (actif) c.surFort else c.discret
         val forme = if (grand) CircleShape else RoundedCornerShape(d(42, 18))
         val base = Modifier.weight(1f).heightIn(min = d(88, 54)).clip(forme).background(if (actif) c.fort else Color.Transparent)
             .selectable(actif, role = RoleAcces.Tab) { ouvrir(e.id) }
-        if (grand) Row(base, Arrangement.spacedBy(d(12, 0), Alignment.CenterHorizontally), Alignment.CenterVertically) {
+        if (grand && !serre) Row(base, Arrangement.spacedBy(d(12, 0), Alignment.CenterHorizontally), Alignment.CenterVertically) {
             Icone(e.icone, d(36, 0), couleur = encre); Texte(e.nom, t(28, 0), graisse = 700, couleur = encre, lignes = 1)
         } else Column(base, Arrangement.Center, Alignment.CenterHorizontally) {
-            Icone(e.icone, d(0, 22), couleur = encre); Texte(e.nom, t(0, 13), graisse = 700, couleur = encre, lignes = 1)
+            Icone(e.icone, d(34, 22), couleur = encre); Texte(e.nom, t(25, if (serre) 11 else 13), graisse = 700, couleur = encre, lignes = 1)
         }
     }
 }

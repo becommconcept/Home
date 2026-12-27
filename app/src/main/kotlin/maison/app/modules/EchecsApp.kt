@@ -68,7 +68,7 @@ import maison.socle.Role
 /** Échecs à deux, face à face sur l'écran central ou chacun sur son appareil. */
 @OptIn(ExperimentalLayoutApi::class)
 object EchecsApp : ModuleApp {
-    override val module = Module("echecs", "Échecs", Onglet.LOISIRS, setOf(Echecs.TYPE))
+    override val module = Module("echecs", "Échecs", Onglet.JEUX, setOf(Echecs.TYPE))
     override val icone = R.drawable.ic_echecs
 
     private fun enCours(x: Contexte) = Echecs.parties(x.docs).filter { it.fin == null && (x.role == Role.CENTRAL || x.moi in listOf(it.blancs, it.noirs)) }

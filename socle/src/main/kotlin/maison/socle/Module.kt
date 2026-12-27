@@ -3,7 +3,7 @@ package maison.socle
 /** Rôle d'un appareil. Le même programme est installé partout ; seul le rôle change. */
 enum class Role { CENTRAL, TELEPHONE }
 
-enum class Onglet { MAISON, FAMILLE, AGENDA, TACHES, LOISIRS }
+enum class Onglet { MAISON, FAMILLE, AGENDA, TACHES, LOISIRS, JEUX }
 
 /**
  * Une fonctionnalité. Un module déclare les types de données qu'il partage et les rôles où il existe ;

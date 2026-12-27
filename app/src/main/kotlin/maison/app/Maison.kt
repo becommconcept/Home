@@ -7,11 +7,22 @@ import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import maison.regles.Agendas
+import maison.regles.ArbitreNaval
 import maison.regles.Distance
+import maison.regles.Naval
+import maison.regles.OrdreNaval
+import maison.regles.PhaseNavale
 import maison.socle.Adresse
 import maison.socle.Central
 import maison.socle.Noeud
@@ -112,14 +123,25 @@ class Maison : Application() {
     }
 
     private fun demarrerCentral() {
-        val n = Central(dossierCentral)
+        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval()))
         _noeud.value = n
         minuterie.suivre(n)
+        chronometrer(n)
         telephonie.suivre(n)
         connexions = Connexions(this, n)
         platine = Platine(this, n)
         decouverte.annoncer(n.port)
         internet.demarrer()
+    }
+
+    /** Arrête une bataille navale chronométrée à l'heure prévue, même si personne ne joue. */
+    private fun chronometrer(n: Central) = CoroutineScope(Dispatchers.Default).launch {
+        n.docs.map { docs -> Naval.parties(docs).filter { it.phase == PhaseNavale.COMBAT && it.finPrevue != null }.minByOrNull { it.finPrevue!! }?.let { it.id to it.finPrevue!! } }
+            .distinctUntilChanged().collectLatest { prochaine ->
+                val (id, fin) = prochaine ?: return@collectLatest
+                delay((fin - System.currentTimeMillis()).coerceAtLeast(0) + 50)
+                Naval.demander(n, OrdreNaval.Echeance(id))
+            }
     }
 
     private fun demarrerTelephone() {

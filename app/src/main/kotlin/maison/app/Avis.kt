@@ -23,11 +23,14 @@ import kotlinx.coroutines.launch
 import maison.app.modules.ArriveesApp
 import maison.app.modules.EchecsApp
 import maison.app.modules.MessagesApp
+import maison.app.modules.NavalApp
 import maison.app.modules.TachesApp
 import maison.regles.Alertes
 import maison.regles.Arrivees
 import maison.regles.Conversation
 import maison.regles.Echecs
+import maison.regles.Naval
+import maison.regles.PhaseNavale
 import maison.regles.ReglageAvis
 import maison.regles.Retours
 import maison.regles.SuiviMessages
@@ -134,6 +137,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         alerter(x, r, maintenant, zone)
         suggerer(x, r, maintenant, zone)
         if (EchecsApp in modules) inviterAJouer(x, r, maintenant, zone)
+        if (NavalApp in modules) appelerAuCombat(x, r, maintenant, zone)
 
         val attente = modules.flatMap { it.attente(x) }
         rappeler(attente, r, maintenant, zone)
@@ -182,6 +186,27 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
             ID_ECHECS, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, EchecsApp.module.id, "Échecs : à vous de jouer",
             listOf(if (p.coups.isEmpty()) "$autre vous propose une partie." else "$autre a joué ${p.notation().last()}."),
         )
+    }
+
+    /** Bataille navale : une notification par partie à rejoindre, par flotte à placer et par tour de tir. */
+    private fun appelerAuCombat(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        val moi = x.moi ?: return
+        val attendues = Naval.parties(x.docs).mapNotNull { p ->
+            when {
+                p.phase == PhaseNavale.SALON && p.joueur(moi) == null && maintenant - p.quand < 3_600_000L -> Triple("${p.id} salon", p, if (p.createur == null) "Une partie s’ouvre sur l’écran central." else "${x.nom(p.createur!!)} vous propose une partie.")
+                p.phase == PhaseNavale.PLACEMENT && p.joueur(moi)?.pret == false -> Triple("${p.id} ${p.version}", p, "Placez votre flotte.")
+                p.actif == moi -> Triple("${p.id} ${p.version} ${p.manche}", p, "À vous de tirer.")
+                else -> null
+            }
+        }
+        val cles = attendues.map { it.first }.toSet()
+        val connues = prefs.getStringSet("naval", emptySet()).orEmpty()
+        if (cles == connues) return
+        prefs.edit().putStringSet("naval", cles).apply()
+        if (cles.isEmpty()) systeme.cancel(ID_NAVAL)
+        val (_, p, texte) = attendues.firstOrNull { it.first !in connues } ?: return
+        if (!r.messages || devant && page?.substringBefore('/') == NavalApp.module.id) return
+        notifier(ID_NAVAL, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, "${NavalApp.module.id}/${p.id}", "Bataille navale ${p.code}", listOf(texte))
     }
 
     fun repondre(action: String) {
@@ -260,6 +285,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         internal const val ID_ALERTE = 12
         internal const val ID_RETOUR = 13
         internal const val ID_ECHECS = 14
+        internal const val ID_NAVAL = 15
         internal const val ACCEPTER = "accepter"
         internal const val REFUSER = "refuser"
         internal const val ALERTES = "alertes"
