@@ -59,7 +59,7 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
             // Une demande restée bloquée hors ligne ne part pas des heures plus tard.
             val erreur = if (abs(maintenant - d.nombre("quand")) > Commandes.VALABLE) "La demande est arrivée trop tard. Refaites-la si besoin."
             else runCatching { if (d.texte("action") != ACTUALISER) executer(d.texte("action"), d.nombre("valeur").toInt().takeIf { d.a("valeur") }) }
-                .exceptionOrNull()?.let { "$nom n’a pas accepté la demande." }
+                .exceptionOrNull()?.let { "$nom : la demande n’a pas abouti. ${expliquer(it).trimEnd('.').replaceFirstChar { c -> c.uppercase() }}." }
             noeud.supprimer(Commandes.TYPE, d.id)
             if (erreur != etat()?.texte("erreur")?.ifEmpty { null }) noeud.ecrire(TYPE, id, "erreur" to erreur)
         }

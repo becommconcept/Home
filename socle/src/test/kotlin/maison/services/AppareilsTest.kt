@@ -131,7 +131,7 @@ class AppareilsTest {
             if (muette || sujet.endsWith("/ACK")) return@servir
             assertEquals("AA:BB:CC:DD:EE:FF/CMD_ROBOT", sujet); val m = Compact.lire(o); val ordre = Compact.entier(m, 1)!!; assertEquals(ordre, Compact.entier(m, 3))
             if (ordre == 28) { assertEquals(1, Compact.entier(Compact.groupe(m, 2)!!, 1)); a.dire("AA:BB:CC:DD:EE:FF/LOG/STATUS", Compact.ecrire(1 to 1, 3 to genre, 10 to Compact.ecrire(1 to cause), 13 to if (genre == 4) 1 else 0, 17 to Compact.ecrire(1 to 5000, 2 to 88), 18 to Compact.ecrire(1 to 2, 2 to 40, 3 to 15))) }
-            else { ordres += ordre; genre = mapOf(1 to 1, 0 to 0, 4 to 2)[ordre]!!; a.dire("CMD_ROBOT_ACK/AA:BB:CC:DD:EE:FF", Compact.ecrire(1 to ordre, 2 to accepte), 2) }
+            else { ordres += ordre; if (accepte == 1) genre = mapOf(1 to 1, 0 to 0, 4 to 2)[ordre]!!; a.dire("CMD_ROBOT_ACK/AA:BB:CC:DD:EE:FF", Compact.ecrire(1 to ordre, 2 to accepte), 2) }
         } }
         val reseau = Reseau { r -> when {
             "verifyPassword" in r.url -> if ("password=bon" in r.corps!!) Reponse(200, """{"idToken":"j1","refreshToken":"r1"}""") else Reponse(400, "{}")
@@ -148,7 +148,10 @@ class AppareilsTest {
         demander(Stiga.LANCER); assertEquals("tonte", doc().texte("etat")); assertEquals(40, doc().nombre("avancement")); demander(Stiga.ARRETER); assertEquals("attente", doc().texte("etat")); demander(Stiga.RENTRER); assertEquals("retour", doc().texte("etat")); assertEquals(listOf(1, 0, 4), ordres.toList())
         genre = 6; cause = 0x1B0; maintenant += 3_600_000; accepte = 1; demander(Service.ACTUALISER)
         assertEquals("Tondeuse : elle est soulevée.", Alertes.actives(n.docs.value).single().texte("texte"))
-        genre = 255; accepte = 0; demander(Stiga.LANCER); assertTrue(doc().texte("erreur").isNotEmpty())
+        genre = 255; accepte = 0; demander(Stiga.LANCER); assertTrue("La tondeuse a refusé : elle est soulevée." in doc().texte("erreur"), doc().texte("erreur"))
+        genre = 252; demander(Stiga.LANCER); assertTrue("démarrée sur place" in doc().texte("erreur")); assertEquals("bloquee", doc().texte("etat")); assertTrue("Dernière demande : lancer, sans succès" in t.essayer().last())
+        genre = 24; cause = 0; demander(Stiga.LANCER); assertTrue("réponse 0, état 24" in doc().texte("erreur"), doc().texte("erreur"))
+        muette = true; demander(Stiga.LANCER); assertTrue("hivernage" in doc().texte("erreur"), doc().texte("erreur")); muette = false
         s.oublier(); assertTrue(Alertes.actives(n.docs.value).isEmpty()); assertFalse(t.relie)
     }
 
@@ -171,7 +174,7 @@ class AppareilsTest {
         assertEquals("retour", t.commander(Stiga.ARRETER).etat); assertEquals("retour", t.commander(Stiga.RENTRER).etat); assertEquals(listOf("startsession", "endsession", "endsession"), demandes); assertEquals(2, hotes.size)
         action = "BLOCKED"; assertEquals("elle demande votre aide", t.lire().panne); parle = false; assertEquals("muette", t.lire().etat)
         code = 503; val e = assertFailsWith<Panne> { t.lire() }.message!!; assertTrue("503" in e && "broker2" in e, e)
-        code = 200; parle = true; val essai = t.essayer(); assertEquals(4, essai.size); assertTrue("A 750" in essai[0] && "la tondeuse répond" in essai[3]); assertFalse(essai.any { "AABB" in it || "abcd" in it })
+        code = 200; parle = true; val essai = t.essayer(); assertEquals(5, essai.size); assertTrue("rentrer, acceptée" in essai[4]); assertTrue("A 750" in essai[0] && "la tondeuse répond" in essai[3]); assertFalse(essai.any { "AABB" in it || "abcd" in it })
         // Connectée mais sans réponse de la tondeuse, puis liste complète indisponible.
         muette = true; maintenant += 3_700_000; action = "7"; assertEquals("attente", t.lire().etat)
         liste = false; t.relier("a", "b"); hotes.clear(); assertEquals("Jardin", t.lire().nom); assertTrue(hotes.isEmpty())

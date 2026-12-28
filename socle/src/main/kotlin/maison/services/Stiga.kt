@@ -50,7 +50,7 @@ internal object Compact {
     fun groupe(m: Map<Int, Any>, n: Int) = (m[n] as? ByteArray)?.let { runCatching { lire(it) }.getOrNull() }
 }
 
-data class EtatTondeuse(val nom: String, val etat: String, val batterie: Int? = null, val panne: String? = null, val zone: Int? = null, val avancement: Int? = null, val total: Int? = null)
+data class EtatTondeuse(val nom: String, val etat: String, val batterie: Int? = null, val panne: String? = null, val zone: Int? = null, val avancement: Int? = null, val total: Int? = null, val genre: Int? = null)
 
 /**
  * Tondeuse Stiga de la série A, par le service de son application. Il n'est pas public : il peut changer sans prévenir.
@@ -69,7 +69,7 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
     private class Machine(val id: String?, val adresse: String?, val nom: String, val serveur: String, val hiberne: Boolean, val modele: String)
 
     /** Réponse claire de la tondeuse : inutile d'essayer un autre chemin. */
-    private class Refusee : IOException("La tondeuse a refusé")
+    private class Refusee(raison: String) : IOException("La tondeuse a refusé : $raison")
 
     private var jeton: String? = null
     private var recu = 0L
@@ -104,21 +104,29 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
         return parDeuxVoies(t, { direct(t) { m -> demanderEtat(m, t) } }) { etatParService(t) } ?: EtatTondeuse(t.nom, if (t.hiberne) HIVER else MUETTE)
     }
 
-    fun commander(action: String): EtatTondeuse {
+    /** Résultat de la dernière demande, à montrer avec l'essai de la liaison. */
+    @Volatile private var derniere: String? = null
+
+    fun commander(action: String): EtatTondeuse = try { demander(action).also { derniere = "$action, acceptée (${it.etat})" } } catch (e: IOException) { derniere = "$action, sans succès. ${expliquer(e)}"; throw e }
+
+    private fun demander(action: String): EtatTondeuse {
         val t = machine()
         val ordre = when (action) { LANCER -> 1; ARRETER -> 0; RENTRER -> 4; else -> throw IOException("Demande inconnue") }
         return parDeuxVoies(t, {
             direct(t) { m ->
                 m.publier("${t.adresse}/CMD_ROBOT", Compact.ecrire(1 to ordre, 3 to ordre), sur = true)
-                val accord = attendre(m, "CMD_ROBOT_ACK/${t.adresse}", 12_000) { a -> if ((Compact.entier(a, 1) ?: 0) != ordre) null else (Compact.entier(a, 2) == 1) }
-                if (accord == false) throw Refusee()
+                val accord = attendre(m, "CMD_ROBOT_ACK/${t.adresse}", 12_000) { a -> if ((Compact.entier(a, 1) ?: 0) != ordre) null else Compact.entier(a, 2) ?: 0 }
+                if (accord != null && accord != 1) {
+                    val e = runCatching { demanderEtat(m, t) }.getOrNull()
+                    throw Refusee(e?.panne ?: "réponse $accord, état ${e?.genre ?: "inconnu"}")
+                }
                 if (accord == null) null else {
                     // Le temps qu'elle change d'état. La demande est acceptée, même si l'état tarde.
                     m.lire(2_000)
                     demanderEtat(m, t) ?: EtatTondeuse(t.nom, ATTENDU.getValue(action))
                 }
             }
-        }) { commanderParService(t, action) } ?: throw IOException("La tondeuse ne répond pas")
+        }) { commanderParService(t, action) } ?: throw Panne(if (t.hiberne) "La tondeuse est en hivernage. Réveillez-la d’abord dans l’application STIGA.GO" else "La tondeuse ne répond pas. Vérifiez qu’elle est allumée et reliée à Internet")
     }
 
     /**
@@ -218,6 +226,7 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
         fun noter(quoi: String, lire: () -> EtatTondeuse?) = add("$quoi : " + try { lire()?.let { "la tondeuse répond (${it.etat}${it.batterie?.let { b -> ", batterie $b %" }.orEmpty()})" } ?: "relié, mais la tondeuse ne répond pas" } catch (e: IOException) { e.message })
         if (t.adresse == null) add("Liaison directe : adresse de la tondeuse absente du compte") else serveurs(t).forEach { s -> noter("Liaison directe, $s") { converser(t, s) { m -> demanderEtat(m, t) } } }
         if (t.id == null) add("Service en ligne : identifiant de la tondeuse absent du compte") else noter("Service en ligne") { etatParService(t) }
+        derniere?.let { add("Dernière demande : $it") }
     }
 
     private fun api(methode: String, chemin: String): Reponse {
@@ -300,13 +309,15 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
                 2, 13 -> RETOUR
                 3 -> CHARGE
                 4 -> BASE
-                6, 8 -> BLOQUEE
+                // 252 : elle attend d'être démarrée sur place, par exemple après une coupure.
+                6, 8, 252 -> BLOQUEE
                 5, 18, 20, 25, 27, 28, 29, 30 -> PREPARE
                 255 -> if (passager) PREPARE else if (base) BASE else BLOQUEE
                 else -> if (base) BASE else ATTENTE
             }
             val panne = when {
                 genre == 8 -> "le capot est ouvert"
+                genre == 252 -> "elle demande à être démarrée sur place"
                 etat != BLOQUEE && (Compact.entier(e, 12) ?: 0) == 0 -> null
                 else -> when (cause) {
                     0x64 -> "la batterie est trop faible"
@@ -328,7 +339,7 @@ class Stiga(private val coffre: Coffre, private val reseau: Reseau, private val 
             val tonte = Compact.groupe(e, 18)
             return EtatTondeuse(
                 nom, etat, Compact.groupe(e, 17)?.let { Compact.entier(it, 2) ?: 0 }?.coerceIn(0, 100), panne,
-                tonte?.let { Compact.entier(it, 1) }, tonte?.let { Compact.entier(it, 2) }?.takeIf { it in 0..100 }, tonte?.let { Compact.entier(it, 3) }?.takeIf { it in 0..100 },
+                tonte?.let { Compact.entier(it, 1) }, tonte?.let { Compact.entier(it, 2) }?.takeIf { it in 0..100 }, tonte?.let { Compact.entier(it, 3) }?.takeIf { it in 0..100 }, genre,
             )
         }
     }
