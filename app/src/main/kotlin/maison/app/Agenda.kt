@@ -228,7 +228,7 @@ fun PartageAgenda(agendas: List<AgendaTelephone.Agenda>, depart: Set<Long>, cach
         }
         Titre("Ce que la maison voit")
         Coche(cache, { cache = it; change(choisis, it) }, Modifier.fillMaxWidth()) { Corps("Seulement « Occupé »"); Note("Les titres et les lieux restent sur ce téléphone.") }
-        Note("Les ${Agendas.JOURS} prochains jours sont partagés et mis à jour tout seuls. Décocher un agenda le retire de la maison.")
+        Note("Les rendez-vous de l’année qui vient sont partagés et mis à jour tout seuls. Décocher un agenda le retire de la maison.")
         Bouton("Terminé", Modifier.fillMaxWidth(), fort = true, clic = fermer)
         Espace(20, 12)
     }

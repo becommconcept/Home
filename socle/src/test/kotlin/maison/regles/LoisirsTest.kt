@@ -24,6 +24,17 @@ class LoisirsTest {
 
     @AfterTest fun ranger() { n.fermer(); dossier.deleteRecursively() }
 
+    @Test fun `jours occupes sur un an`() {
+        val e = Agendas.Evenement("Séjour", ms(0), ms(0, date = samedi.plusDays(3)), true)
+        fun jours(vararg l: Agendas.Evenement) = Agendas.occupes(l.toList(), samedi, samedi.plusYears(1), zone).sorted()
+        assertEquals(listOf(samedi, samedi.plusDays(1), samedi.plusDays(2)), jours(e))
+        assertEquals(listOf(samedi), jours(e.copy(debut = ms(20, date = samedi.minusDays(2)), fin = ms(9), entier = false)))
+        assertEquals(listOf(samedi), jours(e.copy(debut = ms(9), fin = ms(9)))); assertEquals(emptyList(), jours(e.copy(debut = ms(9, date = samedi.plusYears(1)), fin = ms(10, date = samedi.plusYears(1)))))
+        // Le partage relu suit bien les changements.
+        Agendas.partager(n, "1", listOf(e), false); assertEquals("Séjour", Agendas.tous(docs).single().titre); assertEquals("Séjour", Agendas.tous(docs).single().titre)
+        Agendas.partager(n, "1", listOf(e.copy(titre = "Voyage")), false); assertEquals("Voyage", Agendas.tous(docs).single().titre)
+    }
+
     @Test fun `agenda partage par un telephone et rendez-vous communs`() {
         val dentiste = Agendas.Evenement("Dentiste", ms(17), ms(18), lieu = "Centre")
         Agendas.partager(n, "1", listOf(dentiste, dentiste.copy(titre = "Vacances", debut = ms(0), fin = ms(0, date = samedi.plusDays(3)), entier = true)), false)

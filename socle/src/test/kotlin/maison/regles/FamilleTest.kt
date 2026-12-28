@@ -7,6 +7,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import maison.socle.Central
 import maison.socle.deType
@@ -66,6 +67,23 @@ class FamilleTest {
         Presences.changerJour(n, null, 1)
         assertEquals(1, Presences.periode(docs, l1.plusWeeks(1)).debut.dayOfWeek.value); assertEquals(7, Presences.periode(docs, l1).debut.dayOfWeek.value)
         assertEquals(5, Presences.suivantes(docs, samedi, 5).size)
+    }
+
+    @Test fun `couleur des enfants dans l agenda`() {
+        n.ecrire("profil", "e", "enfant" to true); n.ecrire("profil", "f", "enfant" to true); n.ecrire("profil", "a", "nom" to "A")
+        val profils = docs.deType("profil")
+        assertNull(Presences.enfants(docs, profils))
+        Presences.creer(n, samedi, la = true)
+        assertNull(Presences.enfants(docs, profils.filter { it.id == "a" }))
+        fun le(d: LocalDate, vararg qui: String) = Presences.enfants(docs, profils.filter { it.id in qui })!!(d)
+        assertEquals(Presences.Enfants(true, true), le(samedi, "e", "f")); assertEquals(Presences.Enfants(true, false), le(vendredi.plusWeeks(1), "e", "f"))
+        assertEquals(Presences.Enfants(false, false), le(vendredi.plusDays(8), "e", "f")); assertEquals(Presences.Enfants(false, true), le(vendredi.plusWeeks(2), "e", "f"))
+        // Un seul enfant absent : l'autre est toujours à la maison.
+        Presences.noterAbsence(n, "e", samedi, samedi)
+        assertEquals(Presences.Enfants(true, true), le(samedi, "e", "f")); assertEquals(Presences.Enfants(false, false), le(samedi, "e"))
+        // Deux semaines de suite à la maison : pas d'échange ce vendredi-là.
+        Presences.changer(n, Presences.du(docs, vendredi.plusWeeks(1)).lundi, true, suite = false)
+        assertEquals(Presences.Enfants(true, true), le(vendredi.plusWeeks(1), "e", "f"))
     }
 
     @Test fun `une absence notee l emporte`() {

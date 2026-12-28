@@ -42,6 +42,7 @@ import maison.regles.Conversation
 import maison.services.Actualites
 import maison.services.Autorisation
 import maison.services.Bmw
+import maison.services.CalendrierScolaire
 import maison.services.Coffre
 import maison.services.Commandes
 import maison.services.Internet as InternetDirect
@@ -55,6 +56,7 @@ import maison.services.RobotVu
 import maison.services.Service
 import maison.services.ServiceActualites
 import maison.services.ServiceBmw
+import maison.services.ServiceConges
 import maison.services.ServiceMeteo
 import maison.services.ServiceOhme
 import maison.services.ServiceRobot
@@ -119,6 +121,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     val raccordOhme = Raccord(ohme, { ohme.ohme.relie }, "Ohme ne répond pas. Réessayez dans quelques minutes.", { a, m -> ohme.ohme.relier(a, m) }, { ohme.ohme.motDePasseParMail(it) }) { ohme.ohme.oublier(); ohme.retirer() }
     val raccordStiga = Raccord(stiga, { stiga.stiga.relie }, "Stiga ne répond pas. Réessayez dans quelques minutes.", { a, m -> stiga.stiga.relier(a, m) }, { stiga.stiga.motDePasseParMail(it) }, { stiga.stiga.essayer() }, stiga::oublier)
     private val meteo = ServiceMeteo(central, Meteo(InternetDirect))
+    private val conges = ServiceConges(central, CalendrierScolaire(InternetDirect))
     private val actualites = ServiceActualites(central, Actualites(InternetDirect))
 
     init {
@@ -126,6 +129,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
         // Séparés : un service lent ne retarde pas l'autre.
         suivre(verrouBmw) { _bmw.value = _bmw.value.copy(relie = bmw.bmw.relie, probleme = bmw.probleme); bmw.tour() }
         suivre(Mutex()) { meteo.tour() }
+        suivre(Mutex()) { conges.tour() }
         suivre(Mutex()) { actualites.tour() }
         raccordOhme.demarrer(); raccordStiga.demarrer()
         portee.launch { verrouRobots.withLock { suivreRobots() } }

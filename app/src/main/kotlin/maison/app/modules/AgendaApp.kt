@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -32,12 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import java.time.Instant
@@ -48,7 +45,6 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import maison.app.defile
 import maison.app.Bouton
-import maison.app.BoutonRond
 import maison.app.Calendrier
 import maison.app.Carte
 import maison.app.Champ
@@ -75,6 +71,8 @@ import maison.app.d
 import maison.app.t
 import maison.regles.Agendas
 import maison.regles.Arrivees
+import maison.regles.Conges
+import maison.regles.Presences
 import maison.socle.Cle
 import maison.socle.Module
 import maison.socle.Onglet
@@ -102,7 +100,6 @@ fun ChoixPersonnes(x: Contexte, choisies: List<String>, tous: String, change: (L
 object AgendaApp : ModuleApp {
     override val module = Module("agenda", "Agenda", Onglet.AGENDA, setOf(Agendas.PARTAGE, Agendas.COMMUN))
     override val icone = R.drawable.ic_agenda
-    private const val JOURS = 30L
     private val zone get() = ZoneId.systemDefault()
 
     private fun qui(x: Contexte, e: Agendas.Evenement) = if (e.qui.isEmpty()) "Toute la maison" else e.qui.joinToString(transform = x::nom)
@@ -136,43 +133,71 @@ object AgendaApp : ModuleApp {
         // Chaque téléphone s'ouvre sur l'agenda de sa personne, l'écran central sur celui de la maison.
         var choisi by rememberSaveable { mutableStateOf(x.moi) }
         val profil = choisi?.takeIf { x.profil(it) != null }
-        var depart by rememberSaveable { mutableStateOf("${x.aujourdhui}") }
-        val debut = maxOf(LocalDate.parse(depart), x.aujourdhui)
+        var enMois by rememberSaveable { mutableStateOf(false) }
+        // Sans choix, le jour affiché reste aujourd'hui, même après minuit.
+        var depart by rememberSaveable { mutableStateOf<String?>(null) }
+        val debut = maxOf(depart?.let(LocalDate::parse) ?: x.aujourdhui, x.aujourdhui.withDayOfMonth(1))
         var touche by remember { mutableIntStateOf(0) }
         if (x.role == Role.CENTRAL && profil != null) LaunchedEffect(profil, touche, page) { if (page == null) { delay(RETOUR); choisi = null } }
         val evenements = remember(x.docs) { Agendas.tous(x.docs) }
         if (page == PARTAGE) return ReglagesAgenda(x) { page = null }
-        page?.let { id -> return Rendezvous(x, evenements.find { it.id == id }, profil) { page = null } }
+        page?.let { id -> return Rendezvous(x, evenements.find { it.id == id }, profil, if (enMois) maxOf(debut, x.aujourdhui) else x.aujourdhui) { page = null } }
         val visibles = visibles(x, evenements, profil)
         val contexte = LocalContext.current
         val agenda = (contexte.applicationContext as? Maison)?.agenda?.takeIf { x.role == Role.TELEPHONE }
         val dernier = x.aujourdhui.plusDays(Agendas.JOURS)
-        Column(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); touche++ } } }.verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
+        val jours = remember(x.docs, profil, x.aujourdhui) {
+            val premier = x.aujourdhui.withDayOfMonth(1)
+            // Un enfant voit ses propres semaines, les autres celles des enfants ensemble.
+            val enfants = x.profils.filter { it.id == profil && it.oui("enfant") }.ifEmpty { x.profils }
+            Jours(x.aujourdhui, Presences.enfants(x.docs, enfants), Conges.periodes(x.docs), Agendas.occupes(visibles.filter { profil == null || Agendas.concerne(it, profil) }, premier, premier.plusMonths(13), zone))
+        }
+        val relie = Cle(Agendas.PARTAGE, profil.orEmpty()) in x.docs
+        val google: @Composable () -> Unit = { if (x.role == Role.TELEPHONE && profil == x.moi) Bouton(if (relie) "Réglages de mon agenda Google" else "Relier mon agenda Google", Modifier.fillMaxWidth(), icone = R.drawable.ic_agenda) { page = PARTAGE } }
+        val defilement = rememberScrollState()
+        LaunchedEffect(enMois) { defilement.scrollTo(0) }
+        BackHandler(enMois) { enMois = false }
+        Column(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); touche++ } } }.verticalScroll(defilement), Arrangement.spacedBy(d(18, 10))) {
             OngletsProfils(x, profil) { choisi = it }
-            Semaine(debut, x.aujourdhui, dernier, { jour(x, visibles, it, profil).isNotEmpty() }) { depart = "$it" }
-            Bouton("Ajouter un rendez-vous", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_plus) { page = "" }
-            if (x.role == Role.TELEPHONE && profil == x.moi) Bouton(if (Cle(Agendas.PARTAGE, profil.orEmpty()) in x.docs) "Réglages de mon agenda Google" else "Relier mon agenda Google", Modifier.fillMaxWidth(), icone = R.drawable.ic_agenda) { page = PARTAGE }
-            var vide = true
-            (0 until JOURS).forEach { j ->
-                val date = debut.plusDays(j)
-                val jour = if (date < dernier) jour(x, visibles, date, profil) else emptyList()
-                if (jour.isEmpty()) return@forEach
-                vide = false
-                Espace(10, 4)
-                Titre(nomDate(date, x.aujourdhui))
-                Carte(Modifier.fillMaxWidth()) {
-                    jour.forEachIndexed { i, e ->
-                        if (i > 0) Trait()
-                        Ligne(x, e, date, if (e.id != null) ({ page = e.id }) else if (agenda != null && x.moi in e.qui) ({ agenda.ouvrir(contexte, e.debut) }) else null)
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                AnneeOuMois(enMois) { enMois = it; depart = null }
+                Bouton("Ajouter", icone = R.drawable.ic_plus) { page = "" }
+            }
+            LegendeAgenda(jours)
+            if (!relie) google()
+            if (!enMois) Mosaique(jours) { depart = "$it"; enMois = true }
+            else {
+                GrandMois(jours, debut, dernier) { depart = "$it" }
+                // Le jour choisi, puis les autres jours occupés jusqu'à la fin du mois.
+                generateSequence(debut) { it.plusDays(1) }.takeWhile { it.month == debut.month }.forEach { date ->
+                    val jour = jour(x, visibles, date, profil)
+                    if (jour.isEmpty() && date != debut) return@forEach
+                    Espace(10, 4)
+                    Titre(nomDate(date, x.aujourdhui))
+                    jours[date].texte.takeIf { it.isNotEmpty() }?.let { Note(it.replaceFirstChar { l -> l.uppercase() }) }
+                    if (jour.isEmpty()) Vide("Rien de prévu ce jour-là.")
+                    else Carte(Modifier.fillMaxWidth()) {
+                        jour.forEachIndexed { i, e ->
+                            if (i > 0) Trait()
+                            Ligne(x, e, date, if (e.id != null) ({ page = e.id }) else if (agenda != null && x.moi in e.qui) ({ agenda.ouvrir(contexte, e.debut) }) else null)
+                        }
                     }
                 }
             }
-            if (vide) Vide("Rien de prévu dans les $JOURS jours qui suivent. " + when {
-                profil == null -> "Ajoutez un rendez-vous pour toute la maison."
-                profil == x.moi -> "Reliez votre agenda Google pour le retrouver ici."
-                else -> "${x.nom(profil)} peut relier son agenda Google depuis l’application, sur son téléphone."
-            })
+            if (relie) google()
+            else if (profil != null && profil != x.moi) Note("${x.nom(profil)} peut relier son agenda Google depuis l’application, sur son téléphone.")
             Espace(20, 12)
+        }
+    }
+
+    @Composable
+    private fun AnneeOuMois(mois: Boolean, change: (Boolean) -> Unit) = Row(Modifier.clip(CircleShape).background(c.carte).padding(d(6, 3))) {
+        listOf("Année" to false, "Mois" to true).forEach { (nom, valeur) ->
+            val actif = mois == valeur
+            Box(
+                Modifier.heightIn(min = d(76, 44)).clip(CircleShape).background(if (actif) c.fort else Color.Transparent).selectable(actif, role = Onglets) { if (!actif) change(valeur) }.padding(horizontal = d(36, 20)),
+                Alignment.Center,
+            ) { Texte(nom, t(30, 16), graisse = 700, couleur = if (actif) c.surFort else c.discret) }
         }
     }
 
@@ -195,36 +220,6 @@ object AgendaApp : ModuleApp {
         }
     }
 
-    /** Sept jours à partir du lundi. Un point marque les jours où il y a quelque chose. */
-    @Composable
-    private fun Semaine(debut: LocalDate, aujourdhui: LocalDate, dernier: LocalDate, occupe: (LocalDate) -> Boolean, choisir: (LocalDate) -> Unit) {
-        val lundi = debut.minusDays(debut.dayOfWeek.value - 1L)
-        Carte(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val avant = lundi > aujourdhui; val apres = lundi.plusDays(7) < dernier
-                Box(Modifier.size(d(88, 48))) { if (avant) BoutonRond(R.drawable.ic_retour, "Semaine précédente") { choisir(maxOf(lundi.minusDays(7), aujourdhui)) } }
-                Texte(MOIS.format(debut).replaceFirstChar { it.uppercase() }, t(32, 16), Modifier.weight(1f).wrapContentWidth(), graisse = 700)
-                Box(Modifier.size(d(88, 48)).rotate(180f)) { if (apres) BoutonRond(R.drawable.ic_retour, "Semaine suivante") { choisir(lundi.plusDays(7)) } }
-            }
-            Espace(12, 6)
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(8, 3))) {
-                (0L..6L).forEach { j ->
-                    val date = lundi.plusDays(j); val actif = date == debut; val libre = date in aujourdhui..dernier
-                    val encre = when { actif -> c.surFort; !libre -> c.discret.copy(alpha = .5f); date == aujourdhui -> c.info; else -> c.encre }
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(d(28, 14))).background(if (actif) c.fort else Color.Transparent)
-                            .selectable(actif, libre, Onglets) { choisir(date) }.semantics { contentDescription = JOUR_LONG.format(date) }.padding(vertical = d(12, 7)),
-                        Arrangement.spacedBy(d(4, 2)), Alignment.CenterHorizontally,
-                    ) {
-                        Texte(LETTRE.format(date).take(1).uppercase(), t(24, 12), graisse = 600, couleur = if (actif) encre else c.discret)
-                        Texte("${date.dayOfMonth}", t(36, 17), graisse = 700, couleur = encre)
-                        Box(Modifier.size(d(10, 5)).clip(CircleShape).background(if (libre && occupe(date)) (if (actif) c.surFort else c.info) else Color.Transparent))
-                    }
-                }
-            }
-        }
-    }
-
     @Composable
     private fun Ligne(x: Contexte, e: Agendas.Evenement, date: LocalDate, ouvrir: (() -> Unit)?) = Row(
         Modifier.fillMaxWidth().then(if (ouvrir != null) Modifier.clickable(onClickLabel = if (e.id != null) "Modifier" else "Ouvrir dans l’agenda", role = androidx.compose.ui.semantics.Role.Button, onClick = ouvrir) else Modifier).padding(vertical = d(16, 9)),
@@ -240,7 +235,7 @@ object AgendaApp : ModuleApp {
     }
 
     @Composable
-    private fun Rendezvous(x: Contexte, e: Agendas.Evenement?, profil: String?, fermer: () -> Unit) {
+    private fun Rendezvous(x: Contexte, e: Agendas.Evenement?, profil: String?, propose: LocalDate, fermer: () -> Unit) {
         BackHandler(onBack = fermer)
         fun quand(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone)
         val depart = LocalMaintenant.current.let { it.hour * 60 + 60 }.coerceAtMost(22 * 60)
@@ -248,7 +243,7 @@ object AgendaApp : ModuleApp {
         var lieu by rememberSaveable { mutableStateOf(e?.lieu.orEmpty()) }
         var qui by rememberSaveable { mutableStateOf(e?.qui ?: listOfNotNull(profil)) }
         var entier by rememberSaveable { mutableStateOf(e?.entier == true) }
-        var jour by rememberSaveable { mutableStateOf("${e?.let { quand(it.debut).toLocalDate() } ?: x.aujourdhui}") }
+        var jour by rememberSaveable { mutableStateOf("${e?.let { quand(it.debut).toLocalDate() } ?: propose}") }
         var debut by rememberSaveable { mutableIntStateOf(e?.takeIf { !it.entier }?.let { quand(it.debut).run { hour * 60 + minute } } ?: depart) }
         var fin by rememberSaveable { mutableIntStateOf(e?.takeIf { !it.entier }?.let { quand(it.fin).run { hour * 60 + minute } } ?: (depart + 60)) }
         var choix by rememberSaveable { mutableIntStateOf(0) }
@@ -301,6 +296,4 @@ object AgendaApp : ModuleApp {
     /** L'écran central ne laisse pas un agenda personnel affiché. */
     private const val RETOUR = 60_000L
     private val Onglets = androidx.compose.ui.semantics.Role.Tab
-    private val MOIS = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)
-    private val LETTRE = DateTimeFormatter.ofPattern("EEE", Locale.FRENCH)
 }

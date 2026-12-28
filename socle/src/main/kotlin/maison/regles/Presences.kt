@@ -78,6 +78,19 @@ object Presences {
         return !profil.oui("enfant") || !reglee(docs) || du(docs, date).la
     }
 
+    /** Les enfants à la maison ce jour-là. `avant` diffère de `apres` le jour d'un échange. */
+    data class Enfants(val avant: Boolean, val apres: Boolean)
+
+    /** Présence des enfants jour par jour, ou nul si le calendrier n'est pas réglé. Pour l'agenda d'un enfant, donner lui seul. */
+    fun enfants(docs: Map<Cle, Doc>, profils: List<Doc>): ((LocalDate) -> Enfants)? {
+        val enfants = profils.filter { it.oui("enfant") }
+        if (enfants.isEmpty() || !reglee(docs)) return null
+        // Un an se calcule d'un coup : autant ne pas parcourir toutes les données de la maison à chaque jour.
+        val utiles = docs.filterKeys { it.type == REGLE || it.type == SEMAINE || it.type == ABSENCE }
+        fun la(date: LocalDate) = enfants.any { present(utiles, it, date) }
+        return { date -> la(date).let { ce -> Enfants(if (du(utiles, date).debut == date) la(date.minusDays(1)) else ce, ce) } }
+    }
+
     private fun habituelle(docs: Map<Cle, Doc>, lundi: LocalDate): Boolean {
         val r = docs[CLE] ?: return true
         val depart = runCatching { LocalDate.parse(r.texte("depart")) }.getOrNull() ?: return true

@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -25,8 +27,10 @@ import maison.app.modules.enMs
 import maison.regles.Activites
 import maison.regles.Agendas
 import maison.regles.Arrivees
+import maison.regles.Conges
 import maison.regles.Films
 import maison.regles.Lieu
+import maison.regles.Presences
 import maison.regles.Reglages
 import maison.regles.Repas
 import maison.services.Service
@@ -67,8 +71,8 @@ class EcransLoisirsTest : Ecrans() {
     }
 
     @Test fun telAgenda() {
-        loisirs(); afficher(Role.TELEPHONE, depart = "agenda", quand = samedi.atTime(8, 0)); photo("tel-agenda")
-        regle.onNodeWithText("Ajouter un rendez-vous").performClick()
+        loisirs(); afficher(Role.TELEPHONE, depart = "agenda", quand = samedi.atTime(8, 0)); regle.onNodeWithText("Mois").performClick(); photo("tel-agenda")
+        regle.onNodeWithText("Ajouter").performClick()
         regle.onNodeWithContentDescription("Titre").performTextInput("Garagiste"); photo("tel-rendezvous")
         regle.onNodeWithText("Garder").performScrollTo().performClick()
         docs.deType(Agendas.COMMUN).single { it.texte("titre") == "Garagiste" }.let { assertEquals(ms(9), it.nombre("debut")); assertEquals(listOf("1"), it.liste("qui")) }
@@ -76,12 +80,48 @@ class EcransLoisirsTest : Ecrans() {
         assertEquals(1, docs.deType(Agendas.COMMUN).size)
     }
 
-    @Test @Config(qualifiers = TAB) fun tabAgenda() { loisirs(); afficher(Role.CENTRAL, depart = "agenda", quand = samedi.atTime(8, 0)); photo("tab-agenda")
+    @Test @Config(qualifiers = TAB) fun tabAgenda() { loisirs(); afficher(Role.CENTRAL, depart = "agenda", quand = samedi.atTime(8, 0)); regle.onNodeWithText("Mois").performClick(); photo("tab-agenda")
         // L'écran central ne montre un agenda personnel que sur demande, et revient seul à celui de la maison.
         regle.onNodeWithText("Dentiste").assertDoesNotExist(); regle.onNodeWithText("Repas de famille").assertExists()
-        regle.onNodeWithText(docs[Cle("profil", "1")]!!.texte("nom")).performClick(); regle.waitForIdle(); regle.onNodeWithText("Dentiste").assertExists(); photo("tab-agenda-profil")
+        regle.onNodeWithText(docs[Cle("profil", "1")]!!.texte("nom")).performClick(); regle.onNodeWithText("Dentiste").assertExists(); photo("tab-agenda-profil")
         regle.mainClock.advanceTimeBy(61_000); regle.onNodeWithText("Dentiste").assertDoesNotExist()
     }
+
+    private fun annee() {
+        loisirs(); listOf("3", "4").forEach { central.ecrire("profil", it, "enfant" to true) }
+        Presences.creer(central, samedi, true)
+        central.ecrire(Service.TYPE, Conges.ID, "lu" to ms(8), "periodes" to listOf("2026-12-19;2027-01-04;Vacances de Noël", "2027-02-13;2027-03-01;Vacances d’hiver", "2027-04-10;2027-04-26;Vacances de printemps", "2027-05-07;2027-05-08;Pont de l’Ascension", "2027-07-03;2027-09-02;Vacances d’été", "2027-10-23;2027-11-08;Vacances de la Toussaint"))
+        listOf("2027-01-19" to "Orthodontiste", "2027-03-20" to "Spectacle", "2027-06-12" to "Kermesse", "2027-09-16" to "Réunion de classe").forEach { (j, t) -> LocalDate.parse(j).let { Agendas.creer(central, null, t, ms(17, 0, it), ms(18, 0, it), false, "", listOf("1", "3")) } }
+    }
+
+    @Test fun telAnnee() {
+        annee(); afficher(Role.TELEPHONE, depart = "agenda"); photo("tel-annee")
+        regle.onNodeWithText("Décembre 2026").assertExists(); regle.onNodeWithText("Novembre").performScrollTo().assertExists()
+        regle.onNodeWithText("Mars").performScrollTo().performClick()
+        regle.onNodeWithText("Mars 2027").assertExists(); regle.onNodeWithText("Spectacle").assertExists(); regle.onNodeWithText("Kermesse").assertDoesNotExist(); photo("tel-mois")
+        regle.onNodeWithContentDescription("samedi 20 mars, enfants à la maison, rendez-vous").performScrollTo().performClick(); regle.onNodeWithText("Samedi 20 mars").assertExists()
+        regle.onNodeWithContentDescription("Mois précédent").performScrollTo().performClick(); regle.onNodeWithText("Février 2027").assertExists()
+        regle.onNodeWithContentDescription("samedi 13 février, enfants absents, vacances d’hiver").performClick(); regle.onAllNodesWithText("Enfants absents, vacances d’hiver").onFirst().assertExists()
+        // Un rendez-vous ajouté depuis un jour choisi garde ce jour.
+        regle.onNodeWithText("Ajouter").performScrollTo().performClick(); regle.onNodeWithText("Samedi 13 février").assertExists(); regle.onNodeWithText("Annuler").performScrollTo().performClick()
+        // Un an plus tard, le calendrier s'arrête.
+        repeat(10) { regle.onNodeWithContentDescription("Mois suivant").performClick() }
+        regle.onNodeWithText("Décembre 2027").assertExists(); regle.onNodeWithContentDescription("Mois suivant").assertDoesNotExist()
+        regle.onNodeWithText("Année").performScrollTo().performClick(); regle.onNodeWithText("Mars").assertExists()
+    }
+
+    @Test fun toucherUnJourDeLAnnee() {
+        annee(); afficher(Role.TELEPHONE, depart = "agenda")
+        // Le 19 janvier est le mardi de la quatrième semaine.
+        regle.onNodeWithText("Janvier 2027").performScrollTo()
+        regle.onNodeWithText("Janvier 2027").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 1.5f / 7, height * .45f)) }
+        regle.onNodeWithText("Mardi 19 janvier").assertExists(); regle.onNodeWithText("Orthodontiste").assertExists()
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabAnnee() { annee(); afficher(Role.CENTRAL, depart = "agenda", seul = false); photo("tab-annee"); regle.onNodeWithText("Novembre").assertExists(); regle.onNodeWithText("Mois").performClick(); photo("tab-mois") }
+    @Test @Config(qualifiers = TAB) fun tabAnneeNuit() { annee(); afficher(Role.CENTRAL, true, depart = "agenda", seul = false); photo("tab-annee-nuit") }
+    @Test @Config(qualifiers = "w1080dp-h1920dp-mdpi") fun centralAnnee() { annee(); afficher(Role.CENTRAL, depart = "agenda", seul = false); photo("central-annee") }
+    @Test fun telMoisNuit() { annee(); afficher(Role.TELEPHONE, true, depart = "agenda"); regle.onNodeWithText("Mois").performClick(); photo("tel-mois-nuit") }
 
     @Test fun ecritureAgenda() {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()

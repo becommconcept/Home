@@ -3,6 +3,7 @@ package maison.regles
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import maison.socle.Cle
@@ -21,8 +22,8 @@ object Agendas {
     const val PARTAGE = "agenda"
     const val COMMUN = "evenement"
     /** Jours lus à l'avance dans l'agenda d'un téléphone. */
-    const val JOURS = 60L
-    private const val MAX = 400
+    const val JOURS = 366L
+    private const val MAX = 1_000
 
     /** Un même rendez-vous dans deux agendas n'apparaît qu'une fois. `qui` vide : toute la maison. `fin` est exclue. `id` nul : vient d'un téléphone, à modifier là-bas. */
     @Serializable
@@ -55,9 +56,24 @@ object Agendas {
 
     fun tous(docs: Map<Cle, Doc>): List<Evenement> =
         docs.deType(COMMUN).map { Evenement(it.texte("titre"), it.nombre("debut"), it.nombre("fin"), it.oui("entier"), it.texte("lieu"), it.liste("qui"), it.id) } +
-            docs.deType(PARTAGE).flatMap { d ->
-                (d.champs["evenements"] as? JsonArray).orEmpty().mapNotNull { e -> runCatching { json.decodeFromJsonElement(Evenement.serializer(), e).copy(qui = listOf(d.id), id = null) }.getOrNull() }
-            }.groupBy { it.copy(qui = emptyList()) }.map { (e, memes) -> e.copy(qui = memes.flatMap { it.qui }.distinct()) }
+            docs.deType(PARTAGE).flatMap(::partages).groupBy { it.copy(qui = emptyList()) }.map { (e, memes) -> e.copy(qui = memes.flatMap { it.qui }.distinct()) }
+
+    private val lus = ConcurrentHashMap<String, Pair<JsonArray, List<Evenement>>>()
+    /** Un an de rendez-vous ne se relit que s'il a changé. */
+    private fun partages(d: Doc): List<Evenement> {
+        val brut = d.champs["evenements"] as? JsonArray ?: return emptyList()
+        lus[d.id]?.let { (avant, liste) -> if (avant === brut) return liste }
+        return brut.mapNotNull { e -> runCatching { json.decodeFromJsonElement(Evenement.serializer(), e).copy(qui = listOf(d.id), id = null) }.getOrNull() }.also { lus[d.id] = brut to it }
+    }
+
+    /** Jours où il y a au moins un rendez-vous, de `debut` compris à `fin` exclue. */
+    fun occupes(evenements: List<Evenement>, debut: LocalDate, fin: LocalDate, zone: ZoneId): Set<LocalDate> = buildSet {
+        evenements.forEach { e ->
+            var date = maxOf(Instant.ofEpochMilli(e.debut).atZone(zone).toLocalDate(), debut)
+            val dernier = Instant.ofEpochMilli(maxOf(e.fin - 1, e.debut)).atZone(zone).toLocalDate()
+            while (date <= dernier && date < fin) { add(date); date = date.plusDays(1) }
+        }
+    }
 
     /** Ce que montre l'agenda d'une personne : ses rendez-vous et ceux de toute la maison. */
     fun concerne(e: Evenement, profil: String) = e.qui.isEmpty() || profil in e.qui
