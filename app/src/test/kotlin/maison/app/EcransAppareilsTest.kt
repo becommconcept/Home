@@ -10,6 +10,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,7 +50,7 @@ class EcransAppareilsTest : Ecrans() {
         // Seul le robot posé sur une base qui vide le bac le propose.
         regle.onNodeWithText("Vider le bac").performScrollTo().performClick(); regle.waitForIdle()
         assertEquals("vider", Commandes.enCours(docs, "robot-4").single().texte("action")); regle.onNodeWithText("Demande en cours…", substring = true).assertExists()
-        regle.onNodeWithContentDescription("Installer iRobot").performScrollTo()
+        regle.onAllNodesWithContentDescription("Installer iRobot").assertCountEquals(4)
     }
 
     @Test @Config(qualifiers = TAB) fun tabRobots() { appareils(); afficher(Role.CENTRAL, depart = "robots"); photo("tab-robots") }

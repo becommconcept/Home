@@ -2,10 +2,13 @@ package maison.app.modules
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import maison.app.defile
+import maison.app.AideNative
 import maison.app.AppliNative
 import maison.app.Bouton
 import maison.app.Carte
@@ -14,7 +17,7 @@ import maison.app.Corps
 import maison.app.Espace
 import maison.app.FicheRepere
 import maison.app.Lieu
-import maison.app.LienNatif
+import maison.app.LogoNatif
 import maison.app.ModuleApp
 import maison.app.Note
 import maison.app.R
@@ -76,12 +79,18 @@ object TondeuseApp : ModuleApp {
         fun demander(action: String) { Commandes.envoyer(x.noeud, ServiceTondeuse.ID, action, null, System.currentTimeMillis()) }
         val actuel = e.texte("etat")
         Carte(Modifier.fillMaxWidth()) {
-            Note(e.texte("nom"))
-            Texte(titre(e), t(52, 26), graisse = 800)
+            Row(horizontalArrangement = Arrangement.spacedBy(d(20, 12)), verticalAlignment = Alignment.CenterVertically) {
+                LogoNatif(x, AppliNative.STIGA, listOf(ServiceTondeuse.ID))
+                Column(Modifier.weight(1f)) {
+                    Note(e.texte("nom"))
+                    Texte(titre(e), t(52, 26), graisse = 800)
+                }
+            }
+            Espace(10, 6)
             Note(if (attente) "Demande en cours…" else listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}").filter { it.isNotEmpty() }.joinToString(". "))
             (e.texte("panne").ifEmpty { null }?.let { "Il faut aller voir : $it." } ?: e.texte("erreur").ifEmpty { null })?.let { Espace(12, 8); Corps(it) }
         }
-        LienNatif(x, AppliNative.STIGA, listOf(ServiceTondeuse.ID))
+        AideNative(x, AppliNative.STIGA)
         Bouton("Actualiser", Modifier.fillMaxWidth(), actif = !attente, icone = R.drawable.ic_actualiser) { demander(Service.ACTUALISER) }
         if (actuel == Stiga.HIVER || actuel == Stiga.MUETTE) Note("Allumée, la tondeuse apparaît ici en moins d’une heure, ou tout de suite avec « Actualiser ».")
         Espace(20, 12)

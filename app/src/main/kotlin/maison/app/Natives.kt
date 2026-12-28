@@ -15,9 +15,6 @@ import android.view.WindowManager
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -122,31 +118,40 @@ class Natives(private val app: Maison) {
     }
 }
 
-/** Logo qui mène à l'application d'origine. `services` : ce qui est relu au retour. */
+/** L'installation et l'autorisation se font hors de l'application : elles sont vérifiées à chaque retour. */
 @Composable
-fun LienNatif(x: Contexte, appli: AppliNative, services: List<String>) {
-    val contexte = LocalContext.current
+private fun <T> auRetour(lire: () -> T): T {
     var passage by remember { mutableIntStateOf(0) }
-    // L'installation et l'autorisation se font hors de l'application : elles sont vérifiées à chaque retour.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { passage++ }
-    val installee = remember(passage) { Natives.installee(contexte, appli) }
-    val permis = remember(passage) { Natives.permis(contexte) }
-    val central = x.role == Role.CENTRAL
-    val action = "${if (installee) "Ouvrir" else "Installer"} ${appli.nom}"
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(14, 8))) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(24, 14)), Alignment.CenterVertically) {
-            Image(
-                painterResource(appli.logo), action,
-                Modifier.size(d(150, 80)).clip(RoundedCornerShape(d(34, 18))).clickable(role = RoleAcces.Button) {
-                    if (installee) (contexte.applicationContext as? Maison)?.natives?.ouvrir(appli, services, central) else Natives.installer(contexte, appli)
-                },
-            )
-            when {
-                !installee -> Note("L’application ${appli.nom} n’est pas sur cet appareil. Touchez le logo pour l’installer.", Modifier.weight(1f))
-                central && permis -> Note("Retour ici après une minute sans toucher l’écran.", Modifier.weight(1f))
-                central -> Note("Pour revenir ici tout seul après une minute, autorisez Maison à s’afficher par-dessus les autres applications.", Modifier.weight(1f))
-            }
+    return remember(passage) { lire() }
+}
+
+/** Logo qui mène à l'application d'origine, à gauche de l'état. `services` : ce qui est relu au retour. */
+@Composable
+fun LogoNatif(x: Contexte, appli: AppliNative, services: List<String>) {
+    val contexte = LocalContext.current
+    val installee = auRetour { Natives.installee(contexte, appli) }
+    Image(
+        painterResource(appli.logo), "${if (installee) "Ouvrir" else "Installer"} ${appli.nom}",
+        Modifier.size(d(116, 62)).clip(RoundedCornerShape(d(28, 15))).clickable(role = RoleAcces.Button) {
+            if (installee) (contexte.applicationContext as? Maison)?.natives?.ouvrir(appli, services, x.role == Role.CENTRAL) else Natives.installer(contexte, appli)
+        },
+    )
+}
+
+/** Ce qu'il reste à faire pour que le logo ouvre l'application et que la maison revienne seule. */
+@Composable
+fun AideNative(x: Contexte, appli: AppliNative) {
+    val contexte = LocalContext.current
+    val installee = auRetour { Natives.installee(contexte, appli) }
+    val permis = auRetour { Natives.permis(contexte) }
+    when {
+        !installee -> Note("L’application ${appli.nom} n’est pas sur cet appareil. Touchez le logo pour l’installer.")
+        x.role != Role.CENTRAL -> Unit
+        permis -> Note("Touchez le logo pour ouvrir ${appli.nom}. Retour ici après une minute sans toucher l’écran.")
+        else -> {
+            Note("Pour revenir ici tout seul après une minute, autorisez Maison à s’afficher par-dessus les autres applications.")
+            Bouton("Autoriser le retour automatique", Modifier.fillMaxWidth()) { Natives.autoriser(contexte) }
         }
-        if (installee && central && !permis) Bouton("Autoriser le retour automatique", Modifier.fillMaxWidth()) { Natives.autoriser(contexte) }
     }
 }
