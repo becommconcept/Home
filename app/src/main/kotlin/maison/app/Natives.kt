@@ -13,16 +13,25 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role as RoleAcces
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import maison.services.Commandes
@@ -30,9 +39,9 @@ import maison.services.Service
 import maison.socle.Role
 
 /** Application d'origine d'un appareil, où se font les réglages et les départs. */
-enum class AppliNative(val nom: String, val paquet: String, @DrawableRes val icone: Int) {
-    IROBOT("iRobot", "com.irobot.home", R.drawable.ic_robot),
-    STIGA("STIGA.GO", "com.stiga.frontmowertractor", R.drawable.ic_tondeuse),
+enum class AppliNative(val nom: String, val paquet: String, @DrawableRes val logo: Int) {
+    IROBOT("iRobot", "com.irobot.home", R.drawable.logo_irobot),
+    STIGA("STIGA.GO", "com.stiga.frontmowertractor", R.drawable.logo_stiga),
 }
 
 /**
@@ -113,7 +122,7 @@ class Natives(private val app: Maison) {
     }
 }
 
-/** Bouton vers l'application d'origine. `services` : ce qui est relu au retour. */
+/** Logo qui mène à l'application d'origine. `services` : ce qui est relu au retour. */
 @Composable
 fun LienNatif(x: Contexte, appli: AppliNative, services: List<String>) {
     val contexte = LocalContext.current
@@ -123,17 +132,21 @@ fun LienNatif(x: Contexte, appli: AppliNative, services: List<String>) {
     val installee = remember(passage) { Natives.installee(contexte, appli) }
     val permis = remember(passage) { Natives.permis(contexte) }
     val central = x.role == Role.CENTRAL
+    val action = "${if (installee) "Ouvrir" else "Installer"} ${appli.nom}"
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(14, 8))) {
-        if (!installee) {
-            Bouton("Installer ${appli.nom}", Modifier.fillMaxWidth(), fort = true, icone = appli.icone) { Natives.installer(contexte, appli) }
-            Note("Pour lancer ou arrêter, il faut l’application ${appli.nom} sur cet appareil.")
-        } else {
-            Bouton("Ouvrir ${appli.nom}", Modifier.fillMaxWidth(), fort = true, icone = appli.icone) { (contexte.applicationContext as? Maison)?.natives?.ouvrir(appli, services, central) }
-            if (central && permis) Note("Retour ici après une minute sans toucher l’écran.")
-            if (central && !permis) {
-                Note("Pour revenir ici tout seul après une minute, autorisez Maison à s’afficher par-dessus les autres applications.")
-                Bouton("Autoriser le retour automatique", Modifier.fillMaxWidth()) { Natives.autoriser(contexte) }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(24, 14)), Alignment.CenterVertically) {
+            Image(
+                painterResource(appli.logo), action,
+                Modifier.size(d(150, 80)).clip(RoundedCornerShape(d(34, 18))).clickable(role = RoleAcces.Button) {
+                    if (installee) (contexte.applicationContext as? Maison)?.natives?.ouvrir(appli, services, central) else Natives.installer(contexte, appli)
+                },
+            )
+            when {
+                !installee -> Note("L’application ${appli.nom} n’est pas sur cet appareil. Touchez le logo pour l’installer.", Modifier.weight(1f))
+                central && permis -> Note("Retour ici après une minute sans toucher l’écran.", Modifier.weight(1f))
+                central -> Note("Pour revenir ici tout seul après une minute, autorisez Maison à s’afficher par-dessus les autres applications.", Modifier.weight(1f))
             }
         }
+        if (installee && central && !permis) Bouton("Autoriser le retour automatique", Modifier.fillMaxWidth()) { Natives.autoriser(contexte) }
     }
 }

@@ -48,7 +48,7 @@ class EcransAppareilsTest : Ecrans() {
         // Seul le robot posé sur une base qui vide le bac le propose.
         regle.onNodeWithText("Vider le bac").performScrollTo().performClick(); regle.waitForIdle()
         assertEquals("vider", Commandes.enCours(docs, "robot-4").single().texte("action")); regle.onNodeWithText("Demande en cours…", substring = true).assertExists()
-        regle.onNodeWithText("Installer iRobot").performScrollTo()
+        regle.onNodeWithContentDescription("Installer iRobot").performScrollTo()
     }
 
     @Test @Config(qualifiers = TAB) fun tabRobots() { appareils(); afficher(Role.CENTRAL, depart = "robots"); photo("tab-robots") }
@@ -56,7 +56,7 @@ class EcransAppareilsTest : Ecrans() {
 
     @Test fun telTondeuse() {
         appareils(); afficher(Role.TELEPHONE, depart = "tondeuse"); photo("tel-tondeuse")
-        regle.onNodeWithText("Installer STIGA.GO").assertExists(); regle.onNodeWithText("Lancer la tonte").assertDoesNotExist()
+        regle.onNodeWithContentDescription("Installer STIGA.GO").assertExists(); regle.onNodeWithText("Lancer la tonte").assertDoesNotExist()
         regle.onNodeWithText("Actualiser").performClick(); regle.waitForIdle(); assertEquals("actualiser", Commandes.enCours(docs, "stiga").single().texte("action"))
     }
 

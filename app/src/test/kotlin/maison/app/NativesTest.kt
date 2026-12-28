@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.os.Looper
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import java.time.Duration
 import maison.services.Service
@@ -35,13 +36,13 @@ class EcransNativesTest : Ecrans() {
     @Test @Config(qualifiers = TAB) fun leRetourAutomatiqueSeDemandeUneFois() {
         installer(AppliNative.STIGA); ShadowSettings.setCanDrawOverlays(false)
         exemple(); central.ecrireTondeuse(); afficher(Role.CENTRAL, depart = "tondeuse")
-        regle.onNodeWithText("Ouvrir STIGA.GO").assertExists(); regle.onNodeWithText("Autoriser le retour automatique").assertExists(); photo("tab-tondeuse-native")
+        regle.onNodeWithContentDescription("Ouvrir STIGA.GO").assertExists(); regle.onNodeWithText("Autoriser le retour automatique").assertExists(); photo("tab-tondeuse-native")
     }
 
     @Test fun unTelephoneOuvreSansRetour() {
         installer(AppliNative.STIGA); ShadowSettings.setCanDrawOverlays(false)
         exemple(); central.ecrireTondeuse(); afficher(Role.TELEPHONE, depart = "tondeuse")
-        regle.onNodeWithText("Ouvrir STIGA.GO").assertExists(); regle.onNodeWithText("Autoriser le retour automatique").assertDoesNotExist()
+        regle.onNodeWithContentDescription("Ouvrir STIGA.GO").assertExists(); regle.onNodeWithText("Autoriser le retour automatique").assertDoesNotExist()
     }
 }
 
