@@ -111,7 +111,7 @@ private fun Infos(x: Contexte, taches: Boolean, modifier: Modifier) {
             IconeTemps(e.ciel, d(72, 32), LocalNuit.current); Texte("${degres(e.temperature)}, ${e.ciel.nom.lowercase()}", t(42, 18), graisse = 600, couleur = Color.White)
         }
         val depuis = Conversation.messages(x.docs, null).lastOrNull()?.takeIf { it.texte("auteur").isNotEmpty() && x.maintenant - it.nombre("quand") < 60 * 60_000L }
-        val lignes = Alertes.actives(x.docs).map { it.texte("texte") } + (if (taches) TachesApp.annoncees(x).map { "À faire : ${it.texte("nom")}" } else emptyList()) + listOfNotNull(depuis?.let { "Nouveau message de ${x.nom(it.texte("auteur"))}" })
+        val lignes = Alertes.actives(x.docs).map { it.texte("texte") } + (if (taches) TachesApp.annoncees(x).map { "À faire : ${it.tache.texte("nom")}" } else emptyList()) + listOfNotNull(depuis?.let { "Nouveau message de ${x.nom(it.texte("auteur"))}" })
         lignes.take(3).forEach { Texte(it, t(34, 16), Modifier.padding(top = d(16, 8)), 700, Color(0xFFFFDDB5)) }
     }
 }

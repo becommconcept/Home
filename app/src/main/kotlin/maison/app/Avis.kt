@@ -38,7 +38,6 @@ import maison.regles.Retours
 import maison.regles.SuiviMessages
 import maison.regles.Taches
 import maison.socle.Cle
-import maison.socle.Doc
 import maison.socle.Lien
 import maison.socle.Noeud
 import maison.socle.Role
@@ -142,10 +141,10 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         if (EchecsApp in modules) inviterAJouer(x, r, maintenant, zone)
         JEUX.forEachIndexed { i, j -> if (j in modules) appelerAuJeu(x, j, ID_NAVAL + i, r, maintenant, zone) }
 
-        val restent = if (TachesApp in modules && r.rappel > 0) Taches.restent(x.docs, x.aujourdhui, moi) else emptyList()
-        val (attente, plusTard) = restent.partition { Taches.le(it, x.aujourdhui)!! <= x.minutes }
+        val rappels = TachesApp in modules && r.rappel > 0
+        val attente = if (rappels) Taches.aFaire(x.docs, x.aujourdhui, x.minutes, moi) else emptyList()
         rappeler(x, attente, r, maintenant, zone)
-        val annonce = plusTard.minOfOrNull { Taches.le(it, x.aujourdhui)!! }?.let { x.aujourdhui.atTime(it / 60, it % 60).atZone(zone).toInstant().toEpochMilli() }
+        val annonce = (if (rappels) Taches.plusTard(x.docs, x.aujourdhui, x.minutes, moi).minOrNull() else null)?.let { x.aujourdhui.atTime(it / 60, it % 60).atZone(zone).toInstant().toEpochMilli() }
         programmer(attente.isNotEmpty(), annonce, r, maintenant)
     }
 
@@ -224,27 +223,29 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         val id = action.substringAfter('/')
         val t = Instant.ofEpochMilli(horloge()).atZone(ZoneId.systemDefault())
         val date = t.toLocalDate()
-        // Une notification de la veille ne coche pas la tâche d'aujourd'hui.
-        Taches.du(n.docs.value, date).find { it.id == id && !Taches.faite(it, date) }?.let { tache ->
-            if (action.startsWith(FAIT)) Taches.faire(n, id, date, true)
-            else Taches.dansUneHeure(tache, date, t.hour * 60 + t.minute)?.let { Taches.reporter(n, tache, date, date, it) }
+        val minutes = t.hour * 60 + t.minute
+        // Déjà faite sur un autre appareil : la notification ne coche pas la fois suivante.
+        n.docs.value[Cle(Taches.TYPE, id)]?.takeIf { !it.supprime }?.let { Taches.ouverte(n.docs.value, it, date, minutes) }?.let { fois ->
+            if (action.startsWith(FAIT)) Taches.faire(n, fois.tache, date, minutes, true)
+            else Taches.dansUneHeure(fois.tache, fois.date, date, minutes)?.let { Taches.reporter(n, fois.tache, fois.date, date, it) }
         }
         systeme.cancel(id, ID_RAPPEL)
     }
 
     /** Une notification par tâche : à son heure d'affichage si elle en a une, puis à chaque rappel jusqu'à ce qu'elle soit faite. */
-    private fun rappeler(x: Contexte, attente: List<Doc>, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
-        systeme.activeNotifications.filter { it.id == ID_RAPPEL && attente.none { t -> t.id == it.tag } }.forEach { systeme.cancel(it.tag, ID_RAPPEL) }
+    private fun rappeler(x: Contexte, attente: List<Taches.Fois>, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        systeme.activeNotifications.filter { it.id == ID_RAPPEL && attente.none { f -> f.tache.id == it.tag } }.forEach { systeme.cancel(it.tag, ID_RAPPEL) }
         if (r.enSilence(maintenant, zone)) return
-        fun cle(t: Doc) = "${t.id} ${x.aujourdhui} ${Taches.le(t, x.aujourdhui)}"
-        val aHeure = attente.filter { Taches.le(it, x.aujourdhui)!! > 0 }
+        fun cle(f: Taches.Fois) = "${f.tache.id} ${f.date} ${f.heure}"
+        val aHeure = attente.filter { it.heure > 0 }
         val connues = prefs.getStringSet("taches", emptySet()).orEmpty()
         val cles = aHeure.map(::cle).toSet()
         if (cles != connues) prefs.edit().putStringSet("taches", cles).apply()
         if (devant || attente.isEmpty()) return
         val rappel = r.rappelDu(dernierRappel, maintenant, zone)
-        (if (rappel) attente else aHeure.filter { cle(it) !in connues }).forEachIndexed { i, t ->
-            val actions = listOfNotNull("C’est fait" to "$FAIT${t.id}", Taches.dansUneHeure(t, x.aujourdhui, x.minutes)?.let { "Dans 1 heure" to "$PLUS_TARD${t.id}" })
+        (if (rappel) attente else aHeure.filter { cle(it) !in connues }).forEachIndexed { i, f ->
+            val t = f.tache
+            val actions = listOfNotNull("C’est fait" to "$FAIT${t.id}", Taches.dansUneHeure(t, f.date, x.aujourdhui, x.minutes)?.let { "Dans 1 heure" to "$PLUS_TARD${t.id}" })
             // Une seule sonnerie, même pour plusieurs tâches.
             notifier(ID_RAPPEL, if (i == 0) RAPPELS else DISCRET, TachesApp.module.id, "Tâche à faire", listOf(t.texte("nom")), etiquette = t.id, actions = actions)
         }

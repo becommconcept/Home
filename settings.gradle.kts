@@ -5,7 +5,7 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositories { mavenCentral(); google {
-            content { includeGroupByRegex("androidx.*"); includeGroupByRegex("com\\.android.*"); includeGroupByRegex("com\\.google\\.(android|testing).*") }
+            content { includeGroupByRegex("androidx.*"); includeGroupByRegex("com\\.android.*"); includeGroupByRegex("com\\.google\\.(android|testing|ai).*") }
         } }
 }
 rootProject.name = "maison"

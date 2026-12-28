@@ -134,7 +134,13 @@ class AvisTest {
         avis.repondre(Avis.PLUS_TARD + "t"); suite(); assertNull(avis(Avis.ID_RAPPEL)); maintenant = a(17, 59); avis.examiner(); assertNull(avis(Avis.ID_RAPPEL))
         maintenant = a(18, 0); avis.examiner(); assertNotNull(avis(Avis.ID_RAPPEL))
         systeme.cancel("t", Avis.ID_RAPPEL); maintenant = a(18, 30); avis.examiner(); assertNull(avis(Avis.ID_RAPPEL))
-        avis.repondre(Avis.FAIT + "t"); suite(); assertTrue(Taches.restent(foyer.docs.value, LocalDate.of(2026, 12, 26), "1").isEmpty())
+        avis.repondre(Avis.FAIT + "t"); suite(); assertTrue(Taches.aFaire(foyer.docs.value, LocalDate.of(2026, 12, 26), 1439, "1").isEmpty())
+    }
+
+    @Test fun `une tache en retard reste rappelee et se coche le lendemain`() {
+        foyer.ecrire(Taches.TYPE, "t", "nom" to "Poubelles", "jour" to 5, "depuis" to "2026-12-20", "heure" to 17 * 60, "qui" to "")
+        maintenant += 3_600_000; avis.examiner(); assertEquals("Poubelles", texte(Avis.ID_RAPPEL))
+        avis.repondre(Avis.FAIT + "t"); suite(); assertNull(avis(Avis.ID_RAPPEL)); assertEquals("2026-12-25", foyer.docs.value.values.single { it.id == "t" }.texte("fait"))
     }
 
     @Test fun `plusieurs taches ne sonnent qu une fois`() {

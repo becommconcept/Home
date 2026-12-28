@@ -75,10 +75,12 @@ object TachesApp : ModuleApp {
 
     private fun qui(x: Contexte, id: String) = if (id.isEmpty()) "Pour tout le monde" else x.nom(id)
 
+    private fun retard(x: Contexte, date: LocalDate) = if (date < x.aujourdhui) ", à faire depuis ${le(date, x.aujourdhui)}" else ""
+
     /** Tâches annoncées en haut de l'accueil : celles de la personne sur un téléphone, toutes sur l'écran central. */
     fun annoncees(x: Contexte) = Taches.aFaire(x.docs, x.aujourdhui, x.minutes, x.moi)
     /** Le reste se résume dans la tuile. */
-    private fun autres(x: Contexte) = annoncees(x).map { it.id }.toSet().let { a -> Taches.aFaire(x.docs, x.aujourdhui, x.minutes, null).filter { it.id !in a } }
+    private fun autres(x: Contexte) = annoncees(x).map { it.tache.id }.toSet().let { a -> Taches.aFaire(x.docs, x.aujourdhui, x.minutes, null).map { it.tache }.filter { it.id !in a } }
 
     override fun accueil(x: Contexte) = autres(x).isNotEmpty()
 
@@ -96,7 +98,7 @@ object TachesApp : ModuleApp {
         val taches = annoncees(x)
         var options by rememberSaveable { mutableStateOf<String?>(null) }
         (if (taches.size > BANDEAUX + 1) taches.take(BANDEAUX) else taches).let { montrees ->
-            montrees.forEach { t -> Bandeau(x, t, { ouvrir(module.id) }) { options = t.id }; Espace(20, 12) }
+            montrees.forEach { t -> Bandeau(x, t, { ouvrir(module.id) }) { options = t.tache.id }; Espace(20, 12) }
             if (montrees.size < taches.size) { Bouton("Et ${taches.size - montrees.size} autres tâches à faire", Modifier.fillMaxWidth(), icone = icone) { ouvrir(module.id) }; Espace(20, 12) }
         }
         Options(x, options, { options = null }) { ouvrir("${module.id}/$it") }
@@ -104,13 +106,13 @@ object TachesApp : ModuleApp {
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
-    private fun Bandeau(x: Contexte, t: Doc, ouvrir: () -> Unit, options: () -> Unit) = Row(
+    private fun Bandeau(x: Contexte, fois: Taches.Fois, ouvrir: () -> Unit, options: () -> Unit) = Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(d(30, 16))).background(c.doux)
             .combinedClickable(onClickLabel = "Voir les tâches", onLongClickLabel = "Modifier ou reporter", onLongClick = options, onClick = ouvrir).padding(d(28, 14)),
         Arrangement.spacedBy(d(20, 10)), Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) { Corps(t.texte("nom"), graisse = 700); Note(qui(x, t.texte("qui"))) }
-        Bouton("C’est fait", fort = true, icone = R.drawable.ic_coche) { Taches.faire(x.noeud, t.id, x.aujourdhui, true) }
+        Column(Modifier.weight(1f)) { Corps(fois.tache.texte("nom"), graisse = 700); Note(qui(x, fois.tache.texte("qui")) + retard(x, fois.date)) }
+        Bouton("C’est fait", fort = true, icone = R.drawable.ic_coche) { Taches.faire(x.noeud, fois.tache, x.aujourdhui, x.minutes, true) }
     }
 
     @Composable
@@ -121,23 +123,23 @@ object TachesApp : ModuleApp {
         Column(Modifier.defile()) {
             Titre("Aujourd’hui")
             Espace(12, 6)
-            val jour = Taches.du(x.docs, x.aujourdhui)
+            val jour = Taches.duJour(x.docs, x.aujourdhui, x.minutes)
             if (jour.isEmpty()) Vide("Aucune tâche prévue aujourd’hui.")
             jour.forEach { t ->
-                val faite = Taches.faite(t, x.aujourdhui)
-                val heure = Taches.le(t, x.aujourdhui)!!
-                val tard = !faite && heure > x.minutes
+                val faite = Taches.cochee(x.docs, t, x.aujourdhui, x.minutes)
+                val fois = Taches.ouverte(x.docs, t, x.aujourdhui, x.minutes)
+                val tard = !faite && fois == null
                 Trait()
-                Coche(faite, { Taches.faire(x.noeud, t.id, x.aujourdhui, it) }, Modifier.fillMaxWidth(), appuiLong = { options = t.id }) {
+                Coche(faite, { Taches.faire(x.noeud, t, x.aujourdhui, x.minutes, it) }, Modifier.fillMaxWidth(), appuiLong = { options = t.id }) {
                     Corps(t.texte("nom"), graisse = 700, couleur = if (faite || tard) c.discret else c.encre)
-                    Note(qui(x, t.texte("qui")) + if (tard) ", à partir de ${Arrivees.texte(heure)}" else "")
+                    Note(qui(x, t.texte("qui")) + if (tard) ", à partir de ${Arrivees.texte(Taches.le(t, x.aujourdhui) ?: 0)}" else fois?.let { retard(x, it.date) }.orEmpty())
                 }
             }
             Espace(40, 24)
             Titre("Toutes les tâches")
             Espace(12, 6)
-            val toutes = x.docs.deType(Taches.TYPE).map { it to Taches.prochaine(it, x.aujourdhui) }.sortedWith(compareBy({ it.second ?: LocalDate.MAX }, { it.first.texte("nom").lowercase() }))
-            if (toutes.isEmpty()) Vide("Ajoutez une première tâche : elle reviendra chaque jour, chaque semaine ou tous les quinze jours.")
+            val toutes = x.docs.deType(Taches.TYPE).filterNot(Taches::terminee).map { it to Taches.prochaine(x.docs, it, x.aujourdhui, x.minutes) }.sortedWith(compareBy({ it.second ?: LocalDate.MAX }, { it.first.texte("nom").lowercase() }))
+            if (toutes.isEmpty()) Vide("Ajoutez une première tâche : à faire une seule fois, ou qui revient chaque jour, chaque semaine ou tous les quinze jours.")
             else Note("Un appui long sur une tâche permet de la modifier ou de la reporter.")
             Espace(12, 6)
             toutes.forEach { (t, prochaine) -> Trait(); Ligne(x, t, prochaine) { options = t.id } }
@@ -156,20 +158,24 @@ object TachesApp : ModuleApp {
         Corps(t.texte("nom"))
         val nom = nomJour(t.nombre("jour").toInt().coerceIn(1, 7)).lowercase()
         val report = Taches.report(t, x.aujourdhui)?.takeIf { it != x.aujourdhui && it == prochaine }
+        val retard = prochaine != null && prochaine < x.aujourdhui
         val rythme = when (Taches.rythme(t)) {
+            Taches.UNIQUE -> "Une seule fois" + if (report == null && !retard && prochaine != null) ", ${le(prochaine, x.aujourdhui)}" else ""
             Taches.JOUR -> "Chaque jour"
-            Taches.QUINZAINE -> "Un $nom sur deux" + if (report == null && prochaine != null) ", prochaine fois ${le(prochaine, x.aujourdhui)}" else ""
+            Taches.QUINZAINE -> "Un $nom sur deux" + if (report == null && !retard && prochaine != null) ", prochaine fois ${le(prochaine, x.aujourdhui)}" else ""
             else -> "Chaque $nom"
         }
         val heure = t.nombre("heure").toInt()
         Note(rythme + if (heure > 0) ", à partir de ${Arrivees.texte(heure)}" else "")
         Note(qui(x, t.texte("qui")))
+        if (retard) Note("À faire depuis ${le(prochaine!!, x.aujourdhui)}", couleur = c.info)
         if (report != null) Note("Reportée à ${le(report, x.aujourdhui)}".replace("à le ", "au "), couleur = c.info)
     }
 
     private fun le(date: LocalDate, aujourdhui: LocalDate) = when (date) {
         aujourdhui -> "aujourd’hui"
         aujourdhui.plusDays(1) -> "demain"
+        aujourdhui.minusDays(1) -> "hier"
         else -> "le ${COURT.format(date)}"
     }
 
@@ -177,19 +183,19 @@ object TachesApp : ModuleApp {
     @Composable
     private fun Options(x: Contexte, id: String?, fermer: () -> Unit, modifier: (String) -> Unit) {
         val t = id?.let { x.docs[Cle(Taches.TYPE, it)] }?.takeIf { !it.supprime } ?: return
-        val prevue = Taches.prochaine(t, x.aujourdhui)
+        val prevue = Taches.prochaine(x.docs, t, x.aujourdhui, x.minutes)
         var calendrier by remember(id) { mutableStateOf(false) }
         fun reporter(a: LocalDate, heure: Int? = null) { if (prevue != null) Taches.reporter(x.noeud, t, prevue, a, heure); fermer() }
-        if (calendrier && prevue != null) return Calendrier(prevue.plusDays(1), { calendrier = false }) { reporter(maxOf(it, x.aujourdhui)) }
+        if (calendrier && prevue != null) return Calendrier(maxOf(prevue, x.aujourdhui).plusDays(1), { calendrier = false }) { reporter(maxOf(it, x.aujourdhui)) }
         AlertDialog(
             fermer, confirmButton = {}, dismissButton = { Bouton("Annuler", clic = fermer) },
             title = { Titre(t.texte("nom")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(16, 10))) {
                     if (prevue != null) {
-                        Note("Prévue ${le(prevue, x.aujourdhui)}. Un report ne change que cette fois-là.")
-                        if (prevue == x.aujourdhui) Taches.dansUneHeure(t, prevue, x.minutes)?.let { h -> Bouton("Reporter à ${Arrivees.texte(h)}", Modifier.fillMaxWidth()) { reporter(prevue, h) } }
-                        val lendemain = prevue.plusDays(1)
+                        Note((if (prevue < x.aujourdhui) "À faire depuis" else "Prévue") + " ${le(prevue, x.aujourdhui)}." + if (Taches.rythme(t) == Taches.UNIQUE) "" else " Un report ne change que cette fois-là.")
+                        if (prevue <= x.aujourdhui) Taches.dansUneHeure(t, prevue, x.aujourdhui, x.minutes)?.let { h -> Bouton("Reporter à ${Arrivees.texte(h)}", Modifier.fillMaxWidth()) { reporter(x.aujourdhui, h) } }
+                        val lendemain = maxOf(prevue, x.aujourdhui).plusDays(1)
                         Bouton("Reporter à ${le(lendemain, x.aujourdhui)}".replace("à le ", "au "), Modifier.fillMaxWidth()) { reporter(lendemain) }
                         Bouton("Choisir un autre jour", Modifier.fillMaxWidth(), icone = R.drawable.ic_agenda) { calendrier = true }
                     }
@@ -210,6 +216,8 @@ object TachesApp : ModuleApp {
         // Tous les quinze jours : la première des deux dates possibles, ou celle d'après.
         val premiere = x.aujourdhui.plusDays(Math.floorMod(jour - x.aujourdhui.dayOfWeek.value, 7).toLong())
         var seconde by rememberSaveable { mutableStateOf(t?.texte("depart")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { Math.floorMod(premiere.toEpochDay() - it.toEpochDay(), 14) != 0 } == true) }
+        var date by rememberSaveable { mutableStateOf(t?.takeIf { Taches.rythme(it) == Taches.UNIQUE }?.let(Taches::jourUnique) ?: x.aujourdhui) }
+        var calendrier by rememberSaveable { mutableStateOf(false) }
         var heure by rememberSaveable { mutableIntStateOf(t?.nombre("heure")?.toInt() ?: 0) }
         var qui by rememberSaveable { mutableStateOf(t?.texte("qui").orEmpty()) }
         var horloge by rememberSaveable { mutableStateOf(false) }
@@ -217,11 +225,12 @@ object TachesApp : ModuleApp {
         val espace = Arrangement.spacedBy(d(12, 8))
         Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             Champ(nom, { nom = it }, "Nom de la tâche", Modifier.fillMaxWidth())
-            Titre("Quand revient-elle ?")
+            Titre("Quand la faire ?")
             FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
-                listOf(Taches.JOUR to "Chaque jour", Taches.SEMAINE to "Chaque semaine", Taches.QUINZAINE to "Tous les 15 jours").forEach { (r, texte) -> Bouton(texte, fort = r == rythme) { rythme = r } }
+                listOf(Taches.UNIQUE to "Une seule fois", Taches.JOUR to "Chaque jour", Taches.SEMAINE to "Chaque semaine", Taches.QUINZAINE to "Tous les 15 jours").forEach { (r, texte) -> Bouton(texte, fort = r == rythme) { rythme = r } }
             }
-            if (rythme != Taches.JOUR) FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
+            if (rythme == Taches.UNIQUE) Bouton(COURT.format(date).replaceFirstChar { it.uppercase() }, Modifier.fillMaxWidth(), icone = R.drawable.ic_agenda) { calendrier = true }
+            else if (rythme != Taches.JOUR) FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
                 (1..7).forEach { Bouton(nomJour(it), fort = it == jour) { jour = it } }
             }
             if (rythme == Taches.QUINZAINE) {
@@ -240,7 +249,7 @@ object TachesApp : ModuleApp {
             Row(horizontalArrangement = espace) {
                 Bouton("Annuler", Modifier.weight(1f), clic = fermer)
                 Bouton(if (t == null) "Ajouter" else "Garder", Modifier.weight(1f), fort = true, actif = nom.isNotBlank()) {
-                    Taches.garder(x.noeud, t, nom, rythme, jour, if (seconde) premiere.plusWeeks(1) else premiere, heure, qui)
+                    Taches.garder(x.noeud, t, nom, rythme, jour, if (rythme == Taches.UNIQUE) date else if (seconde) premiere.plusWeeks(1) else premiere, heure, qui, x.aujourdhui)
                     fermer()
                 }
             }
@@ -248,6 +257,7 @@ object TachesApp : ModuleApp {
             Espace(20, 12)
         }
         if (horloge) Horloge(heure, { horloge = false }) { heure = it; horloge = false }
-        if (retirer && t != null) Confirmer("Retirer cette tâche ?", "Elle ne reviendra plus, sur aucun appareil.", "Retirer", { retirer = false }) { x.noeud.supprimer(Taches.TYPE, t.id); fermer() }
+        if (calendrier) Calendrier(maxOf(date, x.aujourdhui), { calendrier = false }) { date = maxOf(it, x.aujourdhui); calendrier = false }
+        if (retirer && t != null) Confirmer("Retirer cette tâche ?", "Elle disparaîtra de tous les appareils.", "Retirer", { retirer = false }) { x.noeud.supprimer(Taches.TYPE, t.id); fermer() }
     }
 }

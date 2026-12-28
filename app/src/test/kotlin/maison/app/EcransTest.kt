@@ -1,5 +1,6 @@
 package maison.app
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTouchInput
@@ -97,6 +98,24 @@ class EcransTest : Ecrans() {
         regle.onNodeWithText("Poubelles").performScrollTo().performTouchInput { longClick() }; regle.onNodeWithText("Modifier").performClick()
         regle.onNodeWithText("Modifier la tâche").assertExists(); regle.onNodeWithText("Chaque jour").performClick(); regle.onNodeWithText("Garder").performScrollTo().performClick()
         assertEquals("jour", poubelles().texte("rythme")); assertEquals("", poubelles().texte("reporteA"))
+    }
+
+    @Test fun telTachePonctuelle() {
+        exemple(); central.ecrire(Taches.TYPE, "r", "nom" to "Appeler le plombier", "rythme" to "unique", "depart" to "2026-12-23", "depuis" to "2026-12-20", "qui" to "1")
+        afficher(Role.TELEPHONE, depart = "taches"); regle.onNodeWithText("Prénom 1, à faire depuis le mercredi 23 décembre").assertExists(); photo("tel-taches-retard")
+        regle.onNodeWithText("Ajouter une tâche").performScrollTo().performClick(); regle.onNode(hasSetTextAction()).performTextInput("Pneus")
+        regle.onNodeWithText("Une seule fois").performClick(); regle.onNodeWithText("Samedi 26 décembre").assertExists(); regle.onNodeWithText("Lundi").assertDoesNotExist(); photo("tel-taches-unique")
+        regle.onNodeWithText("Ajouter").performScrollTo().performClick()
+        val pneus = central.docs.value.deType("tache").single { it.texte("nom") == "Pneus" }
+        assertEquals(listOf("unique", "2026-12-26", "2026-12-26"), listOf("rythme", "depart", "depuis").map(pneus::texte)); regle.onNodeWithText("Une seule fois, aujourd’hui").assertExists()
+        regle.onAllNodesWithText("Appeler le plombier").onFirst().performClick(); regle.onAllNodesWithText("Appeler le plombier").assertCountEquals(1)
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabTacheEnRetard() {
+        exemple(); central.ecrire(Taches.TYPE, "r", "nom" to "Appeler le plombier", "rythme" to "unique", "depart" to "2026-12-25", "depuis" to "2026-12-20", "qui" to "1")
+        afficher(Role.CENTRAL, seul = false); regle.onNodeWithText("Prénom 1, à faire depuis hier").assertExists(); photo("tab-tache-retard")
+        regle.onNodeWithText("Appeler le plombier").performTouchInput { longClick() }; regle.onNodeWithText("Reporter à demain").performClick(); regle.onNodeWithText("Appeler le plombier").assertDoesNotExist()
+        assertEquals("2026-12-27", central.docs.value.deType("tache").single { it.id == "r" }.texte("reporteA"))
     }
 
     @Test fun telTacheCachee() {
