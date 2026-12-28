@@ -1,11 +1,21 @@
 package maison.app
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import maison.regles.Saison
+import maison.services.Service
+import maison.services.ServiceTondeuse
+import maison.services.Stiga
 import maison.socle.Role
+import maison.socle.ecrire
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
@@ -31,5 +41,53 @@ class MaisonTourTest : Ecrans() {
         exemple(); afficher(Role.CENTRAL)
         regle.onNodeWithContentDescription("Vue de la maison").performTouchInput { swipeLeft(durationMillis = 600) }
         photo("tab-maison-tournee")
+    }
+
+    @Test fun unPointDuJardinSuitLaMaison() {
+        val face = VuesMaison.placer(Offset(-300f, 0f), 0)
+        val dos = VuesMaison.placer(Offset(-300f, 0f), 18)
+        assertEquals(239.5f, face.x, .1f); assertEquals(372.9f, face.y, .1f)
+        assertEquals(839.5f, dos.x, .1f); assertEquals(372.9f, dos.y, .1f)
+        // De côté, il passe devant ou derrière la maison, jamais hors de l'image.
+        assertEquals(229.3f, VuesMaison.placer(Offset(-300f, 0f), 9).y, .1f)
+        assertEquals(516.5f, VuesMaison.placer(Offset(-300f, 0f), 27).y, .1f)
+    }
+
+    private fun tondeuse(vararg champs: Pair<String, Any?>) = central.ecrire(Service.TYPE, ServiceTondeuse.ID, "nom" to "Tondeuse du jardin", "batterie" to 71, "lu" to 1_798_300_000_000, *champs)
+    private fun point() = regle.onNodeWithContentDescription("Tondeuse dans le jardin")
+    private fun fiche() = regle.onNodeWithText("Voir dans Maison")
+    private fun tourner(fois: Int) = repeat(fois) {
+        val actions = regle.onNodeWithContentDescription("Vue de la maison").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        regle.runOnUiThread { actions[0].action() }
+        regle.waitForIdle()
+    }
+
+    @Test @Config(qualifiers = TAB) fun lePointMontreLEtatPuisMeneAMaison() {
+        exemple(); tondeuse("etat" to Stiga.TONTE, "total" to 35); afficher(Role.CENTRAL)
+        fiche().assertDoesNotExist()
+        photo("tab-maison-point")
+        point().performClick(); fiche().assertExists(); photo("tab-maison-point-ouvert")
+        point().performClick(); fiche().assertDoesNotExist()
+        point().performClick()
+        regle.onNodeWithContentDescription("Vue de la maison").performTouchInput { click(bottomRight - Offset(20f, 20f)) }
+        fiche().assertDoesNotExist()
+        point().performClick(); fiche().performClick()
+        regle.onNodeWithText("Arrêter").assertExists()
+    }
+
+    @Test @Config(qualifiers = TAB) fun lePointSuitLeDoigt() {
+        exemple(); tondeuse("etat" to Stiga.BLOQUEE, "panne" to "elle est soulevée"); afficher(Role.CENTRAL, nuit = true)
+        val avant = point().fetchSemanticsNode().boundsInRoot
+        point().performClick()
+        for (i in 1..3) { tourner(1); photo("tab-maison-point-tour$i") }
+        assertNotEquals(avant, point().fetchSemanticsNode().boundsInRoot)
+        regle.onNodeWithContentDescription("Vue de la maison").performTouchInput { swipeLeft(durationMillis = 600) }
+        fiche().assertExists()
+    }
+
+    @Test @Config(qualifiers = TAB) fun sansLiaisonLePointLeDit() {
+        exemple(); afficher(Role.CENTRAL)
+        point().performClick()
+        regle.onNodeWithText("À relier dans les réglages").assertExists(); photo("tab-maison-point-non-relie")
     }
 }

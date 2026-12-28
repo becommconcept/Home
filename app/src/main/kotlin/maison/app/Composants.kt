@@ -193,7 +193,7 @@ fun Pastille(nom: String, taille: Dp, choisi: Boolean = false) = Box(
 
 /** Paysage de vignes en tête d'écran. Le texte posé dessus prend la couleur adaptée au jour ou à la nuit. */
 @Composable
-fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = null, maison: Boolean = false, coin: String? = null, dessous: @Composable () -> Unit = {}, droite: @Composable RowScope.() -> Unit = {}) {
+fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = null, maison: Boolean = false, coin: String? = null, reperes: List<Repere> = emptyList(), dessous: @Composable () -> Unit = {}, droite: @Composable RowScope.() -> Unit = {}) {
     val temps = LocalTemps.current
     val image = Decor.paysage(temps, LocalNuit.current, maison)
     val encre = if (LocalNuit.current) Color.White else Color(0xFF122033)
@@ -204,8 +204,8 @@ fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = nul
             contentScale = ContentScale.Crop, alignment = if (maison) Alignment.BottomCenter else BiasAlignment(0f, -.35f),
         )
         // Le haut de l'image est coupé de 60 points : la maison remonte d'autant.
-        if (maison) MaisonQuiTourne(temps, LocalNuit.current, 58f, Modifier.matchParentSize())
-        Box(Modifier.matchParentSize().temps(temps, LocalNuit.current))
+        if (maison) MaisonQuiTourne(temps, LocalNuit.current, 58f, Modifier.matchParentSize(), reperes)
+        else Box(Modifier.matchParentSize().temps(temps, LocalNuit.current))
         if (!maison) Box(Modifier.matchParentSize().background(Brush.verticalGradient(.6f to Color.Transparent, 1f to c.fond)))
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)

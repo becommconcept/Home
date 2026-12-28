@@ -3,13 +3,23 @@ package maison.app
 import android.content.res.AssetManager
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -20,22 +30,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import java.io.IOException
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -62,6 +82,18 @@ object VuesMaison {
     /** Position de repos la plus proche, pour revenir par le plus court chemin. */
     fun repos(position: Float): Float = (position / NOMBRE).roundToInt() * NOMBRE.toFloat()
 
+    // Le modèle est rendu sans perspective, vu de 28,6 degrés au-dessus du sol : un point du jardin se place par calcul.
+    private const val CENTRE_X = 539.5f
+    private const val CENTRE_Y = 372.9f
+    private const val PENTE = .4786f
+
+    /** Où tombe, sur une vue, un point du sol donné depuis le centre du terrain. Tout est dans la mesure des images, 1080 × 760. */
+    fun placer(sol: Offset, vue: Int): Offset {
+        val angle = Math.toRadians(vue * 360.0 / NOMBRE)
+        val (co, si) = cos(angle).toFloat() to sin(angle).toFloat()
+        return Offset(CENTRE_X + sol.x * co - sol.y * si, CENTRE_Y + (sol.x * si + sol.y * co) * PENTE)
+    }
+
     fun fichier(ambiance: String, vue: Int): String = "maison/${ambiance}_${vue.toString().padStart(2, '0')}.webp"
 
     fun lire(assets: AssetManager, ambiance: String, vue: Int): ImageBitmap? {
@@ -86,9 +118,12 @@ fun MaisonFixe(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier) {
     Canvas(modifier.clipToBounds()) { maison(image, haut) }
 }
 
+/** Un appareil posé sur la vue de la maison. Toucher son repère ouvre `fiche` ; `alerte` le signale en rouge. */
+class Repere(val nom: String, @DrawableRes val icone: Int, val sol: Offset, val actif: Boolean, val alerte: Boolean, val fiche: @Composable () -> Unit)
+
 /** Le doigt fait tourner la maison sur 360 degrés. Elle garde son élan, puis reprend sa place après une minute. */
 @Composable
-fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier) {
+fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier, reperes: List<Repere> = emptyList()) {
     val assets = LocalContext.current.assets
     val ambiance = Decor.ambiance(t, nuit)
     val portee = rememberCoroutineScope()
@@ -96,6 +131,8 @@ fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier) {
     val vue by remember { derivedStateOf { VuesMaison.vue(position.value) } }
     var largeur by remember { mutableIntStateOf(1) }
     var image by remember(ambiance) { mutableStateOf(VuesMaison.lire(assets, ambiance, VuesMaison.vue(position.value))) }
+
+    var ouvert by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(ambiance) {
         // Si le doigt va plus vite que la lecture, on saute à la vue la plus récente.
@@ -108,20 +145,62 @@ fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier) {
         portee.launch { position.animateTo(VuesMaison.repos(position.value), tween(1200)) }
     }
 
+    LaunchedEffect(ouvert) { if (ouvert != null) { delay(60_000); ouvert = null } }
+
     fun tourner(vues: Int) = portee.launch { position.animateTo(position.value.roundToInt() + vues.toFloat(), tween(400)) }
     val geste = rememberDraggableState { dx -> portee.launch { position.snapTo(position.value - dx / largeur * VuesMaison.PAR_LARGEUR) } }
-    Canvas(
-        modifier.clipToBounds().onSizeChanged { largeur = it.width.coerceAtLeast(1) }
-            .draggable(
-                geste, Orientation.Horizontal,
-                onDragStopped = { vitesse -> portee.launch { position.animateDecay(-vitesse / largeur * VuesMaison.PAR_LARGEUR, exponentialDecay(frictionMultiplier = 1.6f)) } },
-            )
-            .semantics {
-                contentDescription = "Vue de la maison"
-                customActions = listOf(
-                    CustomAccessibilityAction("Tourner vers la gauche") { tourner(9); true },
-                    CustomAccessibilityAction("Tourner vers la droite") { tourner(-9); true },
+    Box(modifier.clipToBounds()) {
+        Canvas(
+            Modifier.fillMaxSize().onSizeChanged { largeur = it.width.coerceAtLeast(1) }
+                .pointerInput(Unit) { detectTapGestures { ouvert = null } }
+                .draggable(
+                    geste, Orientation.Horizontal,
+                    onDragStopped = { vitesse -> portee.launch { position.animateDecay(-vitesse / largeur * VuesMaison.PAR_LARGEUR, exponentialDecay(frictionMultiplier = 1.6f)) } },
                 )
-            },
-    ) { image?.let { maison(it, haut) } }
+                .semantics {
+                    contentDescription = "Vue de la maison"
+                    customActions = listOf(
+                        CustomAccessibilityAction("Tourner vers la gauche") { tourner(9); true },
+                        CustomAccessibilityAction("Tourner vers la droite") { tourner(-9); true },
+                    )
+                },
+        ) { image?.let { maison(it, haut) } }
+        Box(Modifier.matchParentSize().temps(t, nuit))
+        reperes.forEach { r ->
+            Box(Modifier.poser({ VuesMaison.placer(r.sol, vue) }, haut)) { Point(r) { ouvert = r.nom.takeIf { it != ouvert } } }
+        }
+        reperes.find { it.nom == ouvert }?.let { r ->
+            Box(Modifier.poser({ VuesMaison.placer(r.sol, vue) }, haut, ECART).widthIn(max = d(520, 290))) { Carte { r.fiche() } }
+        }
+    }
+}
+
+/** Distance entre un repère et sa fiche, dans la mesure des images. */
+private const val ECART = 58f
+/** Hauteur prise par l'heure et les réglages, au-dessus de la maison. */
+private const val TITRE = 178f
+
+/** Centre l'élément sur un point de la vue ou, avec un écart, le met à côté, du côté où il y a le plus de place, sans sortir du cadre. */
+private fun Modifier.poser(point: () -> Offset, haut: Float, ecart: Float? = null) = layout { mesurable, limites ->
+    val p = mesurable.measure(limites.copy(minWidth = 0, minHeight = 0))
+    val (l, h) = limites.maxWidth to limites.maxHeight
+    layout(l, h) {
+        val k = l / 1080f
+        val (px, py) = point().let { it.x * k to (it.y + haut) * k }
+        if (ecart == null) p.place((px - p.width / 2).roundToInt(), (py - p.height / 2).roundToInt())
+        else {
+            val x = if (px < l / 2) px + ecart * k else px - ecart * k - p.width
+            val bord = 16 * k
+            p.place(x.coerceIn(bord, (l - p.width - bord).coerceAtLeast(bord)).roundToInt(), (py - p.height / 2).coerceIn(TITRE * k, (h - p.height - bord).coerceAtLeast(TITRE * k)).roundToInt())
+        }
+    }
+}
+
+@Composable
+private fun Point(r: Repere, clic: () -> Unit) = Box(
+    Modifier.size(d(92, 48)).clip(CircleShape).clickable(role = Role.Button, onClick = clic).semantics { contentDescription = "${r.nom} dans le jardin" },
+    Alignment.Center,
+) {
+    val fond = when { r.alerte -> Color(0xFFC62F2F); r.actif -> Color(0xFF1F7A3D); else -> Color(0xFF122033) }
+    Box(Modifier.size(d(60, 32)).clip(CircleShape).background(fond).border(3.dp, Color.White, CircleShape), Alignment.Center) { Icone(r.icone, d(34, 18), couleur = Color.White) }
 }
