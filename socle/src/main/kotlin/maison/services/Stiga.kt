@@ -350,8 +350,9 @@ class ServiceTondeuse(private val n: Noeud, val stiga: Stiga, private val horlog
     override val relie get() = stiga.relie
     /** Éteinte tout l'hiver, elle ne doit pas créer d'alerte. */
     override val discret get() = true
+    override val suivi get() = true
     override fun executer(action: String, valeur: Int?) { frais = stiga.commander(action) }
-    override fun rythme(etat: Doc?) = when (etat?.texte("etat")) { Stiga.TONTE, Stiga.RETOUR, Stiga.PREPARE -> 2 * 60_000L; Stiga.HIVER, Stiga.MUETTE -> 60 * 60_000L; else -> 10 * 60_000L }
+    override fun rythme(etat: Doc?) = when (etat?.texte("etat")) { Stiga.TONTE, Stiga.RETOUR, Stiga.PREPARE -> 60_000L; Stiga.BLOQUEE -> 5 * 60_000L; Stiga.HIVER, Stiga.MUETTE -> 60 * 60_000L; else -> 10 * 60_000L }
 
     override fun lire(): Map<String, Any?> {
         val e = frais ?: stiga.lire()

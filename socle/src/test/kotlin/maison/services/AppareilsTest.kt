@@ -67,12 +67,12 @@ class AppareilsTest {
     }
 
     @Test fun `un robot se relie par le compte puis obeit sur le wifi`() {
-        var cycle = "none"; var phase = "charge"; var erreur = 0
+        var cycle = "none"; var phase = "charge"; var erreur = 0; var base = 301
         val ordres = CopyOnWriteArrayList<String>()
         fun etat() = """{"state":{"reported":{"cleanMissionStatus":{"cycle":"$cycle","phase":"$phase","error":$erreur}}}}""".toByteArray()
-        val port = serveur { c -> Appareil(c).servir({ it.client == "BLID1" && it.motDePasse == ":1:secret" }, { it.dire("\$aws/things/BLID1/shadow/update", """{"state":{"reported":{"batPct":87,"bin":{"present":true,"full":false}}}}""".toByteArray()); it.dire("x", etat()) }) { a, sujet, o ->
+        val port = serveur { c -> Appareil(c).servir({ it.client == "BLID1" && it.motDePasse == ":1:secret" }, { it.dire("\$aws/things/BLID1/shadow/update", """{"state":{"reported":{"batPct":87,"bin":{"present":true,"full":false}}}}""".toByteArray()); it.dire("x", etat()); it.dire("x", """{"state":{"reported":{"cap":{"dockComm":1},"dock":{"state":$base}}}}""".toByteArray()) }) { a, sujet, o ->
             assertEquals("cmd", sujet); assertEquals(listOf("#"), a.sujets.toList()); val ordre = json(o)["command"].chaine!!; ordres += ordre
-            when (ordre) { "start", "resume" -> { cycle = "clean"; phase = "run" }; "pause" -> phase = "stop"; "stop" -> { cycle = "none"; phase = "stop" }; "dock" -> phase = "hmUsrDock" }
+            when (ordre) { "start", "resume" -> { cycle = "clean"; phase = "run" }; "pause" -> phase = "stop"; "stop" -> { cycle = "none"; phase = "stop" }; "dock" -> phase = "hmUsrDock"; "evac" -> phase = "evac" }
             a.dire("x", etat(), 1)
         } }
         val appels = ArrayList<Requete>()
@@ -95,8 +95,21 @@ class AppareilsTest {
         phase = "run"; demander(Irobot.ARRETER); assertEquals("arret", doc().texte("etat"))
         cycle = "clean"; phase = "stop"; erreur = 2; maintenant += 600_000; s.tour(); assertEquals("pause", doc().texte("etat")); assertEquals("Salon : les brosses sont bloquées.", Alertes.actives(n.docs.value).single().texte("texte"))
         erreur = 0; demander(Irobot.LANCER); assertEquals("resume", ordres.last()); assertTrue(Alertes.actives(n.docs.value).isEmpty())
+        // La base vide le bac, puis son sac est plein.
+        cycle = "none"; phase = "charge"; maintenant += 600_000; s.tour(); assertTrue(doc().oui("vidange"))
+        demander(Irobot.VIDER); assertEquals("vidange", doc().texte("etat")); assertEquals("evac", ordres.last())
+        phase = "charge"; base = 353; maintenant += 50_000; s.tour(); assertEquals("vidange", doc().texte("etat"))
+        maintenant += 10_000; s.tour(); assertEquals("base", doc().texte("etat")); assertEquals("Salon : le sac de sa base est plein.", Alertes.actives(n.docs.value).single().texte("texte"))
+        // Pendant que l'application iRobot est ouverte, l'écran central ne lit plus.
+        base = 301; s.laisser(20 * 60_000); maintenant += 600_000; s.tour(); assertEquals(1, Alertes.actives(n.docs.value).size)
+        s.laisser(0); s.tour(); assertTrue(Alertes.actives(n.docs.value).isEmpty())
         assertEquals(1, ServiceRobot.tous(n.docs.value).size)
         i.oublier(); s.oublier(); assertTrue(ServiceRobot.tous(n.docs.value).isEmpty()); assertTrue(secrets.isEmpty())
+    }
+
+    @Test fun `une erreur de robot se lit en clair`() {
+        assertNull(Irobot.panne(0)); assertEquals("il est coincé, déplacez-le", Irobot.panne(43)); assertEquals("il a été heurté ou déplacé au démarrage", Irobot.panne(16))
+        assertEquals("il signale l’erreur 9999", Irobot.panne(9999)); assertNull(Irobot.panneBase(301)); assertNull(Irobot.panneBase(null))
     }
 
     private fun json(o: ByteArray) = maison.socle.json.parseToJsonElement(o.decodeToString())

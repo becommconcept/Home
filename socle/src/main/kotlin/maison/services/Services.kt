@@ -42,6 +42,13 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
     /** Un service sans gravité ne crée pas d'alerte quand il ne répond plus. */
     protected open val discret get() = false
 
+    /** L'heure de lecture est tenue à jour à chaque lecture, pour un appareil suivi de près. */
+    protected open val suivi get() = false
+
+    @Volatile private var libre = 0L
+    /** Laisse l'appareil à son application d'origine : certains n'acceptent qu'une liaison à la fois. */
+    fun laisser(duree: Long) { libre = if (duree > 0) horloge() + duree else 0 }
+
     protected fun etat() = noeud.docs.value[Cle(TYPE, id)]
     private var panneDepuis = 0L
     private var echecs = 0
@@ -63,7 +70,7 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
             noeud.supprimer(Commandes.TYPE, d.id)
             if (erreur != etat()?.texte("erreur")?.ifEmpty { null }) noeud.ecrire(TYPE, id, "erreur" to erreur)
         }
-        if (demandes.isNotEmpty() || maintenant >= prochain) relire()
+        if (demandes.isNotEmpty() || maintenant >= maxOf(prochain, libre)) relire()
     }
 
     fun relire() {
@@ -72,7 +79,7 @@ abstract class Service(val id: String, val nom: String, protected val noeud: Noe
             val neuf = lire()
             val avant = etat()
             // L'heure de lecture seule ne vaut pas une mise à jour de tous les téléphones.
-            if (avant == null || neuf.any { (k, v) -> avant.champs[k] != v?.enJson() } || maintenant - avant.nombre("lu") > 10 * 60_000)
+            if (avant == null || neuf.any { (k, v) -> avant.champs[k] != v?.enJson() } || maintenant - avant.nombre("lu") > if (suivi) 50_000 else 10 * 60_000)
                 noeud.ecrire(TYPE, id, *neuf.map { it.toPair() }.toTypedArray(), "lu" to maintenant)
             panneDepuis = 0; echecs = 0; probleme = null
             Alertes.resoudre(noeud, id)

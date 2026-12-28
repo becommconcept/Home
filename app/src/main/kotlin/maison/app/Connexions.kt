@@ -169,6 +169,8 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     }
 
     private fun noter(s: ServiceRobot) = _robots.update { e -> e.copy(problemes = s.probleme?.let { e.problemes + (s.id to it) } ?: (e.problemes - s.id)) }
+    /** Les robots n'acceptent qu'une liaison à la fois : l'écran central se retire pendant que leur application est ouverte. */
+    fun laisserRobots(duree: Long) { portee.launch { verrouRobots.withLock { suivis.values.toList() }.forEach { (s, _) -> s.laisser(duree) } } }
     fun relireRobots() = portee.launch {
         _robots.update { it.copy(attente = true) }
         verrouRobots.withLock { suivis.values.toList() }.forEach { (s, v) -> v.withLock { s.relire() }; noter(s) }

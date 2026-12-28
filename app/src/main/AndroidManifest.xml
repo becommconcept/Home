@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Écran central : revenir à la maison après une minute dans l'application d'un robot. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
@@ -31,6 +33,8 @@
         <package android:name="com.tailscale.ipn" />
         <package android:name="de.bmw.connected.mobile20.row" />
         <package android:name="com.amazon.mp3" />
+        <package android:name="com.irobot.home" />
+        <package android:name="com.stiga.frontmowertractor" />
     </queries>
 
     <!-- Pas de sauvegarde dans le cloud : les clés de liaison restent sur l'appareil. -->

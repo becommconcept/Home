@@ -54,6 +54,7 @@ class Maison : Application() {
     var devant = false
     fun toucher() { _geste.value = System.nanoTime() }
 
+    val natives by lazy { Natives(this) }
     val avis by lazy { Avis(this) }
     var connexions: Connexions? = null
         private set

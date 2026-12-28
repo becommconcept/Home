@@ -6,6 +6,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -26,7 +27,7 @@ data class AccesRobot(val id: String, val motDePasse: String, val nom: String, v
 /** Robot qui a répondu sur le réseau de la maison. */
 data class RobotVu(val id: String, val nom: String, val modele: String, val adresse: String)
 
-data class EtatRobot(val phase: String, val batterie: Int?, val erreur: Int, val bacPlein: Boolean, val reservoir: Int?)
+data class EtatRobot(val phase: String, val batterie: Int?, val erreur: Int, val bacPlein: Boolean, val reservoir: Int?, val videSeul: Boolean = false, val base: Int? = null)
 
 /**
  * Robots iRobot. Le compte sert une fois, à retrouver le mot de passe de chaque robot ;
@@ -109,19 +110,37 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
     private fun ajouter(l: List<AccesRobot>) { l.forEach { PriseChiffree.oublier(coffre, it.id) }; robots = robots.filter { r -> l.none { it.id == r.id } } + l }
     fun oublier() { robots.forEach { PriseChiffree.oublier(coffre, it.id) }; robots = emptyList() }
 
-    fun lire(id: String): EtatRobot = converser(id) { m -> suivre(m) { it["cleanMissionStatus"] != null && it["batPct"] != null } }
+    /** Ce que chaque robot a dit de sa base. Cette partie arrive après le reste et peut manquer à une lecture. */
+    private val bases = ConcurrentHashMap<String, Pair<Boolean, Int?>>()
+
+    fun lire(id: String): EtatRobot = converser(id) { m -> completer(id, m, suivre(m, assez = ::suffit)) }
+
+    private fun suffit(e: JsonObject) = e["cleanMissionStatus"] != null && e["batPct"] != null
+
+    private fun completer(id: String, m: Mqtt, e: EtatRobot): EtatRobot {
+        val avant = bases[id]
+        fun complet(o: JsonObject) = o["cap"] != null && o["dock"] != null
+        // Un robot dont la base ne vide rien n'est attendu qu'une fois.
+        val suite = if (complet(JsonObject(connu)) || avant?.first == false) e else suivre(m, 3_000, ::complet)
+        val base = (if (connu["cap"] == null) avant?.first == true else suite.videSeul) to (suite.base ?: avant?.second)
+        bases[id] = base
+        return suite.copy(videSeul = base.first, base = base.second)
+    }
 
     /** Rend l'état du robot après la demande. */
     fun commander(id: String, action: String): EtatRobot = converser(id) { m ->
-        val avant = suivre(m) { it["cleanMissionStatus"] != null && it["batPct"] != null }
+        val avant = suivre(m, assez = ::suffit)
         fun dire(ordre: String) = m.publier("cmd", buildJsonObject { put("command", ordre); put("time", System.currentTimeMillis() / 1000); put("initiator", "localApp") }.toString().toByteArray())
         when (action) {
             LANCER -> dire(if (avant.phase == PAUSE) "resume" else "start")
             ARRETER -> dire("stop")
             // Un robot au travail doit d'abord s'arrêter.
+            VIDER -> dire("evac")
             RENTRER -> { if (avant.phase == TRAVAIL) { dire("pause"); suivre(m, 8_000) { phase(it) != TRAVAIL } }; dire("dock") }
         }
-        runCatching { suivre(m, 10_000) { phase(it) != avant.phase } }.getOrDefault(avant)
+        val apres = runCatching { suivre(m, if (action == VIDER) 20_000 else 10_000) { phase(it) != avant.phase } }.getOrDefault(avant)
+        if (action == VIDER && apres.phase != VIDANGE) throw Panne("Le robot n’a pas commencé à vider son bac. Vérifiez qu’il est bien posé sur sa base")
+        completer(id, m, apres)
     }
 
     private val connu = HashMap<String, JsonElement>()
@@ -137,7 +156,7 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
         }
         val e = JsonObject(connu)
         if (e["cleanMissionStatus"] == null) throw IOException("Le robot n’a pas donné son état")
-        return EtatRobot(phase(e), e["batPct"].entier, e["cleanMissionStatus"]["error"].entier ?: 0, e["bin"]["full"].chaine == "true", e["tankLvl"].entier)
+        return EtatRobot(phase(e), e["batPct"].entier, e["cleanMissionStatus"]["error"].entier ?: 0, e["bin"]["full"].chaine == "true", e["tankLvl"].entier, e["cap"]["dockComm"].entier == 1, e["dock"]["state"].entier)
     }
 
     private fun phase(e: JsonObject): String {
@@ -179,6 +198,7 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
         const val LANCER = "lancer"
         const val ARRETER = "arreter"
         const val RENTRER = "rentrer"
+        const val VIDER = "vider"
         const val BASE = "base"
         const val RECHARGE = "recharge"
         const val TRAVAIL = "travail"
@@ -199,24 +219,56 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
         /** Panne expliquée simplement, ou rien si tout va bien. */
         fun panne(code: Int): String? = when (code) {
             0 -> null
-            1, 3, 13 -> "une roue ne touche plus le sol"
+            1, 3, 13 -> "une roue ne touche plus le sol, posez-le à plat"
             2 -> "les brosses sont bloquées"
             4, 5, 7, 10, 78, 79 -> "une roue est bloquée"
-            6, 12 -> "il est arrêté près d’un vide, ou ses capteurs sont sales"
+            6 -> "il est arrêté près d’un vide, déplacez-le"
+            12 -> "ses capteurs de vide sont à nettoyer"
             8, 11 -> "le bac a un problème"
-            9, 16 -> "le pare-chocs est coincé"
+            9 -> "le pare-chocs est coincé"
             14 -> "le bac n’est pas en place"
-            17, 33, 48 -> "le passage est bloqué"
-            18, 20, 85, 86 -> "il n’arrive pas à rejoindre sa base"
+            15, 21 -> "il s’est interrompu, relancez-le"
+            16 -> "il a été heurté ou déplacé au démarrage"
+            17, 33, 1010 -> "le passage est bloqué"
+            18, 20, 69, 85, 86 -> "il n’arrive pas à rejoindre sa base"
+            19, 99 -> "il n’arrive pas à quitter sa base, dégagez autour d’elle"
+            22, 40, 43, 75, 88, 1009 -> "il est coincé, déplacez-le"
             23, in 101..123 -> "la batterie ou la charge a un problème"
-            35, 44 -> "il n’arrive pas à laver"
-            36 -> "le bac est plein"
+            24, 27 -> "il a besoin d’entretien"
+            25, 31, 34, 39, 47, 76 -> "il faut le redémarrer"
+            26, 30 -> "il aspire mal, nettoyez le filtre et le bac"
+            29 -> "il met à jour son logiciel"
+            32, 1004 -> "il ne reconnaît pas la carte de la maison"
+            35 -> "il lui faut une lingette"
+            36 -> "le bac est plein, ou son capteur est à nettoyer"
             37 -> "le réservoir est à remplir"
+            41, 89 -> "il a mis trop de temps"
+            42, 48 -> "il n’arrive pas à entrer dans une pièce, dégagez le passage"
+            44 -> "la pompe de lavage a un problème"
             45 -> "le couvercle est ouvert"
             46 -> "la batterie est trop faible"
-            52, 73 -> "la lingette est à vérifier"
+            52 -> "la lingette est trop sale"
+            65 -> "il a une panne matérielle, à voir avec iRobot"
+            68, 1003 -> "sa caméra a un problème"
+            73 -> "la lingette a été changée, vérifiez-la"
+            74 -> "il s’est arrêté, la surface maximale est atteinte"
             1000, 1001 -> "la brosse latérale est bloquée"
+            1007, 1008 -> "le bras de lavage est bloqué"
+            1011 -> "il détecte mal les tapis"
+            1013 -> "le réservoir fuit peut-être"
+            1014, 1015 -> "son capteur d’eau a un problème, remettez le bac en place"
             else -> "il signale l’erreur $code"
+        }
+
+        /** Souci de la base qui vide le bac. Un sac presque plein ne dérange personne. */
+        fun panneBase(etat: Int?): String? = when (etat) {
+            350 -> "sa base n’a pas de sac"
+            351 -> "le conduit de sa base est bouché"
+            352 -> "sa base est mal fermée"
+            353 -> "le sac de sa base est plein"
+            354 -> "sa base a une panne"
+            360 -> "il ne communique plus avec sa base"
+            else -> null
         }
     }
 }
@@ -254,16 +306,18 @@ class ServiceRobot(private val n: Noeud, private val irobot: Irobot, private val
     private var frais: EtatRobot? = null
     override val relie get() = irobot.robots.any { it.id == robot }
     override fun executer(action: String, valeur: Int?) { frais = irobot.commander(robot, action) }
+    override val suivi get() = true
     override fun rythme(etat: Doc?) = if (etat?.texte("etat") in setOf(Irobot.BASE, Irobot.ARRET, null)) 5 * 60_000L else 60_000L
 
     override fun lire(): Map<String, Any?> {
         val e = frais ?: irobot.lire(robot)
         frais = null
-        val panne = Irobot.panne(e.erreur) ?: if (e.phase == Irobot.BLOQUE) "il est bloqué" else null
+        val panne = Irobot.panne(e.erreur) ?: Irobot.panneBase(e.base) ?: if (e.phase == Irobot.BLOQUE) "il est coincé, déplacez-le" else null
         if (panne != null) Alertes.signaler(n, "$id-panne", "$nom : $panne.", horloge()) else Alertes.resoudre(n, "$id-panne")
         return mapOf(
             "retire" to null, "nom" to nom, "modele" to irobot.robots.find { it.id == robot }?.modele, "etat" to e.phase, "batterie" to e.batterie, "panne" to panne,
             "plein" to e.bacPlein, "reservoir" to e.reservoir?.takeIf { it in 0..100 },
+            "vidange" to e.videSeul,
         )
     }
 

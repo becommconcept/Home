@@ -8,12 +8,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import maison.app.defile
+import maison.app.AppliNative
 import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Carte
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Espace
+import maison.app.LienNatif
 import maison.app.ModuleApp
 import maison.app.Note
 import maison.app.R
@@ -80,15 +82,13 @@ object RobotsApp : ModuleApp {
                 }
                 Note(if (attente) "Demande en cours…" else listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}").filter { it.isNotEmpty() }.joinToString(". "))
                 (e.texte("panne").ifEmpty { null }?.let { "Il a besoin d’aide : $it." } ?: e.texte("erreur").ifEmpty { null })?.let { Espace(10, 6); Corps(it) }
-                Espace(18, 12)
-                val actuel = e.texte("etat")
-                Column(verticalArrangement = Arrangement.spacedBy(d(12, 8))) {
-                    if (actuel == Irobot.TRAVAIL) Bouton("Arrêter", Modifier.fillMaxWidth(), actif = !attente, icone = R.drawable.ic_arreter) { demander(Irobot.ARRETER) }
-                    else if (actuel != Irobot.VIDANGE) Bouton(if (actuel == Irobot.PAUSE) "Reprendre" else "Lancer", Modifier.fillMaxWidth(), fort = true, actif = !attente, icone = R.drawable.ic_lire) { demander(Irobot.LANCER) }
-                    if (actuel in DEHORS && actuel != Irobot.RETOUR) Bouton("Retour à la base", Modifier.fillMaxWidth(), actif = !attente, icone = R.drawable.ic_base) { demander(Irobot.RENTRER) }
+                if (e.oui("vidange") && e.texte("etat") in setOf(Irobot.BASE, Irobot.RECHARGE)) {
+                    Espace(18, 12)
+                    Bouton("Vider le bac", Modifier.fillMaxWidth(), actif = !attente, icone = R.drawable.ic_base) { demander(Irobot.VIDER) }
                 }
             }
         }
+        if (tous.isNotEmpty()) LienNatif(x, AppliNative.IROBOT, tous.map { it.id })
         Espace(20, 12)
     }
 }

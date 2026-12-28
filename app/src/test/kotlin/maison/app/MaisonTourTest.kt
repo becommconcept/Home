@@ -72,7 +72,7 @@ class MaisonTourTest : Ecrans() {
         regle.onNodeWithContentDescription("Vue de la maison").performTouchInput { click(bottomRight - Offset(20f, 20f)) }
         fiche().assertDoesNotExist()
         point().performClick(); fiche().performClick()
-        regle.onNodeWithText("Arrêter").assertExists()
+        regle.onNodeWithText("Installer STIGA.GO").assertExists()
     }
 
     @Test @Config(qualifiers = TAB) fun lePointSuitLeDoigt() {

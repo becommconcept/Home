@@ -7,11 +7,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import maison.app.defile
+import maison.app.AppliNative
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Espace
+import maison.app.LienNatif
 import maison.app.ModuleApp
 import maison.app.Note
 import maison.app.R
@@ -85,9 +87,7 @@ object TondeuseApp : ModuleApp {
             Note(if (attente) "Demande en cours…" else listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}").filter { it.isNotEmpty() }.joinToString(". "))
             (e.texte("panne").ifEmpty { null }?.let { "Il faut aller voir : $it." } ?: e.texte("erreur").ifEmpty { null })?.let { Espace(12, 8); Corps(it) }
         }
-        if (actuel in EN_MARCHE) Bouton("Arrêter", Modifier.fillMaxWidth(), fort = true, actif = !attente, icone = R.drawable.ic_arreter) { demander(Stiga.ARRETER) }
-        else Bouton("Lancer la tonte", Modifier.fillMaxWidth(), fort = true, actif = !attente && actuel != Stiga.HIVER, icone = R.drawable.ic_lire) { demander(Stiga.LANCER) }
-        if (actuel in DEHORS && actuel != Stiga.RETOUR) Bouton("Retour à la base", Modifier.fillMaxWidth(), actif = !attente, icone = R.drawable.ic_base) { demander(Stiga.RENTRER) }
+        LienNatif(x, AppliNative.STIGA, listOf(ServiceTondeuse.ID))
         Bouton("Actualiser", Modifier.fillMaxWidth(), actif = !attente, icone = R.drawable.ic_actualiser) { demander(Service.ACTUALISER) }
         if (actuel == Stiga.HIVER || actuel == Stiga.MUETTE) Note("Allumée, la tondeuse apparaît ici en moins d’une heure, ou tout de suite avec « Actualiser ».")
         Espace(20, 12)

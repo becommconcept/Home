@@ -37,7 +37,7 @@ class EcransAppareilsTest : Ecrans() {
         exemple()
         val lu = heure.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         fun robot(id: String, nom: String, modele: String, etat: String, vararg plus: Pair<String, Any?>) = central.ecrire(Service.TYPE, "robot-$id", "nom" to nom, "modele" to modele, "etat" to etat, "batterie" to 82, "lu" to lu, *plus)
-        robot("1", "Salon", "Roomba Combo", "travail"); robot("2", "Cuisine", "Braava jet", "base", "reservoir" to 60)
+        robot("1", "Salon", "Roomba Combo", "travail", "vidange" to true); robot("4", "Entrée", "Roomba Combo", "base", "vidange" to true); robot("2", "Cuisine", "Braava jet", "base", "reservoir" to 60)
         robot("3", "Étage", "Roomba", "pause", "panne" to "les brosses sont bloquées", "plein" to true)
         central.ecrire(Service.TYPE, "stiga", "nom" to "Tondeuse du jardin", "etat" to "tonte", "batterie" to 71, "total" to 35, "lu" to lu)
         Invites.regler(central, "Maison invités", "bienvenue-ici")
@@ -45,9 +45,10 @@ class EcransAppareilsTest : Ecrans() {
 
     @Test fun telRobots() {
         appareils(); afficher(Role.TELEPHONE, depart = "robots"); photo("tel-robots")
-        regle.onNodeWithText("Arrêter").performClick(); regle.waitForIdle()
-        assertEquals("arreter", Commandes.enCours(docs, "robot-1").single().texte("action")); regle.onNodeWithText("Demande en cours…").assertExists()
-        regle.onAllNodesWithText("Retour à la base").onFirst().performScrollTo()
+        // Seul le robot posé sur une base qui vide le bac le propose.
+        regle.onNodeWithText("Vider le bac").performScrollTo().performClick(); regle.waitForIdle()
+        assertEquals("vider", Commandes.enCours(docs, "robot-4").single().texte("action")); regle.onNodeWithText("Demande en cours…", substring = true).assertExists()
+        regle.onNodeWithText("Installer iRobot").performScrollTo()
     }
 
     @Test @Config(qualifiers = TAB) fun tabRobots() { appareils(); afficher(Role.CENTRAL, depart = "robots"); photo("tab-robots") }
@@ -55,7 +56,8 @@ class EcransAppareilsTest : Ecrans() {
 
     @Test fun telTondeuse() {
         appareils(); afficher(Role.TELEPHONE, depart = "tondeuse"); photo("tel-tondeuse")
-        regle.onNodeWithText("Retour à la base").performClick(); regle.waitForIdle(); assertEquals("rentrer", Commandes.enCours(docs, "stiga").single().texte("action"))
+        regle.onNodeWithText("Installer STIGA.GO").assertExists(); regle.onNodeWithText("Lancer la tonte").assertDoesNotExist()
+        regle.onNodeWithText("Actualiser").performClick(); regle.waitForIdle(); assertEquals("actualiser", Commandes.enCours(docs, "stiga").single().texte("action"))
     }
 
     @Test fun telWifi() {
