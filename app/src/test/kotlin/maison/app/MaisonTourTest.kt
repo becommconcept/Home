@@ -1,11 +1,18 @@
 package maison.app
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import maison.regles.Saison
@@ -18,6 +25,7 @@ import maison.services.Stiga
 import maison.socle.Role
 import maison.socle.ecrire
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -115,5 +123,44 @@ class MaisonTourTest : Ecrans() {
         regle.onNodeWithContentDescription("Borne de recharge sur la maison").performClick(); regle.onNodeWithText("7,2 kW, batterie à 64\u00A0%").assertExists(); photo("vue3d-borne")
         regle.onNodeWithContentDescription("Borne de recharge sur la maison").performClick()
         for (i in 1..3) { tourner(1); photo("vue3d-$i") }
+    }
+
+    @Test fun lesNomsDePiecesNeSeRecouvrentPas() {
+        // Tailles d'un nom long, sur l'écran central puis sur un téléphone.
+        for ((taille, plafond) in listOf(Size(300f, 48f) to 130f, Size(400f, 66f) to 12f)) for (v in 0 until VuesMaison.NOMBRE) {
+            val p = disposerNoms(Pieces.TOUTES.filter { Pieces.visible(it, v) }.map { it to taille }, v, plafond).values.toList()
+            for (i in p.indices) for (j in 0 until i) assertFalse("vue $v, $taille : ${p[i]} et ${p[j]}", p[i].overlaps(p[j]))
+        }
+    }
+
+    private fun toutRelie() {
+        exemple(); tondeuse("etat" to Stiga.BASE)
+        listOf("Salon" to Irobot.TRAVAIL, "Étage" to Irobot.BASE).forEach { (nom, etat) -> central.ecrire(Service.TYPE, "robot-$nom", "nom" to nom, "modele" to "Roomba", "etat" to etat, "batterie" to 64, "lu" to 1_798_300_000_000) }
+        central.ecrire(Service.TYPE, ServiceOhme.ID, "etat" to Ohme.CHARGE, "watts" to 7200, "batterie" to 64, "lu" to 1_798_300_000_000)
+    }
+
+    @Test fun unTelephoneOuvreLaMaisonEn3D() {
+        toutRelie(); afficher(Role.TELEPHONE); photo("tel-accueil-3d")
+        regle.onNodeWithText("Voir la maison en 3D").performClick(); photo("tel-3d")
+        regle.onNodeWithContentDescription("Salon sur la maison").performClick(); regle.onNodeWithText("Au travail").assertExists(); photo("tel-3d-fiche")
+        regle.onNodeWithText("Pièces").performClick(); photo("tel-3d-pieces")
+        regle.onNodeWithContentDescription("Pièces : Pièce à vivre, Salle de bain, Chambre 3, Chambre d’amis, Bureau").assertExists()
+        regle.onNodeWithContentDescription("Retour").performClick(); regle.onNodeWithText("Voir la maison en 3D").assertExists()
+    }
+
+    @Test @Config(qualifiers = TAB) fun lesPiecesSurLEcranCentral() {
+        toutRelie(); Pieces.TOUTES[4].let { central.ecrire(Pieces.TYPE, it.id, "nom" to "Chambre des enfants") }; central.ecrire(Pieces.TYPE, "4", "nom" to "")
+        afficher(Role.CENTRAL); regle.onNodeWithText("Voir la maison en 3D").assertDoesNotExist()
+        regle.onNodeWithText("Pièces").performClick(); photo("tab-pieces-0")
+        regle.onNodeWithContentDescription("Pièces : Pièce à vivre, Chambre des enfants, Chambre d’amis, Bureau").assertExists()
+        tourner(2); photo("tab-pieces-18"); regle.onNodeWithContentDescription("Pièces : Chambre 1, Chambre 2").assertExists()
+    }
+
+    @Test fun lesPiecesSeNommentDansLesReglages() {
+        exemple()
+        regle.setContent { Theme(false, false, heure) { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { val d by central.docs.collectAsState(); NomsPieces(Contexte(central, d, Role.TELEPHONE, "1", samedi)) } } }
+        regle.onNodeWithContentDescription("Pièce 1").performTextReplacement("Chambre du haut "); photo("tel-noms-pieces")
+        regle.onNodeWithText("Enregistrer les noms").performScrollTo().performClick(); regle.waitForIdle()
+        assertEquals("Chambre du haut", Pieces.nom(central.docs.value, Pieces.TOUTES[0])); assertEquals("Chambre 2", Pieces.nom(central.docs.value, Pieces.TOUTES[1]))
     }
 }

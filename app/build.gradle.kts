@@ -12,14 +12,15 @@ android {
         applicationId = "fr.maison.centre"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.107"
+        versionCode = 28
+        versionName = "0.107 (essai pièces)"
         // Les bibliothèques d'appel et de réseau privé n'existent que pour ces processeurs, ceux des téléphones et tablettes.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // Identifie l'application Ohme auprès de son service. Gardée hors du dépôt, qui est public.
         buildConfigField("String", "OHME_CLE", "\"${System.getenv("OHME_CLE") ?: ""}\"")
         // De même pour l'application Stiga : clé, certificat et clé de liaison séparés par des barres.
         buildConfigField("String", "STIGA_CLE", "\"${System.getenv("STIGA_CLE") ?: ""}\"")
+        buildConfigField("String", "PIECES", "\"\"")
     }
 
     // Même clé à chaque version : sans elle, une mise à jour obligerait à désinstaller l'application.
@@ -34,6 +35,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Noms des pièces de la famille, séparés par des barres. Gardés hors du dépôt, qui est public.
+            buildConfigField("String", "PIECES", "\"${System.getenv("PIECES") ?: ""}\"")
             signingConfig = signingConfigs.getByName("maison")
         }
     }

@@ -16,13 +16,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.StrokeCap
@@ -45,15 +51,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import java.io.IOException
+import maison.socle.Cle
+import maison.socle.Doc
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -144,23 +157,26 @@ data class Lieu(val x: Float, val y: Float, val haut: Float) {
 class Repere(val id: String, val nom: String, @DrawableRes val icone: Int, val lieu: Lieu, val trait: Boolean, val actif: Boolean, val alerte: Boolean, val fiche: @Composable () -> Unit)
 
 /** Place de chaque icône sur une vue. Celles qui ont un trait s'écartent des autres et du haut de l'écran. */
-internal fun disposer(reperes: List<Repere>, vue: Int): Map<String, Offset> {
+internal fun disposer(reperes: List<Repere>, vue: Int, ecart: Float = 74f, plafond: Float = 160f): Map<String, Offset> {
     val places = LinkedHashMap<String, Offset>()
     reperes.filter { !it.trait }.forEach { places[it.id] = VuesMaison.placer(it.lieu, vue) }
     val lieux = reperes.map { VuesMaison.placer(it.lieu, vue) }
     reperes.filter { it.trait }.forEach { r ->
         val p = VuesMaison.placer(r.lieu, vue)
         val essais = TRAITS.flatMap { l -> SENS.map { p + it * l } }
-        places[r.id] = essais.firstOrNull { e -> e.x in 50f..1030f && e.y in 160f..660f && (places.values + lieux).all { (it - e).getDistance() > 74f } } ?: essais.first()
+        places[r.id] = essais.firstOrNull { e -> e.x in 50f..1030f && e.y in plafond..660f && (places.values + lieux).all { (it - e).getDistance() > ecart } } ?: essais.first()
     }
     return places
 }
 private val TRAITS = listOf(100f, 140f, 180f)
 private val SENS = listOf(Offset(0f, -1f), Offset(-.7f, -.7f), Offset(.7f, -.7f), Offset(-1f, 0f), Offset(1f, 0f), Offset(-.7f, .7f), Offset(.7f, .7f))
 
-/** Le doigt fait tourner la maison sur 360 degrés. Elle garde son élan, puis reprend sa place après une minute. */
+/**
+ * Le doigt fait tourner la maison sur 360 degrés. Elle garde son élan, puis reprend sa place après une minute.
+ * On y voit les appareils ou le nom des pièces. Avec `choix`, l'écran montre lui-même la fiche de l'appareil touché.
+ */
 @Composable
-fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier, reperes: List<Repere> = emptyList()) {
+fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier, reperes: List<Repere> = emptyList(), docs: Map<Cle, Doc> = emptyMap(), choix: MutableState<String?>? = null) {
     val assets = LocalContext.current.assets
     val ambiance = Decor.ambiance(t, nuit)
     val portee = rememberCoroutineScope()
@@ -169,7 +185,9 @@ fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier, re
     var largeur by remember { mutableIntStateOf(1) }
     var image by remember(ambiance) { mutableStateOf(VuesMaison.lire(assets, ambiance, VuesMaison.vue(position.value))) }
 
-    var ouvert by remember { mutableStateOf<String?>(null) }
+    var ouvert by choix ?: remember { mutableStateOf<String?>(null) }
+    var pieces by rememberSaveable { mutableStateOf(false) }
+    val presents = if (pieces) emptyList() else reperes
 
     LaunchedEffect(ambiance) {
         // Si le doigt va plus vite que la lecture, on saute à la vue la plus récente.
@@ -203,21 +221,48 @@ fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier, re
                 },
         ) { image?.let { maison(it, haut) } }
         Box(Modifier.matchParentSize().temps(t, nuit))
-        val places = disposer(reperes, vue)
+        val places = if (grand) disposer(presents, vue) else disposer(presents, vue, 96f, 45f)
         Canvas(Modifier.matchParentSize()) {
             val k = size.width / 1080f
             fun ici(o: Offset) = Offset(o.x * k, (o.y + haut) * k)
-            reperes.filter { it.trait }.forEach { r ->
+            presents.filter { it.trait }.forEach { r ->
                 val (bout, icone) = ici(VuesMaison.placer(r.lieu, vue)) to ici(places.getValue(r.id))
                 drawLine(Color(0x99122033), icone, bout, 8 * k, StrokeCap.Round); drawLine(Color.White, icone, bout, 4 * k, StrokeCap.Round)
                 drawCircle(Color.White, 11 * k, bout); drawCircle(r.fond, 7 * k, bout)
             }
         }
-        reperes.forEach { r ->
+        presents.forEach { r ->
             Box(Modifier.poser({ places.getValue(r.id) }, haut)) { Point(r) { ouvert = r.id.takeIf { it != ouvert } } }
         }
-        reperes.find { it.id == ouvert }?.let { r ->
+        if (choix == null) presents.find { it.id == ouvert }?.let { r ->
             Box(Modifier.poser({ places.getValue(r.id) }, haut, ECART).widthIn(max = d(520, 290))) { Carte { r.fiche() } }
+        }
+        if (pieces) Noms(docs, vue, haut, largeur)
+        Bouton(if (pieces) "Appareils" else "Pièces", Modifier.align(Alignment.BottomEnd).padding(d(20, 10))) { pieces = !pieces; ouvert = null }
+    }
+}
+
+/** Nom de chaque pièce dont on voit la façade, relié à sa fenêtre. */
+@Composable
+private fun BoxScope.Noms(docs: Map<Cle, Doc>, vue: Int, haut: Float, largeur: Int) {
+    val k = largeur / 1080f
+    val style = TextStyle(c.encre, t(25, 12), FontWeight(700), fontFamily = Manrope)
+    val mesure = rememberTextMeasurer()
+    val marge = with(LocalDensity.current) { Offset(d(16, 8).toPx(), d(8, 4).toPx()) }
+    val textes = Pieces.TOUTES.filter { Pieces.visible(it, vue) }.mapNotNull { p -> Pieces.nom(docs, p).ifEmpty { null }?.let { p to mesure.measure(it, style, maxLines = 1) } }
+    val places = disposerNoms(textes.map { (p, m) -> p to Size((m.size.width + 2 * marge.x) / k, (m.size.height + 2 * marge.y) / k) }, vue, if (haut > 0) 130f else 12f)
+    val (fond, ligne) = c.carte to c.encre
+    Canvas(Modifier.matchParentSize().semantics { contentDescription = "Pièces : " + textes.joinToString { it.second.layoutInput.text.text } }) {
+        fun ici(o: Offset) = Offset(o.x * k, (o.y + haut) * k)
+        textes.forEach { (p, _) ->
+            val (bout, nom) = ici(VuesMaison.placer(p.lieu, vue)) to ici(places.getValue(p).center)
+            drawLine(ligne, nom, bout, 7 * k, StrokeCap.Round); drawLine(fond, nom, bout, 4 * k, StrokeCap.Round)
+            drawCircle(ligne, 10 * k, bout); drawCircle(fond, 7 * k, bout)
+        }
+        textes.forEach { (p, m) ->
+            val r = places.getValue(p); val coin = ici(r.topLeft); val taille = r.size * k
+            drawRoundRect(fond, coin, taille, CornerRadius(taille.height / 2))
+            drawText(m, topLeft = coin + marge)
         }
     }
 }

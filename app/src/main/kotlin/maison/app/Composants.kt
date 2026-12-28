@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+import maison.socle.Cle
+import maison.socle.Doc
 
 @Composable
 fun Texte(texte: String, taille: TextUnit, modifier: Modifier = Modifier, graisse: Int = 500, couleur: Color = c.encre, lignes: Int = Int.MAX_VALUE) =
@@ -193,7 +195,7 @@ fun Pastille(nom: String, taille: Dp, choisi: Boolean = false) = Box(
 
 /** Paysage de vignes en tête d'écran. Le texte posé dessus prend la couleur adaptée au jour ou à la nuit. */
 @Composable
-fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = null, maison: Boolean = false, coin: String? = null, reperes: List<Repere> = emptyList(), dessous: @Composable () -> Unit = {}, droite: @Composable RowScope.() -> Unit = {}) {
+fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = null, maison: Boolean = false, coin: String? = null, reperes: List<Repere> = emptyList(), pieces: Map<Cle, Doc> = emptyMap(), dessous: @Composable () -> Unit = {}, droite: @Composable RowScope.() -> Unit = {}) {
     val temps = LocalTemps.current
     val image = Decor.paysage(temps, LocalNuit.current, maison)
     val encre = if (LocalNuit.current) Color.White else Color(0xFF122033)
@@ -204,7 +206,7 @@ fun Entete(titre: String, sousTitre: String? = null, retour: (() -> Unit)? = nul
             contentScale = ContentScale.Crop, alignment = if (maison) Alignment.BottomCenter else BiasAlignment(0f, -.35f),
         )
         // Le haut de l'image est coupé de 60 points : la maison remonte d'autant.
-        if (maison) MaisonQuiTourne(temps, LocalNuit.current, 58f, Modifier.matchParentSize(), reperes)
+        if (maison) MaisonQuiTourne(temps, LocalNuit.current, 58f, Modifier.matchParentSize(), reperes, pieces)
         else Box(Modifier.matchParentSize().temps(temps, LocalNuit.current))
         if (!maison) Box(Modifier.matchParentSize().background(Brush.verticalGradient(.6f to Color.Transparent, 1f to c.fond)))
         Row(

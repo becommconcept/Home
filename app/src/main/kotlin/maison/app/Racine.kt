@@ -148,6 +148,7 @@ private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: Str
     }
     BackHandler(page != ACCUEIL) { retour() }
     if (page == REGLAGES) return reglages { page = ACCUEIL }
+    if (page == VUE3D) return Maison3D(x, modules, retour) { page = it; ancre = it }
     fun dedans(m: ModuleApp, id: String?) = Interieure(id, retour, lien == Lien.CONNECTE) { page = "${m.module.id}/$it" }
     if (module?.pleinEcran == true) return CompositionLocalProvider(LocalInterieure provides dedans(module, interieure)) { module.Ecran(x) }
 
@@ -260,13 +261,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     val heure = DateTimeFormatter.ofPattern("HH:mm").format(m)
     if (grand) {
         val temps = Meteos.etat(x.docs, x.maintenant)
-        Entete(heure, date, maison = true, coin = Saints.du(x.aujourdhui), reperes = modules.flatMap { it.reperes(x, ouvrir) }, dessous = { if (temps != null) Texte("${degres(temps.temperature)}, ${temps.ciel.nom.lowercase()}", t(34, 16), graisse = 600, couleur = if (LocalNuit.current) Color.White else Color(0xFF122033)) }) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
+        Entete(heure, date, maison = true, coin = Saints.du(x.aujourdhui), reperes = modules.flatMap { it.reperes(x, ouvrir) }, pieces = x.docs, dessous = { if (temps != null) Texte("${degres(temps.temperature)}, ${temps.ciel.nom.lowercase()}", t(34, 16), graisse = 600, couleur = if (LocalNuit.current) Color.White else Color(0xFF122033)) }) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
     } else {
         Entete(date, "${if (m.hour in 5..17) "Bonjour" else "Bonsoir"} ${x.moi?.let(x::nom).orEmpty()}", coin = Saints.du(x.aujourdhui)) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
     }
     Hors(lien)
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20)).padding(top = d(20, 16))) {
         Alertes.actives(x.docs).forEach { Alerte(it.texte("texte")); Espace(20, 12) }
+        if (!grand) { Bouton("Voir la maison en 3D", Modifier.fillMaxWidth(), icone = R.drawable.ic_tourner) { ouvrir(VUE3D) }; Espace(20, 14) }
         val moment = Moment.de(m.hour)
         val carte = duMoment(x, modules, moment)
         carte?.second?.let { it(ouvrir); Espace(24, 12) }
@@ -390,3 +392,4 @@ private fun LienPerdu(relier: () -> Unit) = Column(Modifier.fillMaxSize().backgr
 
 const val ACCUEIL = "accueil"
 const val REGLAGES = "reglages"
+const val VUE3D = "maison-3d"
