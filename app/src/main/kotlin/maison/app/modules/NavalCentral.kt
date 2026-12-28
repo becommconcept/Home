@@ -1,6 +1,5 @@
 package maison.app.modules
 
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,33 +18,33 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.delay
 import maison.app.Bouton
-import maison.app.BoutonRond
 import maison.app.Contexte
-import maison.app.Corps
-import maison.app.Maison
 import maison.app.Note
-import maison.app.R
 import maison.app.Texte
-import maison.app.Titre
 import maison.app.Visage
 import maison.app.c
 import maison.app.d
+import maison.app.jeux.commun.ActionsPartie
+import maison.app.jeux.commun.Bandeau
+import maison.app.jeux.commun.BarreJeu
+import maison.app.jeux.commun.BoutonSon
+import maison.app.jeux.commun.GarderAllume
+import maison.app.jeux.commun.Mer
+import maison.app.jeux.commun.Mono
+import maison.app.jeux.commun.Panneau
+import maison.app.jeux.commun.ProfilJoueur
+import maison.app.jeux.commun.Salon
+import maison.app.jeux.commun.rememberSon
+import maison.app.jeux.commun.reste
 import maison.app.t
 import maison.regles.Naval
 import maison.regles.OrdreNaval
@@ -56,21 +55,15 @@ import maison.regles.Tir
 /** Écran central (HostScreen) : le plateau commun, sans aucun secret. En hauteur ou en largeur, selon la pose de l'écran. */
 @Composable
 internal fun ColumnScope.PlateauCentral(x: Contexte, p: PartieNavale) {
-    val contexte = LocalContext.current
-    val prefs = remember { contexte.getSharedPreferences("naval", Context.MODE_PRIVATE) }
-    var son by remember { mutableStateOf(prefs.getBoolean("son", true)) }
-    val e = evenement(p) { if (son) SonNaval.de(it).jouer() }
-    // Le plateau reste affiché tant qu'on joue : la mise en veille reprend une demi-heure après le dernier événement.
-    LaunchedEffect(p.version, p.phase, p.coup) {
-        val maison = contexte.applicationContext as? Maison ?: return@LaunchedEffect
-        if (p.phase == PhaseNavale.PLACEMENT || p.phase == PhaseNavale.COMBAT) repeat(60) { maison.toucher(); delay(30_000) } else maison.toucher()
-    }
+    val son = rememberSon("naval")
+    val e = evenement(p) { if (son.actif) SonNaval.de(it).jouer() }
+    GarderAllume(p)
     val joueurs = joueursNavals(x, p)
-    BarreNavale("Mer commune", sousTitre(p), p.code) {
-        BoutonRond(if (son) R.drawable.ic_son else R.drawable.ic_son_moins, if (son) "Couper le son" else "Remettre le son", Modifier.alpha(if (son) 1f else .5f)) { son = !son; prefs.edit().putBoolean("son", son).apply() }
-        ActionsPartie(x, p)
+    BarreJeu("Mer commune", sousTitre(p), p.code) {
+        BoutonSon(son)
+        ActionsPartie(x, NavalApp, p)
     }
-    if (p.phase == PhaseNavale.SALON) return SalonCentral(x, p)
+    if (p.phase == PhaseNavale.SALON) return Salon(x, NavalApp, p) { ReglagesPartie(x, p) }
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = d(40, 12)).padding(bottom = d(28, 12))) {
         val espace = Arrangement.spacedBy(d(22, 12))
         if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(d(34, 14))) {
@@ -97,25 +90,10 @@ private fun sousTitre(p: PartieNavale) = when (p.phase) {
 
 /** Temps restant d'une partie chronométrée. */
 @Composable
-internal fun reste(p: PartieNavale): String? {
-    val fin = p.finPrevue?.takeIf { p.phase == PhaseNavale.COMBAT } ?: return null
-    val secondes by produceState((fin - System.currentTimeMillis()) / 1000, fin) { while (true) { value = (fin - System.currentTimeMillis()) / 1000; delay(1_000) } }
-    return "reste %d:%02d".format(secondes.coerceAtLeast(0) / 60, secondes.coerceAtLeast(0) % 60)
-}
+internal fun reste(p: PartieNavale): String? = p.echeance?.let { "reste ${reste(it)}" }
 
 @Composable
 private fun Grille(p: PartieNavale, joueurs: Map<String, ProfilJoueur>, e: Evenement?, modifier: Modifier) = GrilleNavale(p, joueurs, modifier, evenement = e, radar = p.phase != PhaseNavale.FINIE)
-
-@Composable
-private fun ColumnScope.SalonCentral(x: Contexte, p: PartieNavale) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20), vertical = d(20, 10)), Arrangement.spacedBy(d(26, 14))) {
-        Titre("Joueurs, ${p.joueurs.size} sur ${PartieNavale.MAX}")
-        Inscrits(x, p)
-        Titre("Réglages")
-        ReglagesPartie(x, p)
-    }
-    Bouton("Lancer la partie", Modifier.fillMaxWidth().padding(d(48, 20), d(24, 12)), fort = true, actif = p.joueurs.size >= 2) { Naval.demander(x.noeud, OrdreNaval.Lancer(p.id, p.version)) }
-}
 
 /** Bandeau du haut : qui joue, et l'ordre de passage. */
 @Composable
@@ -140,10 +118,6 @@ private fun Tour(x: Contexte, p: PartieNavale, joueurs: Map<String, ProfilJoueur
         }
     }
 }
-
-@Composable
-private fun Panneau(titre: String, modifier: Modifier, contenu: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.clip(RoundedCornerShape(d(26, 14))).background(Mer.ARDOISE).padding(d(24, 12), d(16, 10)), Arrangement.spacedBy(d(6, 6))) { Note(titre); contenu() }
 
 @Composable
 private fun Scores(x: Contexte, p: PartieNavale, joueurs: Map<String, ProfilJoueur>, modifier: Modifier) = Panneau(if (p.phase == PhaseNavale.PLACEMENT) "Joueurs" else "Navires à flot et score", modifier) {

@@ -1,13 +1,11 @@
 package maison.app.modules
 
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
-import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
+import maison.app.jeux.commun.TAUX_SON
+import maison.app.jeux.commun.jouerSon
 
 /** Sons du jeu, calculés sur place : aucun fichier à embarquer. */
 internal enum class SonNaval(private val duree: Double, private val onde: (t: Double, bruit: Double) -> Double) {
@@ -30,17 +28,10 @@ internal enum class SonNaval(private val duree: Double, private val onde: (t: Do
         }
     }
 
-    fun jouer() { thread(name = "son", isDaemon = true) { runCatching {
-        val e = echantillons
-        val piste = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(TAUX).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(e.size * 2).build()
-        try { piste.write(e, 0, e.size); piste.play(); Thread.sleep((duree * 1000).toLong() + 100) } finally { piste.release() }
-    } } }
+    fun jouer() = jouerSon(echantillons)
 
     companion object {
-        const val TAUX = 22_050
+        const val TAUX = TAUX_SON
         fun de(e: Evenement) = when {
             e.signal != null -> SONAR
             e.tir!!.touches > 1 -> DOUBLE

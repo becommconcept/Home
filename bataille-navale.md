@@ -8,13 +8,14 @@ De 2 à 6 joueurs sur une même grille. L'écran central affiche le plateau, cha
 socle/src/main/kotlin/maison/
   regles/Naval.kt            moteur pur : règles, états, placement, tir, fin, recommencer
   regles/NavalPartage.kt     demandes des joueurs, lecture des parties, ArbitreNaval (autorité et masquage)
+  jeux/commun/               socle partagé avec les autres jeux, voir jeux.md
   socle/Central.kt           interface Arbitre : demandes traitées une à la fois, types protégés
 app/src/main/kotlin/maison/app/modules/
-  NavalApp.kt                module, liste des parties (GamesListScreen), salon et réglages
+  NavalApp.kt                module, salon et réglages (liste des parties : jeux/commun/JeuApp.kt)
   NavalCentral.kt            plateau de l'écran central (HostScreen), en hauteur ou en largeur
   NavalTelephone.kt          placement et tir sur un téléphone (PlayerScreen)
   NavalDessin.kt             grille, couleurs, animations, ProfilJoueur
-  NavalSons.kt               sons calculés
+  NavalSons.kt               sons propres à ce jeu
 ```
 
 Tests : `NavalTest` (règles), `NavalPartageTest` (vraie liaison chiffrée entre un écran central et trois téléphones), `EcransNavalTest`, `AvisTest`.

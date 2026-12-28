@@ -30,7 +30,7 @@ L'écran central est le seul à parler aux appareils et aux services (`socle/...
 
 ## Jeux
 
-Les échecs partagent la liste des coups. La bataille navale cache les flottes : l'écran central arbitre seul la partie et ne donne à chaque téléphone que ce qu'il a le droit de voir. Voir [bataille-navale.md](bataille-navale.md).
+Les échecs partagent la liste des coups. La bataille navale cache les flottes : l'écran central arbitre seul la partie et ne donne à chaque téléphone que ce qu'il a le droit de voir. Guerre de Territoires et Qui a posé la Bombe ? suivent le même principe, sur un socle commun. Voir [jeux.md](jeux.md) et [bataille-navale.md](bataille-navale.md).
 
 ## Ajouter un module
 

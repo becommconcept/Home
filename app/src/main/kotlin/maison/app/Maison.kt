@@ -17,12 +17,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import maison.jeux.bombe.Bombe
+import maison.jeux.commun.ArbitreSalle
+import maison.jeux.territoires.Territoires
 import maison.regles.Agendas
 import maison.regles.ArbitreNaval
 import maison.regles.Distance
 import maison.regles.Naval
-import maison.regles.OrdreNaval
-import maison.regles.PhaseNavale
 import maison.socle.Adresse
 import maison.socle.Central
 import maison.socle.Noeud
@@ -124,7 +125,7 @@ class Maison : Application() {
     }
 
     private fun demarrerCentral() {
-        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval()))
+        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval(), ArbitreSalle(Territoires), ArbitreSalle(Bombe)))
         _noeud.value = n
         minuterie.suivre(n)
         chronometrer(n)
@@ -135,13 +136,13 @@ class Maison : Application() {
         internet.demarrer()
     }
 
-    /** Arrête une bataille navale chronométrée à l'heure prévue, même si personne ne joue. */
+    /** Fait avancer chaque partie à l'heure prévue, même si personne ne joue : fin d'un tour, d'un vote ou d'une partie chronométrée. */
     private fun chronometrer(n: Central) = CoroutineScope(Dispatchers.Default).launch {
-        n.docs.map { docs -> Naval.parties(docs).filter { it.phase == PhaseNavale.COMBAT && it.finPrevue != null }.minByOrNull { it.finPrevue!! }?.let { it.id to it.finPrevue!! } }
+        n.docs.map { docs -> listOf(Naval, Territoires, Bombe).flatMap { j -> j.parties(docs).mapNotNull { p -> p.echeance?.let { Triple(j, p.id, it) } } }.minByOrNull { it.third } }
             .distinctUntilChanged().collectLatest { prochaine ->
-                val (id, fin) = prochaine ?: return@collectLatest
+                val (jeu, id, fin) = prochaine ?: return@collectLatest
                 delay((fin - System.currentTimeMillis()).coerceAtLeast(0) + 50)
-                Naval.demander(n, OrdreNaval.Echeance(id))
+                jeu.sonner(n, id)
             }
     }
 

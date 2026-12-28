@@ -57,14 +57,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.delay
-import maison.app.modules.NavalApp
+import maison.app.jeux.commun.JEUX
+import maison.app.jeux.commun.LocalModulesActifs
 import maison.app.modules.degres
 import maison.app.modules.enMs
 import maison.regles.Alertes
 import maison.regles.Ciel
 import maison.regles.Meteos
-import maison.regles.Naval
-import maison.regles.PhaseNavale
+import maison.jeux.commun.Etape
 import maison.regles.Reglages as ReglagesMaison
 import maison.socle.Central
 import maison.socle.Lien
@@ -103,11 +103,11 @@ fun Racine(app: Maison, noeud: Noeud) {
         val minutes = ReglagesMaison.veille(docs).minutes
         var veille by remember { mutableLongStateOf(0) }
         // Une partie lancée depuis un téléphone s'affiche d'elle-même, sauf si quelqu'un se sert de l'écran à cet instant.
-        val lancees = remember(docs) { Naval.parties(docs).filter { it.phase == PhaseNavale.PLACEMENT }.map { "${it.id} ${it.version}" }.toSet() }
+        val lancees = remember(docs, coupes) { JEUX.filter { it.module.id !in coupes }.flatMap { j -> j.jeu.parties(docs).filter { it.etape == Etape.EN_COURS }.map { "${j.module.id}/${it.id} ${it.version}" } }.toSet() }
         var connues by remember { mutableStateOf(lancees) }
         LaunchedEffect(lancees) {
             val neuve = (lancees - connues).firstOrNull(); connues = lancees
-            if (neuve != null && NavalApp.module.id !in coupes && System.nanoTime() - app.geste.value > 20_000_000_000L) { app.toucher(); app.avis.ouvrir("${NavalApp.module.id}/${neuve.substringBefore(' ')}") }
+            if (neuve != null && System.nanoTime() - app.geste.value > 20_000_000_000L) { app.toucher(); app.avis.ouvrir(neuve.substringBefore(' ')) }
         }
         LaunchedEffect(geste, minutes) { veille = 0; if (minutes > 0) { delay(minutes * 60_000L); veille = System.currentTimeMillis() } }
         if (veille > 0) return CompositionLocalProvider(LocalTemps provides temps(x)) { Veille(x, veille) { app.toucher() } }
@@ -117,7 +117,7 @@ fun Racine(app: Maison, noeud: Noeud) {
 
 @Composable
 fun Navigation(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String = ACCUEIL, demande: String? = null, vue: (String) -> Unit = {}, reglages: @Composable (() -> Unit) -> Unit) =
-    CompositionLocalProvider(LocalTemps provides temps(x)) { Pages(x, modules, lien, depart, demande, vue, reglages) }
+    CompositionLocalProvider(LocalTemps provides temps(x), LocalModulesActifs provides modules.map { it.module.id }.toSet()) { Pages(x, modules, lien, depart, demande, vue, reglages) }
 
 /** Paysage du moment. La neige n'est montrée que si elle est vraiment là. */
 fun temps(x: Contexte): Temps = Meteos.etat(x.docs, x.maintenant).let { Temps(Meteos.saison(x.aujourdhui), it?.neigeAuSol == true || it?.ciel == Ciel.NEIGE, it?.ciel) }

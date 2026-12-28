@@ -18,11 +18,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +39,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,7 +49,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.TextUnit
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -61,53 +56,20 @@ import kotlinx.coroutines.delay
 import maison.app.Contexte
 import maison.app.Couleurs
 import maison.app.Decor
-import maison.app.LocalCouleurs
-import maison.app.LocalNuit
 import maison.app.d
+import maison.app.jeux.commun.Mer
+import maison.app.jeux.commun.Mono
+import maison.app.jeux.commun.ProfilJoueur
+import maison.app.jeux.commun.profilsJoueurs
+import maison.app.jeux.commun.reste
 import maison.app.t
-import maison.regles.CouleursMessages
 import maison.regles.Navire
 import maison.regles.PartieNavale
 import maison.regles.SignalNaval
 import maison.regles.Tir
 
-/** Couleurs de la salle de commandement. */
-internal object Mer {
-    val FOND = Color(0xFF0B192C)
-    val ARDOISE = Color(0xFF112240)
-    val CYAN = Color(0xFF00E5FF)
-    val FEU = Color(0xFFFF5252)
-    val OR = Color(0xFFFFB300)
-    val PRET = Color(0xFF2FD98B)
-    val EAU = Color(0xFFBFE9FF)
-    val COULEURS = Couleurs(
-        FOND, Color(0xFF1A3157), Color(0xFF142747), Color(0xFFE9F3FF), Color(0xFFA3BAD3),
-        CYAN, FOND, Color(0xFF26436F), CYAN, Color(0xFF2B4670),
-    )
-}
-
-/** Un joueur tel que le jeu le voit. Seul lien avec les profils de la maison : la photo vient de `Visage`. */
-internal data class ProfilJoueur(val id: String, val nom: String, val couleur: Color)
-
-private val SECOURS = listOf(0xFF5AA9FF, 0xFF7CE38B, 0xFFC79BFF, 0xFFFF9BC2, 0xFFF2D16B, 0xFF6FE3D6).map(::Color)
-
-/** Chacun garde sa couleur de profil, éclaircie pour le fond sombre ; deux joueurs n'ont jamais la même. */
-internal fun joueursNavals(x: Contexte, p: PartieNavale): Map<String, ProfilJoueur> {
-    val siennes = p.joueurs.map { j -> CouleursMessages.de(x.profil(j.id))?.let { lerp(Color(it), Color.White, .42f) } }
-    val libres = SECOURS.iterator(); val prises = HashSet<Color>()
-    return p.joueurs.mapIndexed { i, j -> ProfilJoueur(j.id, x.nom(j.id), siennes[i]?.takeIf(prises::add) ?: libres.next()) }.associateBy { it.id }
-}
-
-/** Thème du jeu : les boutons et les cartes de l'application prennent ses couleurs. */
-@Composable
-internal fun SalleDeCommandement(contenu: @Composable () -> Unit) = MaterialTheme(darkColorScheme(primary = Mer.CYAN, surface = Mer.ARDOISE, onSurface = Color.White, surfaceContainerHigh = Mer.ARDOISE)) {
-    CompositionLocalProvider(LocalCouleurs provides Mer.COULEURS, LocalNuit provides true, content = contenu)
-}
-
-/** Coordonnées et codes, en chasse fixe. */
-@Composable
-internal fun Mono(texte: String, taille: TextUnit, modifier: Modifier = Modifier, couleur: Color = Mer.CYAN, graisse: Int = 700) =
-    Text(texte, modifier, couleur, fontSize = taille, fontWeight = FontWeight(graisse), fontFamily = FontFamily.Monospace, maxLines = 1)
+/** Couleurs de chaque joueur. */
+internal fun joueursNavals(x: Contexte, p: PartieNavale): Map<String, ProfilJoueur> = profilsJoueurs(x, p.inscrits)
 
 /** Ce qui vient de se passer, pour l'animer une seule fois. */
 internal class Evenement(val tir: Tir? = null, val signal: SignalNaval? = null)

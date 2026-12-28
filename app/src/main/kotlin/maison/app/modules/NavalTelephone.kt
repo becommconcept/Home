@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,9 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,12 +34,20 @@ import kotlin.random.Random
 import maison.app.Bouton
 import maison.app.Confirmer
 import maison.app.Contexte
-import maison.app.Corps
 import maison.app.Note
 import maison.app.R
 import maison.app.Texte
-import maison.app.Titre
 import maison.app.d
+import maison.app.jeux.commun.ActionsPartie
+import maison.app.jeux.commun.Bandeau
+import maison.app.jeux.commun.BarreJeu
+import maison.app.jeux.commun.Inscrits
+import maison.app.jeux.commun.Mer
+import maison.app.jeux.commun.Mono
+import maison.app.jeux.commun.Page
+import maison.app.jeux.commun.ProfilJoueur
+import maison.app.jeux.commun.Salon
+import maison.app.jeux.commun.reste
 import maison.app.t
 import maison.regles.FlotteNavale
 import maison.regles.MoteurNaval
@@ -57,11 +62,11 @@ import maison.regles.PhaseNavale
 internal fun ColumnScope.PosteDeTir(x: Contexte, p: PartieNavale) {
     val moi = x.moi.orEmpty()
     val sousTitre = when (p.phase) { PhaseNavale.COMBAT -> "Manche ${p.manche}" + (reste(p)?.let { ", $it" } ?: ""); PhaseNavale.PLACEMENT -> "Placement des flottes"; PhaseNavale.SALON -> "Salon"; PhaseNavale.FINIE -> "Partie terminée" }
-    BarreNavale("Mer commune", sousTitre, p.code) { ActionsPartie(x, p) }
+    BarreJeu("Mer commune", sousTitre, p.code) { ActionsPartie(x, NavalApp, p) }
     val attente = Naval.enRoute(x.docs, p.id)
     val flotte = remember(x.docs) { Naval.flotte(x.docs, p, moi) }
     when {
-        p.phase == PhaseNavale.SALON -> SalonTelephone(x, p, attente)
+        p.phase == PhaseNavale.SALON -> Salon(x, NavalApp, p) { ReglagesPartie(x, p) }
         p.phase == PhaseNavale.PLACEMENT && p.joueur(moi)?.pret == false -> Placement(x, p, flotte, attente)
         p.phase == PhaseNavale.PLACEMENT -> Page(x, { }) {
             Bandeau(if (p.joueur(moi) != null) "Flotte en place. On attend les autres." else "Les joueurs placent leur flotte.", Mer.PRET)
@@ -69,30 +74,6 @@ internal fun ColumnScope.PosteDeTir(x: Contexte, p: PartieNavale) {
             Inscrits(x, p)
         }
         else -> Combat(x, p, flotte?.navires.orEmpty(), attente)
-    }
-}
-
-/** Contenu qui défile, et boutons toujours visibles en bas. */
-@Composable
-private fun ColumnScope.Page(x: Contexte, bas: @Composable ColumnScope.() -> Unit, contenu: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 14)), Arrangement.spacedBy(d(20, 10))) { AvisCentral(x); contenu() }
-    Column(Modifier.fillMaxWidth().padding(d(48, 14), d(20, 10)), Arrangement.spacedBy(d(14, 8)), content = bas)
-}
-
-@Composable
-private fun ColumnScope.SalonTelephone(x: Contexte, p: PartieNavale, attente: Boolean) {
-    val inscrit = p.joueur(x.moi.orEmpty()) != null
-    Page(x, {
-        when {
-            !inscrit -> Bouton(if (p.joueurs.size >= PartieNavale.MAX) "Partie complète" else "Rejoindre", Modifier.fillMaxWidth(), fort = true, actif = !attente && p.joueurs.size < PartieNavale.MAX) { Naval.demander(x.noeud, OrdreNaval.Rejoindre(p.id)) }
-            p.dirige(x.moi) -> Bouton(if (p.joueurs.size < 2) "En attente d’un autre joueur" else "Lancer la partie", Modifier.fillMaxWidth(), fort = true, actif = !attente && p.joueurs.size >= 2) { Naval.demander(x.noeud, OrdreNaval.Lancer(p.id, p.version)) }
-            else -> Note(if (p.createur == null) "La partie se lance depuis l’écran central." else "${x.nom(p.createur!!)} lancera la partie.")
-        }
-    }) {
-        Titre("Joueurs, ${p.joueurs.size} sur ${PartieNavale.MAX}")
-        Inscrits(x, p)
-        Titre("Réglages")
-        ReglagesPartie(x, p)
     }
 }
 

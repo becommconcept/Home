@@ -24,9 +24,11 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.random.Random
+import maison.jeux.bombe.Bombe
+import maison.jeux.commun.ArbitreSalle
+import maison.jeux.territoires.Territoires
 import maison.regles.ArbitreNaval
 import maison.regles.Arrivees
-import maison.regles.Naval
 import maison.regles.Taches
 import maison.socle.Central
 import maison.socle.Invitation
@@ -56,7 +58,9 @@ abstract class Ecrans {
     @get:Rule val regle = createComposeRule()
     protected val dossier = Files.createTempDirectory("ecrans").toFile()
     protected val arbitre = ArbitreNaval(Random(5)) { 1_800_000_000_000 }
-    protected val central = Central(dossier, 0, arbitres = listOf(arbitre))
+    /** Heure de l'arbitre des nouveaux jeux : la vraie, pour que les comptes à rebours affichés aient un sens. */
+    private val arbitres = listOf(arbitre, ArbitreSalle(Territoires, Random(5)), ArbitreSalle(Bombe, Random(5)))
+    protected val central = Central(dossier, 0, arbitres = arbitres)
     protected val samedi = LocalDate.of(2026, 12, 26)
     protected val heure = samedi.atTime(17, 50)
 
@@ -90,7 +94,7 @@ abstract class Ecrans {
 
     /** Téléphone d'une personne : l'écran central sait de qui vient chaque demande de jeu. */
     protected fun poste(profil: String): Noeud = object : Noeud by central {
-        override fun modifier(modif: Modif) = if (modif.type == Naval.ORDRE) arbitre.trancher(central, false, profil, modif) else central.modifier(modif)
+        override fun modifier(modif: Modif) = arbitres.find { modif.type in it.ordres }?.trancher(central, false, profil, modif) ?: central.modifier(modif)
     }
 
     protected fun photo(nom: String) {
