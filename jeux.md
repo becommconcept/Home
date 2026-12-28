@@ -49,7 +49,8 @@ L'auteur vient de la liaison, jamais du message. Une demande interdite, impossib
 | Demande | Permise à |
 | --- | --- |
 | `Creer`, `Rejoindre` | tout téléphone ; `Creer` aussi à l'écran central |
-| `Regler`, `Lancer`, `Passer`, `Supprimer` | créateur, écran central |
+| `Regler`, `Passer`, `Supprimer` | créateur, écran central |
+| `Lancer` | créateur, écran central ; tout joueur inscrit si la partie a été ouverte sur l'écran central |
 | `Jouer(version, coup, action)` | joueur de la partie |
 | `Recommencer(version)` | créateur, écran central ; tout joueur une fois la partie finie |
 | `Quitter(version, qui)` | soi-même ; créateur et écran central pour un autre |
@@ -102,6 +103,7 @@ Automatiques : `TerritoiresTest`, `BombeTest` (règles), `JeuxPartageTest` (vrai
 - [ ] Créer une partie de chaque jeu ; les codes diffèrent et chaque partie avance seule.
 - [ ] Deux parties du même jeu avec des joueurs communs : aucun ordre ne passe de l'une à l'autre.
 - [ ] Rejoindre à 2 puis à 6 joueurs ; un septième est refusé.
+- [ ] Partie créée sur un téléphone : son créateur la lance de là. Partie créée sur l'écran central : un inscrit la lance de son téléphone.
 - [ ] La partie lancée s'ouvre sur l'écran central ; une seule notification par invitation et par tour.
 
 **Recommencer et supprimer**

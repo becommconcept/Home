@@ -109,8 +109,8 @@ internal fun <P : Seance> ColumnScope.Salon(x: Contexte, j: JeuApp<P>, p: P, reg
     Page(x, {
         when {
             !central && moi !in p.inscrits -> Bouton(if (p.inscrits.size >= Seance.MAX) "Partie complète" else "Rejoindre", large, fort = true, actif = !attente && p.inscrits.size < Seance.MAX) { j.jeu.rejoindre(x.noeud, p) }
-            p.dirige(moi) -> Bouton(if (p.inscrits.size < Seance.MIN && !central) "En attente d’un autre joueur" else "Lancer la partie", large, fort = true, actif = !attente && p.inscrits.size >= Seance.MIN) { j.jeu.lancer(x.noeud, p) }
-            else -> Note(p.createur?.let { "${x.nom(it)} lancera la partie." } ?: "La partie se lance depuis l’écran central.")
+            p.peutLancer(moi) -> Bouton(if (p.inscrits.size < Seance.MIN && !central) "En attente d’un autre joueur" else "Lancer la partie", large, fort = true, actif = !attente && p.inscrits.size >= Seance.MIN) { j.jeu.lancer(x.noeud, p) }
+            else -> Note("${x.nom(p.createur.orEmpty())} lancera la partie.")
         }
     }) {
         Titre("Joueurs, ${p.inscrits.size} sur ${Seance.MAX}")

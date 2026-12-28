@@ -71,7 +71,7 @@ class ArbitreSalle<P : SeanceEnSalle, C, A, V>(
             is Demande.Creer -> p
             is Demande.Regler -> if (dirige && salon) regles.lireConfig(d.config).let { if (regles.reglagesValables(it)) regles.nouvelle(p.salle, it) else p } else p
             is Demande.Rejoindre -> if (qui != null && salon) regles.nouvelle(p.salle.rejoindre(qui), regles.reglages(p)) else p
-            is Demande.Lancer -> if (dirige && salon && d.version == p.version && p.inscrits.size >= Seance.MIN) relancer(p, quand) else p
+            is Demande.Lancer -> if (p.peutLancer(qui) && salon && d.version == p.version && p.inscrits.size >= Seance.MIN) relancer(p, quand) else p
             is Demande.Recommencer -> if (d.version == p.version && p.peutRecommencer(qui)) relancer(p, quand) else p
             is Demande.Supprimer -> if (dirige) null else p
             is Demande.Quitter -> {

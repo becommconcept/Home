@@ -22,6 +22,10 @@ import maison.jeux.bombe.ConfigBombe
 import maison.jeux.bombe.Geste
 import maison.jeux.bombe.PartieBombe
 import maison.jeux.bombe.PhaseBombe
+import maison.app.jeux.commun.JeuApp
+import maison.app.jeux.bombe.BombeApp
+import maison.app.jeux.territoires.TerritoiresApp
+import maison.app.modules.NavalApp
 import maison.jeux.commun.Etape
 import maison.jeux.commun.Jeu
 import maison.jeux.commun.Seance
@@ -85,6 +89,22 @@ class EcransNouveauxJeuxTest : Ecrans() {
         regle.onNodeWithText("Recommencer").performClick(); regle.onNodeWithText("Recommencer").performClick(); regle.waitForIdle(); assertEquals(3, b().version)
         regle.onNodeWithContentDescription("Actions de la partie $code").performClick(); regle.onNodeWithText("Supprimer la partie").performClick(); regle.onNodeWithText("Supprimer").performClick(); regle.waitForIdle(); assertNull(Bombe.partie(central.docs.value, id))
     }
+    /** Le bouton du téléphone suffit, que la partie vienne d'un téléphone ou de l'écran central. */
+    private fun <P : Seance> lanceDuTelephone(j: JeuApp<P>, parCentral: Boolean) {
+        exemple(); val id = j.jeu.creer(if (parCentral) central else poste("1")); fun p() = j.jeu.partie(central.docs.value, id)!!
+        afficher(Role.TELEPHONE, depart = "${j.module.id}/$id")
+        if (parCentral) { regle.onNodeWithText("Rejoindre").performClick(); regle.waitForIdle() }
+        regle.onNodeWithText("En attente d’un autre joueur").assertExists(); j.jeu.rejoindre(poste("2"), p()); regle.waitForIdle()
+        // Le second ne lance que si la partie n'a pas de créateur.
+        assertEquals(parCentral, p().peutLancer("2")); assertFalse(p().peutLancer("3"))
+        regle.onNodeWithText("Lancer la partie").performClick(); regle.waitForIdle(); assertEquals(Etape.EN_COURS, p().etape)
+    }
+    @Test fun lancerNaval() = lanceDuTelephone(NavalApp, false)
+    @Test fun lancerNavalCentral() = lanceDuTelephone(NavalApp, true)
+    @Test fun lancerTerritoires() = lanceDuTelephone(TerritoiresApp, false)
+    @Test fun lancerTerritoiresCentral() = lanceDuTelephone(TerritoiresApp, true)
+    @Test fun lancerBombe() = lanceDuTelephone(BombeApp, false)
+    @Test fun lancerBombeCentral() = lanceDuTelephone(BombeApp, true)
     @Test @Config(qualifiers = TAB) fun tabListeCommune() { bombe(6); guerre(4); afficher(Role.CENTRAL, depart = "territoires", seul = false); photo("jeux-tab-liste") }
     @Test @Config(qualifiers = PETIT) fun petitOnglet() { exemple(); afficher(Role.TELEPHONE, depart = "echecs", seul = false); photo("jeux-petit-onglet") }
 

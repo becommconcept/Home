@@ -48,7 +48,7 @@ L'écran central connaît l'auteur par la liaison : une demande ne dit pas qui l
 | Demande | Permise à | Ignorée ou refusée si |
 | --- | --- | --- |
 | `Creer`, `Rejoindre` | tout téléphone ; `Creer` aussi à l'écran central | partie commencée ou complète |
-| `Regler`, `Lancer` | créateur, écran central | hors du salon, moins de deux joueurs |
+| `Regler`, `Lancer` | créateur, écran central ; `Lancer` aussi à tout inscrit si la partie a été ouverte sur l'écran central | hors du salon, moins de deux joueurs |
 | `Placer(version, flotte)` | joueur | navire impossible, ou « Zone saturée » : toute la flotte est refusée d'un bloc |
 | `Tirer(version, coup, case)` | joueur actif | version ou coup passé, case déjà visée |
 | `Passer(version, coup)` | créateur, écran central | tour déjà passé |

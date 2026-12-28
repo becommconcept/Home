@@ -108,7 +108,7 @@ class ArbitreNaval(private val hasard: Random = Random.Default, private val horl
                 val partant = o.qui ?: qui
                 if (partant == null || !a(o.version) || partant != qui && !dirige) p else MoteurNaval.quitter(p, partant, horloge(), hasard)
             }
-            is OrdreNaval.Lancer -> if (dirige && a(o.version)) MoteurNaval.lancer(p, hasard) else p
+            is OrdreNaval.Lancer -> if ((central || p.peutLancer(qui)) && a(o.version)) MoteurNaval.lancer(p, hasard) else p
             is OrdreNaval.Placer -> if (qui != null && a(o.version)) MoteurNaval.placer(p, qui, o.flotte, horloge(), hasard) else p
             is OrdreNaval.Tirer -> if (qui != null && a(o.version, o.coup)) MoteurNaval.tirer(p, qui, o.case, horloge()) else p
             is OrdreNaval.Passer -> if (dirige && a(o.version, o.coup)) MoteurNaval.passer(p) else p
