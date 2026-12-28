@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -12,6 +13,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -28,7 +34,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,12 +46,15 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -63,6 +71,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.center
+import androidx.compose.ui.unit.toOffset
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import maison.socle.Cle
@@ -120,9 +131,29 @@ object VuesMaison {
 }
 
 /** Les vues font 1080 × 760 dans la maquette ; `haut` est leur distance au bord supérieur, dans la même mesure. */
-private fun DrawScope.maison(image: ImageBitmap, haut: Float) {
-    val k = size.width / 1080f
-    drawImage(image, dstOffset = IntOffset(0, (haut * k).roundToInt()), dstSize = IntSize(size.width.roundToInt(), (760 * k).roundToInt()), filterQuality = FilterQuality.Medium)
+private fun DrawScope.maison(image: ImageBitmap, cadrage: Cadrage) {
+    val (coin, k) = cadrage.ecran(Offset.Zero) to cadrage.k
+    drawImage(image, dstOffset = IntOffset(coin.x.roundToInt(), coin.y.roundToInt()), dstSize = IntSize((1080 * k).roundToInt(), (760 * k).roundToInt()), filterQuality = FilterQuality.Medium)
+}
+
+/** Ce que deux doigts ont choisi de voir : `echelle` 1 montre toute la maison, `coin` est le décalage de l'image, en pixels. */
+internal data class Zoom(val echelle: Float = 1f, val coin: Offset = Offset.Zero) {
+    /** Le point entre les deux doigts reste sous eux. L'image couvre toujours tout le cadre. */
+    fun pincer(facteur: Float, centre: Offset, glisse: Offset, cadre: Size): Zoom {
+        val e = (echelle * facteur).coerceIn(1f, MAX)
+        val c = centre + glisse - (centre - coin) * (e / echelle)
+        return Zoom(e, Offset(c.x.coerceIn(cadre.width * (1 - e), 0f), c.y.coerceIn(cadre.height * (1 - e), 0f)))
+    }
+    /** Étape du retour à la vue entière : 0 pour ce zoom, 1 pour toute la maison. */
+    fun reduire(part: Float) = Zoom(echelle + (1 - echelle) * part, coin * (1 - part))
+
+    companion object { /** Au-delà, les images de la maison deviennent floues. */ const val MAX = 3f }
+}
+
+/** Passe de la mesure des images, 1080 de large, aux pixels de l'écran. */
+internal class Cadrage(largeur: Float, private val haut: Float, private val zoom: Zoom = Zoom()) {
+    val k = largeur / 1080f * zoom.echelle
+    fun ecran(o: Offset) = Offset(o.x * k, (o.y + haut) * k) + zoom.coin
 }
 
 @Composable
@@ -130,7 +161,7 @@ fun MaisonFixe(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier) {
     val assets = LocalContext.current.assets
     val ambiance = Decor.ambiance(t, nuit)
     val image = remember(ambiance) { VuesMaison.lire(assets, ambiance, 0) } ?: return
-    Canvas(modifier.clipToBounds()) { maison(image, haut) }
+    Canvas(modifier.clipToBounds()) { maison(image, Cadrage(size.width, haut)) }
 }
 
 /** Point du modèle 3D, relevé sur plusieurs vues. */
@@ -172,7 +203,7 @@ private val TRAITS = listOf(100f, 140f, 180f)
 private val SENS = listOf(Offset(0f, -1f), Offset(-.7f, -.7f), Offset(.7f, -.7f), Offset(-1f, 0f), Offset(1f, 0f), Offset(-.7f, .7f), Offset(.7f, .7f))
 
 /**
- * Le doigt fait tourner la maison sur 360 degrés. Elle garde son élan, puis reprend sa place après une minute.
+ * Un doigt fait tourner la maison sur 360 degrés, deux doigts l'agrandissent et la déplacent. Elle garde son élan, puis reprend sa place après une minute.
  * On y voit les appareils ou le nom des pièces. Avec `choix`, l'écran montre lui-même la fiche de l'appareil touché.
  */
 @Composable
@@ -182,7 +213,10 @@ fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier, re
     val portee = rememberCoroutineScope()
     val position = remember { Animatable(0f) }
     val vue by remember { derivedStateOf { VuesMaison.vue(position.value) } }
-    var largeur by remember { mutableIntStateOf(1) }
+    var taille by remember { mutableStateOf(IntSize(1, 1)) }
+    val largeur = taille.width
+    var zoom by remember { mutableStateOf(Zoom()) }
+    val cadrage = Cadrage(largeur.toFloat(), haut, zoom)
     var image by remember(ambiance) { mutableStateOf(VuesMaison.lire(assets, ambiance, VuesMaison.vue(position.value))) }
 
     var ouvert by choix ?: remember { mutableStateOf<String?>(null) }
@@ -193,20 +227,23 @@ fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier, re
         // Si le doigt va plus vite que la lecture, on saute à la vue la plus récente.
         snapshotFlow { vue }.conflate().collect { v -> withContext(Dispatchers.IO) { VuesMaison.lire(assets, ambiance, v) }?.let { image = it } }
     }
-    LaunchedEffect(vue) {
-        if (vue == 0) return@LaunchedEffect
+    LaunchedEffect(vue, zoom) {
+        if (vue == 0 && zoom.echelle == 1f) return@LaunchedEffect
         delay(60_000)
-        // Dans la portée de l'écran : cet effet s'arrête à chaque changement de vue.
+        // Dans la portée de l'écran : cet effet s'arrête à chaque changement de vue ou de zoom.
         portee.launch { position.animateTo(VuesMaison.repos(position.value), tween(1200)) }
+        val depart = zoom
+        portee.launch { animate(0f, 1f, animationSpec = tween(1200)) { part, _ -> zoom = depart.reduire(part) } }
     }
 
     LaunchedEffect(ouvert) { if (ouvert != null) { delay(60_000); ouvert = null } }
 
     fun tourner(vues: Int) = portee.launch { position.animateTo(position.value.roundToInt() + vues.toFloat(), tween(400)) }
     val geste = rememberDraggableState { dx -> portee.launch { position.snapTo(position.value - dx / largeur * VuesMaison.PAR_LARGEUR) } }
-    Box(modifier.clipToBounds()) {
+    fun zoomer(facteur: Float) { zoom = zoom.pincer(facteur, taille.center.toOffset(), Offset.Zero, taille.toSize()) }
+    Box(modifier.clipToBounds().deuxDoigts { facteur, centre, glisse -> zoom = zoom.pincer(facteur, centre, glisse, taille.toSize()) }) {
         Canvas(
-            Modifier.fillMaxSize().onSizeChanged { largeur = it.width.coerceAtLeast(1) }
+            Modifier.fillMaxSize().onSizeChanged { taille = IntSize(it.width.coerceAtLeast(1), it.height.coerceAtLeast(1)) }
                 .pointerInput(Unit) { detectTapGestures { ouvert = null } }
                 .draggable(
                     geste, Orientation.Horizontal,
@@ -217,34 +254,40 @@ fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier, re
                     customActions = listOf(
                         CustomAccessibilityAction("Tourner vers la gauche") { tourner(9); true },
                         CustomAccessibilityAction("Tourner vers la droite") { tourner(-9); true },
+                        CustomAccessibilityAction("Agrandir") { zoomer(1.5f); true },
+                        CustomAccessibilityAction("Réduire") { zoomer(1 / 1.5f); true },
                     )
                 },
-        ) { image?.let { maison(it, haut) } }
+        ) { image?.let { maison(it, cadrage) } }
         Box(Modifier.matchParentSize().temps(t, nuit))
+        // Agrandie, la maison passe sous l'heure et la date : un voile les garde lisibles.
+        if (haut > 0 && zoom.echelle > 1f) {
+            val voile = (if (nuit) Color(0xFF0B1322) else Color.White).copy(alpha = .8f * (zoom.echelle - 1).coerceAtMost(1f))
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to voile, .18f to voile, .34f to voile.copy(alpha = 0f))))
+        }
         val places = if (grand) disposer(presents, vue) else disposer(presents, vue, 96f, 45f)
         Canvas(Modifier.matchParentSize()) {
             val k = size.width / 1080f
-            fun ici(o: Offset) = Offset(o.x * k, (o.y + haut) * k)
             presents.filter { it.trait }.forEach { r ->
-                val (bout, icone) = ici(VuesMaison.placer(r.lieu, vue)) to ici(places.getValue(r.id))
+                val (bout, icone) = cadrage.ecran(VuesMaison.placer(r.lieu, vue)) to cadrage.ecran(places.getValue(r.id))
                 drawLine(Color(0x99122033), icone, bout, 8 * k, StrokeCap.Round); drawLine(Color.White, icone, bout, 4 * k, StrokeCap.Round)
                 drawCircle(Color.White, 11 * k, bout); drawCircle(r.fond, 7 * k, bout)
             }
         }
         presents.forEach { r ->
-            Box(Modifier.poser({ places.getValue(r.id) }, haut)) { Point(r) { ouvert = r.id.takeIf { it != ouvert } } }
+            Box(Modifier.poser({ cadrage.ecran(places.getValue(r.id)) })) { Point(r) { ouvert = r.id.takeIf { it != ouvert } } }
         }
         if (choix == null) presents.find { it.id == ouvert }?.let { r ->
-            Box(Modifier.poser({ places.getValue(r.id) }, haut, ECART).widthIn(max = d(520, 290))) { Carte { r.fiche() } }
+            Box(Modifier.poser({ cadrage.ecran(places.getValue(r.id)) }, ECART).widthIn(max = d(520, 290))) { Carte { r.fiche() } }
         }
-        if (pieces) Noms(docs, vue, haut, largeur)
+        if (pieces) Noms(docs, vue, haut, largeur, cadrage)
         Bouton(if (pieces) "Appareils" else "Pièces", Modifier.align(Alignment.BottomEnd).padding(d(20, 10))) { pieces = !pieces; ouvert = null }
     }
 }
 
 /** Nom de chaque pièce dont on voit la façade, relié à sa fenêtre. */
 @Composable
-private fun BoxScope.Noms(docs: Map<Cle, Doc>, vue: Int, haut: Float, largeur: Int) {
+private fun BoxScope.Noms(docs: Map<Cle, Doc>, vue: Int, haut: Float, largeur: Int, cadrage: Cadrage) {
     val k = largeur / 1080f
     val style = TextStyle(c.encre, t(25, 12), FontWeight(700), fontFamily = Manrope)
     val mesure = rememberTextMeasurer()
@@ -253,14 +296,13 @@ private fun BoxScope.Noms(docs: Map<Cle, Doc>, vue: Int, haut: Float, largeur: I
     val places = disposerNoms(textes.map { (p, m) -> p to Size((m.size.width + 2 * marge.x) / k, (m.size.height + 2 * marge.y) / k) }, vue, if (haut > 0) 130f else 12f)
     val (fond, ligne) = c.carte to c.encre
     Canvas(Modifier.matchParentSize().semantics { contentDescription = "Pièces : " + textes.joinToString { it.second.layoutInput.text.text } }) {
-        fun ici(o: Offset) = Offset(o.x * k, (o.y + haut) * k)
         textes.forEach { (p, _) ->
-            val (bout, nom) = ici(VuesMaison.placer(p.lieu, vue)) to ici(places.getValue(p).center)
+            val (bout, nom) = cadrage.ecran(VuesMaison.placer(p.lieu, vue)) to cadrage.ecran(places.getValue(p).center)
             drawLine(ligne, nom, bout, 7 * k, StrokeCap.Round); drawLine(fond, nom, bout, 4 * k, StrokeCap.Round)
             drawCircle(ligne, 10 * k, bout); drawCircle(fond, 7 * k, bout)
         }
         textes.forEach { (p, m) ->
-            val r = places.getValue(p); val coin = ici(r.topLeft); val taille = r.size * k
+            val r = places.getValue(p); val taille = r.size * k; val coin = cadrage.ecran(r.center) - taille.center
             drawRoundRect(fond, coin, taille, CornerRadius(taille.height / 2))
             drawText(m, topLeft = coin + marge)
         }
@@ -272,13 +314,31 @@ private const val ECART = 58f
 /** Hauteur prise par l'heure et les réglages, au-dessus de la maison. */
 private const val TITRE = 178f
 
-/** Centre l'élément sur un point de la vue ou, avec un écart, le met à côté, du côté où il y a le plus de place, sans sortir du cadre. */
-private fun Modifier.poser(point: () -> Offset, haut: Float, ecart: Float? = null) = layout { mesurable, limites ->
+/**
+ * Zoom et déplacement à deux doigts. Lu avant tous les autres gestes : un doigt posé sur une icône compte aussi,
+ * et la page ne défile pas pendant ce temps.
+ */
+private fun Modifier.deuxDoigts(change: (facteur: Float, centre: Offset, glisse: Offset) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (e.changes.count { it.pressed } > 1) {
+                val centre = e.calculateCentroid(useCurrent = false)
+                if (centre != Offset.Unspecified) change(e.calculateZoom(), centre, e.calculatePan())
+                e.changes.forEach { it.consume() }
+            }
+        } while (e.changes.any { it.pressed })
+    }
+}
+
+/** Centre l'élément sur un point de l'écran ou, avec un écart, le met à côté, du côté où il y a le plus de place, sans sortir du cadre. */
+private fun Modifier.poser(point: () -> Offset, ecart: Float? = null) = layout { mesurable, limites ->
     val p = mesurable.measure(limites.copy(minWidth = 0, minHeight = 0))
     val (l, h) = limites.maxWidth to limites.maxHeight
     layout(l, h) {
         val k = l / 1080f
-        val (px, py) = point().let { it.x * k to (it.y + haut) * k }
+        val (px, py) = point()
         if (ecart == null) p.place((px - p.width / 2).roundToInt(), (py - p.height / 2).roundToInt())
         else {
             val x = if (px < l / 2) px + ecart * k else px - ecart * k - p.width

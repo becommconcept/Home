@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -114,10 +115,13 @@ fun Appareils(
 @Composable
 fun ModulesActifs(role: Role, coupes: Set<String>, change: (String, Boolean) -> Unit) = Section("Modules sur cet appareil") {
     Note("Un module décoché disparaît seulement ici. Ses données restent partagées.")
+    val parRang = if (grand) 3 else 2
     Column {
-        modulesPour(role, emptySet()).forEach { m ->
-            Trait()
-            Coche(m.module.id !in coupes, { change(m.module.id, it) }, Modifier.fillMaxWidth()) { Corps(m.module.nom) }
+        modulesPour(role, emptySet()).chunked(parRang).forEach { rang ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(20, 12)), Alignment.CenterVertically) {
+                rang.forEach { m -> Coche(m.module.id !in coupes, { change(m.module.id, it) }, Modifier.weight(1f), petite = true) { Texte(m.module.nom, t(27, 14), graisse = 600, lignes = 2) } }
+                repeat(parRang - rang.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }

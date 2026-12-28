@@ -234,6 +234,18 @@ class EcransFamilleTest : Ecrans() {
     }
 
     @Test fun telVoiture() { appareils(); afficher(Role.TELEPHONE, depart = "voiture"); photo("tel-voiture") }
+    /** Sur l'écran central, la recharge est à droite de la voiture ; sur un téléphone, au-dessous. */
+    @Test @Config(qualifiers = TAB) fun tabRechargeADroite() {
+        appareils(); afficher(Role.CENTRAL, depart = "recharge", seul = false); photo("tab-voiture-recharge")
+        val (voiture, recharge) = listOf("Batterie à 54 %", "Branchée, en attente").map { regle.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        assertTrue(recharge.left > voiture.right)
+        regle.onNodeWithText("Charger maintenant").performScrollTo().performClick(); assertEquals("max", Commandes.enCours(docs, "ohme").single().texte("action"))
+    }
+    @Test fun telVoitureRecharge() {
+        appareils(); afficher(Role.TELEPHONE, depart = "voiture", seul = false); photo("tel-voiture-recharge")
+        val (voiture, recharge) = listOf("Batterie à 54 %", "Branchée, en attente").map { regle.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        assertTrue(recharge.top > voiture.bottom)
+    }
     @Test @Config(qualifiers = TAB) fun tabAppareils() { appareils(); afficher(Role.CENTRAL); regle.onNodeWithText("Branchée, en attente").performScrollTo(); photo("tab-appareils") }
 
     @Test @Config(qualifiers = TAB) fun tabConnexions() {

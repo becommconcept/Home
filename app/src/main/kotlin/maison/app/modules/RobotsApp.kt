@@ -2,31 +2,23 @@ package maison.app.modules
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import maison.app.defile
 import maison.app.AideNative
 import maison.app.AppliNative
 import maison.app.Bouton
-import maison.app.BoutonRond
-import maison.app.Carte
 import maison.app.Contexte
-import maison.app.Corps
 import maison.app.Espace
 import maison.app.FicheRepere
 import maison.app.Lieu
-import maison.app.LogoNatif
 import maison.app.ModuleApp
-import maison.app.Note
+import maison.app.GrilleAppareils
 import maison.app.R
 import maison.app.Repere
-import maison.app.Texte
+import maison.app.TuileAppareil
 import maison.app.Vide
 import maison.app.d
-import maison.app.t
 import maison.services.Commandes
 import maison.services.Irobot
 import maison.services.Service
@@ -83,26 +75,17 @@ object RobotsApp : ModuleApp {
     override fun Ecran(x: Contexte) = Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
         val tous = ServiceRobot.tous(x.docs)
         if (tous.isEmpty()) Vide("Aucun robot n’a encore donné son état. Reliez-les dans les réglages de l’écran central : la raison y est écrite si la liaison échoue.")
-        tous.forEach { e ->
+        GrilleAppareils(tous) { e, place ->
             val attente = Commandes.enCours(x.docs, e.id).isNotEmpty()
             fun demander(action: String) = Commandes.envoyer(x.noeud, e.id, action, null, System.currentTimeMillis())
-            Carte(Modifier.fillMaxWidth()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(d(16, 10)), verticalAlignment = Alignment.CenterVertically) {
-                    LogoNatif(x, AppliNative.IROBOT, tous.map { it.id })
-                    Column(Modifier.weight(1f)) {
-                        Note("${e.texte("nom")}, ${e.texte("modele")}")
-                        Texte(etat(e), t(46, 23), graisse = 800)
-                    }
-                    BoutonRond(R.drawable.ic_actualiser, "Actualiser ${e.texte("nom")}") { if (!attente) demander(Service.ACTUALISER) }
-                }
-                Espace(8, 5)
-                Note(if (attente) "Demande en cours…" else listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}").filter { it.isNotEmpty() }.joinToString(". "))
-                (e.texte("panne").ifEmpty { null }?.let { "Il a besoin d’aide : $it." } ?: e.texte("erreur").ifEmpty { null })?.let { Espace(10, 6); Corps(it) }
-                if (e.oui("vidange") && e.texte("etat") in setOf(Irobot.BASE, Irobot.RECHARGE)) {
-                    Espace(18, 12)
-                    Bouton("Vider le bac", Modifier.fillMaxWidth(), actif = !attente, icone = R.drawable.ic_base) { demander(Irobot.VIDER) }
-                }
-            }
+            val vidange = e.oui("vidange") && e.texte("etat") in setOf(Irobot.BASE, Irobot.RECHARGE)
+            TuileAppareil(
+                x, AppliNative.IROBOT, tous.map { it.id }, e.texte("nom"), etat(e),
+                if (attente) listOf("Demande en cours…") else listOf(e.texte("modele"), detail(e), "Lu à ${heureDe(e.nombre("lu"))}"),
+                e.texte("panne").ifEmpty { null }?.let { "Il a besoin d’aide : $it." } ?: e.texte("erreur").ifEmpty { null },
+                place, { if (!attente) demander(Service.ACTUALISER) },
+                if (vidange) ({ Bouton("Vider le bac", petit = true, actif = !attente, icone = R.drawable.ic_base) { demander(Irobot.VIDER) } }) else null,
+            )
         }
         if (tous.isNotEmpty()) AideNative(x, AppliNative.IROBOT)
         Espace(20, 12)

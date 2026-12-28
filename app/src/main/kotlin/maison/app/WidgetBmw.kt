@@ -2,11 +2,14 @@ package maison.app
 
 import android.app.Activity
 import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,9 +28,27 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
+import kotlin.math.roundToInt
 
 private const val PAQUET = "de.bmw.connected.mobile20.row"
 private const val HOTE = 4711
+/** Agrandissement du widget, textes et boutons compris. */
+internal const val AGRANDI = 1.3f
+
+/**
+ * Montre une vue `AGRANDI` fois plus grande. Un widget ne grossit pas ses textes quand on lui donne plus de place :
+ * il est donc dessiné à sa taille, puis agrandi. Android corrige lui-même la position des touchers.
+ */
+internal class Loupe(contexte: Context, val vue: View) : ViewGroup(contexte) {
+    init { addView(vue); vue.pivotX = 0f; vue.pivotY = 0f; vue.scaleX = AGRANDI; vue.scaleY = AGRANDI }
+    override fun onMeasure(l: Int, h: Int) {
+        val (large, haut) = MeasureSpec.getSize(l) to MeasureSpec.getSize(h)
+        fun exact(n: Int) = MeasureSpec.makeMeasureSpec((n / AGRANDI).roundToInt(), MeasureSpec.EXACTLY)
+        vue.measure(exact(large), exact(haut))
+        setMeasuredDimension(large, haut)
+    }
+    override fun onLayout(change: Boolean, g: Int, h: Int, d: Int, b: Int) = vue.layout(0, 0, vue.measuredWidth, vue.measuredHeight)
+}
 
 /** Widget de l'application My BMW, choisi une fois sur cet appareil. BMW n'offre aucun autre moyen de commander la voiture. */
 @Composable
@@ -69,11 +90,12 @@ fun WidgetBmw() = Section("Commandes de la voiture") {
     when {
         info != null -> {
             val densite = LocalDensity.current.density
-            val hauteur = (info.minHeight / densite).coerceIn(110f, 420f).dp * 1.2f
+            val hauteur = (info.minHeight / densite).coerceIn(110f, 420f).dp * 1.2f * AGRANDI
             AndroidView(
-                { hote.createView(it.applicationContext, pose, info) }, Modifier.fillMaxWidth().height(hauteur),
-                update = { v ->
-                    v.post {
+                { Loupe(it, hote.createView(it.applicationContext, pose, info)) }, Modifier.fillMaxWidth().height(hauteur),
+                update = { loupe ->
+                    val v = loupe.vue as AppWidgetHostView
+                    loupe.post {
                         val l = (v.width / densite).toInt(); val h = (v.height / densite).toInt()
                         @Suppress("DEPRECATION") if (l > 0) runCatching { v.updateAppWidgetSize(Bundle(), l, h, l, h) }
                     }

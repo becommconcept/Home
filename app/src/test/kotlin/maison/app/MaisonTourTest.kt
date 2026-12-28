@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeLeft
 import maison.regles.Saison
 import maison.services.Irobot
@@ -159,8 +160,37 @@ class MaisonTourTest : Ecrans() {
     @Test fun lesPiecesSeNommentDansLesReglages() {
         exemple()
         regle.setContent { Theme(false, false, heure) { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { val d by central.docs.collectAsState(); NomsPieces(Contexte(central, d, Role.TELEPHONE, "1", samedi)) } } }
-        regle.onNodeWithContentDescription("Pièce 1").performTextReplacement("Chambre du haut "); photo("tel-noms-pieces")
-        regle.onNodeWithText("Enregistrer les noms").performScrollTo().performClick(); regle.waitForIdle()
-        assertEquals("Chambre du haut", Pieces.nom(central.docs.value, Pieces.TOUTES[0])); assertEquals("Chambre 2", Pieces.nom(central.docs.value, Pieces.TOUTES[1]))
+        regle.onNodeWithContentDescription("Nom de la pièce").performTextReplacement("Chambre du haut ")
+        regle.onNodeWithText("Chambre 2").assertDoesNotExist(); photo("tel-noms-pieces")
+        regle.onNodeWithContentDescription("Choisir une pièce").performClick(); photo("tel-noms-pieces-liste"); regle.onNodeWithText("Bureau").performScrollTo().performClick()
+        regle.onNodeWithContentDescription("Nom de la pièce").performTextReplacement("Atelier")
+        regle.onNodeWithText("Enregistrer les 2 noms").performScrollTo().performClick(); regle.waitForIdle()
+        assertEquals("Chambre du haut", Pieces.nom(central.docs.value, Pieces.TOUTES[0])); assertEquals("Atelier", Pieces.nom(central.docs.value, Pieces.TOUTES[6])); assertEquals("Chambre 2", Pieces.nom(central.docs.value, Pieces.TOUTES[1]))
     }
+
+    @Test fun leZoomGardeLePointSousLesDoigts() {
+        val cadre = Size(1080f, 760f); val centre = Offset(400f, 300f)
+        val z = Zoom().pincer(2f, centre, Offset.Zero, cadre)
+        assertEquals(2f, z.echelle, 0f); assertEquals(centre, Cadrage(1080f, 0f, z).ecran(centre))
+        // Jamais plus petit que le cadre, ni au-delà des bords, ni flou.
+        assertEquals(Zoom(), z.pincer(.1f, centre, Offset(50f, 50f), cadre)); assertEquals(Zoom.MAX, z.pincer(9f, centre, Offset.Zero, cadre).echelle, 0f)
+        assertEquals(Offset.Zero, z.pincer(1f, centre, Offset(5000f, 5000f), cadre).coin); assertEquals(Offset(-1080f, -760f), z.pincer(1f, centre, Offset(-5000f, -5000f), cadre).coin)
+    }
+
+    private fun icone(nom: String) = regle.onNodeWithContentDescription("$nom sur la maison").fetchSemanticsNode().positionInRoot
+    private fun pincer(vers: Float, de: Float) = regle.onNodeWithContentDescription("Vue de la maison").performTouchInput {
+        pinch(center - Offset(de, 0f), center - Offset(vers, 0f), center + Offset(de, 0f), center + Offset(vers, 0f), 300)
+    }
+
+    /** Sur un téléphone, la vue est dans une page qui défile et les doigts peuvent se poser sur une icône. */
+    @Test fun deuxDoigtsZoomentEtDezooment() {
+        toutRelie(); afficher(Role.TELEPHONE, depart = VUE3D, seul = false); val ecart = { (icone("Salon") - icone("Étage")).getDistance() }
+        val avant = ecart(); pincer(400f, 200f); regle.waitForIdle(); photo("tel-3d-zoom")
+        assertTrue("$avant puis ${ecart()}", ecart() > avant * 1.7f)
+        regle.onNodeWithText("Pièces").performClick(); photo("tel-3d-zoom-pieces"); regle.onNodeWithText("Appareils").performClick()
+        pincer(100f, 400f); regle.waitForIdle(); assertEquals(avant, ecart(), 1f)
+        regle.onNodeWithContentDescription("Vue de la maison").performTouchInput { swipeLeft(durationMillis = 600) }; regle.waitForIdle(); assertNotEquals(avant, ecart(), 1f)
+    }
+
+    @Test @Config(qualifiers = TAB) fun zoomSurLEcranCentral() { toutRelie(); afficher(Role.CENTRAL); pincer(500f, 250f); photo("tab-3d-zoom") }
 }

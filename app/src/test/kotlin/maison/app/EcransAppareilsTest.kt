@@ -53,13 +53,37 @@ class EcransAppareilsTest : Ecrans() {
         regle.onAllNodesWithContentDescription("Installer iRobot").assertCountEquals(4)
     }
 
+    @Test @Config(qualifiers = TAB) fun tabPageAppareils() { appareils(); afficher(Role.CENTRAL, depart = "robots", seul = false); photo("tab-page-appareils"); regle.onNodeWithText("Tondeuse du jardin").assertExists() }
+    @Test fun telPageAppareils() { appareils(); afficher(Role.TELEPHONE, depart = "robots", seul = false); photo("tel-page-appareils") }
+
+    @Test fun telModules() = modules(Role.TELEPHONE, "tel-modules")
+    @Test @Config(qualifiers = TAB) fun tabModules() = modules(Role.CENTRAL, "tab-modules")
+    private fun modules(role: Role, nom: String) {
+        val change = mutableListOf<Pair<String, Boolean>>()
+        regle.setContent { Theme(role == Role.CENTRAL, false, heure) { Column(Modifier.fillMaxSize().background(c.fond).verticalScroll(rememberScrollState()).padding(d(48, 20))) { ModulesActifs(role, setOf("wifi")) { id, v -> change += id to v } } } }
+        photo(nom); regle.onNodeWithText("Wi-Fi invité").performScrollTo().performClick(); regle.onNodeWithText("Tondeuse").performScrollTo().performClick()
+        assertEquals(listOf("wifi" to true, "tondeuse" to false), change)
+    }
+
+    /** Le widget est dessiné à sa taille puis agrandi : un toucher tombe au bon endroit. */
+    @Test fun leWidgetEstAgrandi() {
+        val contexte = org.robolectric.RuntimeEnvironment.getApplication(); var touche: Pair<Float, Float>? = null
+        val vue = object : android.view.View(contexte) { override fun onTouchEvent(e: android.view.MotionEvent): Boolean { touche = e.x to e.y; return true } }
+        val loupe = Loupe(contexte, vue)
+        fun exact(n: Int) = android.view.View.MeasureSpec.makeMeasureSpec(n, android.view.View.MeasureSpec.EXACTLY)
+        loupe.measure(exact(1300), exact(650)); loupe.layout(0, 0, 1300, 650)
+        assertEquals(1000 to 500, vue.width to vue.height)
+        loupe.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, 1170f, 260f, 0))
+        assertEquals(900f, touche!!.first, .5f); assertEquals(200f, touche!!.second, .5f)
+    }
+
     @Test @Config(qualifiers = TAB) fun tabRobots() { appareils(); afficher(Role.CENTRAL, depart = "robots"); photo("tab-robots") }
     @Test @Config(qualifiers = TAB) fun tabAccueilAppareils() { appareils(); afficher(Role.CENTRAL); photo("tab-accueil-appareils") }
 
     @Test fun telTondeuse() {
         appareils(); afficher(Role.TELEPHONE, depart = "tondeuse"); photo("tel-tondeuse")
         regle.onNodeWithContentDescription("Installer STIGA.GO").assertExists(); regle.onNodeWithText("Lancer la tonte").assertDoesNotExist()
-        regle.onNodeWithText("Actualiser").performClick(); regle.waitForIdle(); assertEquals("actualiser", Commandes.enCours(docs, "stiga").single().texte("action"))
+        regle.onNodeWithContentDescription("Actualiser Tondeuse du jardin").performClick(); regle.waitForIdle(); assertEquals("actualiser", Commandes.enCours(docs, "stiga").single().texte("action"))
     }
 
     @Test fun telWifi() {

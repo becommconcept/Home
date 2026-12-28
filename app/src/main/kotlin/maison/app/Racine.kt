@@ -185,16 +185,26 @@ private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: Str
 private fun PageRubrique(x: Contexte, modules: List<ModuleApp>, pile: Pile, ancre: String?, marge: Modifier, ouvrir: (String) -> Unit, dedans: (ModuleApp) -> Interieure) {
     modules.singleOrNull()?.let { m -> return Column(marge) { CompositionLocalProvider(LocalInterieure provides dedans(m)) { m.Ecran(x) } } }
     val positions = remember { mutableStateMapOf<String, Int>() }
+    val paires = if (grand) modules.mapNotNull { m -> m.aDroite?.takeIf { it in modules }?.let { m to it } }.toMap() else emptyMap()
+    val rangs = modules - paires.values.toSet()
     LaunchedEffect(ancre) {
-        if (ancre != null && modules.drop(1).any { it.module.id == ancre }) pile.defilement.scrollTo(snapshotFlow { positions[ancre] }.filterNotNull().first())
+        if (ancre != null && rangs.drop(1).any { it.module.id == ancre }) pile.defilement.scrollTo(snapshotFlow { positions[ancre] }.filterNotNull().first())
     }
     LaunchedEffect(pile.seul) { if (pile.seul != null) pile.defilement.scrollTo(0) else pile.reprendre() }
     BoxWithConstraints(marge) {
         val hauteur = maxHeight * .78f // La suite dépasse en bas : on voit qu’il y en a une.
         Column(Modifier.fillMaxSize().verticalScroll(pile.defilement)) {
-            modules.forEachIndexed { i, m ->
+            rangs.forEachIndexed { i, m ->
                 val id = m.module.id
-                if (pile.seul == null || pile.seul == id) key(id) {
+                val voisin = paires[m]
+                if (voisin != null) Row(Modifier.fillMaxWidth().padding(top = if (i > 0) d(34, 20) else 0.dp), Arrangement.spacedBy(d(30, 16))) {
+                    listOf(m to 1.3f, voisin to 1f).forEach { (v, part) ->
+                        Column(Modifier.weight(part)) {
+                            Titre(v.module.nom); Espace(20, 12)
+                            CompositionLocalProvider(LocalInterieure provides dedans(v), LocalPlace provides Place(pile, v.module.id)) { v.Ecran(x) }
+                        }
+                    }
+                } else if (pile.seul == null || pile.seul == id) key(id) {
                     Column(Modifier.fillMaxWidth().onGloballyPositioned { positions[id] = it.positionInParent().y.toInt() }) {
                         if (pile.seul == null) {
                             if (i > 0) Espace(34, 20)

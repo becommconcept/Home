@@ -133,7 +133,7 @@ fun LogoNatif(x: Contexte, appli: AppliNative, services: List<String>) {
     val installee = auRetour { Natives.installee(contexte, appli) }
     Image(
         painterResource(appli.logo), "${if (installee) "Ouvrir" else "Installer"} ${appli.nom}",
-        Modifier.size(d(116, 62)).clip(RoundedCornerShape(d(28, 15))).clickable(role = RoleAcces.Button) {
+        Modifier.size(d(84, 48)).clip(RoundedCornerShape(d(20, 12))).clickable(role = RoleAcces.Button) {
             if (installee) (contexte.applicationContext as? Maison)?.natives?.ouvrir(appli, services, x.role == Role.CENTRAL) else Natives.installer(contexte, appli)
         },
     )

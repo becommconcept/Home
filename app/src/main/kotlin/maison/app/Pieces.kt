@@ -11,10 +11,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -86,7 +88,7 @@ fun Maison3D(x: Contexte, modules: List<ModuleApp>, retour: () -> Unit, ouvrir: 
         Column(Modifier.padding(d(48, 20)), Arrangement.spacedBy(d(20, 12))) {
             val r = reperes.find { it.id == choix.value }
             if (r != null) Carte(Modifier.fillMaxWidth()) { r.fiche() }
-            else Note("Faites glisser le doigt pour tourner la maison. Touchez une icône pour voir l’état d’un appareil.")
+            else Note("Un doigt tourne la maison, deux doigts l’agrandissent et la déplacent. Touchez une icône pour voir l’état d’un appareil.")
         }
     }
 }
@@ -96,14 +98,13 @@ fun Maison3D(x: Contexte, modules: List<ModuleApp>, retour: () -> Unit, ouvrir: 
 fun NomsPieces(x: Contexte) = Section("Pièces de la maison") {
     val saisies = remember { mutableStateMapOf<String, String>() }
     Note("Ces noms s’affichent sur la maison en 3D, sur tous les appareils. Un nom vide n’est pas affiché.")
-    Pieces.TOUTES.forEach { p ->
-        Column(verticalArrangement = Arrangement.spacedBy(d(8, 5))) {
-            Note(p.place)
-            Champ(saisies[p.id] ?: Pieces.nom(x.docs, p), { saisies[p.id] = it.take(Pieces.LONGUEUR) }, "Pièce ${p.id}", Modifier.fillMaxWidth())
-        }
-    }
+    fun nom(p: Piece) = saisies[p.id] ?: Pieces.nom(x.docs, p)
+    var choisie by rememberSaveable { mutableStateOf(Pieces.TOUTES.first().id) }
+    val piece = Pieces.TOUTES.first { it.id == choisie }
+    Deroulant("Choisir une pièce", Pieces.TOUTES, piece, { nom(it).ifBlank { "Sans nom" } }, { it.place }) { choisie = it.id }
+    Champ(nom(piece), { saisies[piece.id] = it.take(Pieces.LONGUEUR) }, "Nom de la pièce", Modifier.fillMaxWidth())
     val changees = Pieces.TOUTES.filter { p -> saisies[p.id]?.let { it.trim() != Pieces.nom(x.docs, p) } == true }
-    Bouton("Enregistrer les noms", Modifier.fillMaxWidth(), fort = true, actif = changees.isNotEmpty()) {
+    Bouton(if (changees.size > 1) "Enregistrer les ${changees.size} noms" else "Enregistrer le nom", Modifier.fillMaxWidth(), fort = true, actif = changees.isNotEmpty()) {
         changees.forEach { x.noeud.ecrire(Pieces.TYPE, it.id, "nom" to saisies.getValue(it.id).trim()) }
         saisies.clear()
     }

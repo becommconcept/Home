@@ -74,6 +74,8 @@ interface ModuleApp {
     val pleinEcran: Boolean get() = false
     /** Le module défile lui-même : sur une page partagée, il reçoit une hauteur limitée. */
     fun hauteurFixe(x: Contexte): Boolean = false
+    /** Module de la même rubrique posé à droite de celui-ci sur l'écran central. Un téléphone est trop étroit : il les montre l'un sous l'autre. */
+    val aDroite: ModuleApp? get() = null
     /** Repères du module sur la vue 3D de l'écran central ; `ouvrir` mène à la place d'un module. */
     fun reperes(x: Contexte, ouvrir: (String) -> Unit): List<Repere> = emptyList()
     /** Vrai pour passer devant les autres tuiles de l'accueil. */
@@ -100,7 +102,8 @@ class Rubrique(val nom: String, val onglet: Onglet, vararg val modules: ModuleAp
 val RUBRIQUES = listOf(
     Rubrique("Appareils", Onglet.MAISON, RobotsApp, TondeuseApp),
     Rubrique("Voiture", Onglet.MAISON, VoitureApp, RechargeApp),
-    Rubrique("Météo et Wi-Fi", Onglet.MAISON, MeteoApp, WifiApp),
+    Rubrique("Météo", Onglet.MAISON, MeteoApp),
+    Rubrique("Wi-Fi", Onglet.MAISON, WifiApp),
     Rubrique("Échanges", Onglet.FAMILLE, MessagesApp, AppelsApp, NotesApp),
     Rubrique("Repas", Onglet.FAMILLE, MenuApp, CoursesApp, MinuteursApp),
     Rubrique("Présences", Onglet.FAMILLE, PresenceApp, ArriveesApp),

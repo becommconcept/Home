@@ -32,6 +32,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -41,6 +43,10 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -87,13 +93,13 @@ fun Texte(texte: String, taille: TextUnit, modifier: Modifier = Modifier, graiss
     Icon(painterResource(id), description, Modifier.size(taille), couleur)
 
 @Composable
-fun Carte(modifier: Modifier = Modifier, clic: (() -> Unit)? = null, contenu: @Composable ColumnScope.() -> Unit) {
+fun Carte(modifier: Modifier = Modifier, clic: (() -> Unit)? = null, marge: Dp = d(30, 16), contenu: @Composable ColumnScope.() -> Unit) {
     val forme = RoundedCornerShape(d(36, 20))
     Column(
         modifier.shadow(if (LocalNuit.current) 0.dp else 5.dp, forme, ambientColor = Color(0x44122A44), spotColor = Color(0x44122A44))
             .clip(forme).background(Brush.verticalGradient(listOf(c.carte, c.carteBas)))
             .then(if (clic != null) Modifier.clickable(role = Role.Button, onClick = clic) else Modifier)
-            .padding(d(30, 16)),
+            .padding(marge),
     ) { CompositionLocalProvider(LocalCarte provides true) { contenu() } }
 }
 
@@ -102,16 +108,16 @@ private val LocalCarte = compositionLocalOf { false }
 private val repos @Composable get() = if (LocalCarte.current) c.doux else c.carte
 
 @Composable
-fun Bouton(texte: String, modifier: Modifier = Modifier, fort: Boolean = false, actif: Boolean = true, @DrawableRes icone: Int? = null, clic: () -> Unit) {
+fun Bouton(texte: String, modifier: Modifier = Modifier, fort: Boolean = false, actif: Boolean = true, @DrawableRes icone: Int? = null, petit: Boolean = false, clic: () -> Unit) {
     val fond = if (fort) c.fort else repos
     val encre = if (fort) c.surFort else c.encre
     Row(
-        modifier.alpha(if (actif) 1f else .45f).heightIn(min = d(84, 48)).clip(CircleShape).background(fond)
+        modifier.alpha(if (actif) 1f else .45f).heightIn(min = if (petit) d(66, 48) else d(84, 48)).clip(CircleShape).background(fond)
             .clickable(actif, role = Role.Button, onClick = clic).padding(horizontal = d(34, 18), vertical = d(10, 6)),
         Arrangement.spacedBy(d(14, 8), Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
         if (icone != null) Icone(icone, d(36, 21), couleur = encre)
-        Texte(texte, t(30, 16), graisse = 700, couleur = encre, lignes = 1)
+        Texte(texte, if (petit) t(26, 14) else t(30, 16), graisse = 700, couleur = encre, lignes = 1)
     }
 }
 
@@ -123,13 +129,13 @@ fun BoutonRond(@DrawableRes icone: Int, description: String, modifier: Modifier 
 
 /** Ligne à cocher : toute la ligne se touche, pas seulement la case. */
 @Composable
-fun Coche(cochee: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier, contenu: @Composable ColumnScope.() -> Unit) = Row(
-    modifier.heightIn(min = d(100, 56)).toggleable(cochee, role = Role.Checkbox, onValueChange = change),
-    Arrangement.spacedBy(d(24, 13)), Alignment.CenterVertically,
+fun Coche(cochee: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier, petite: Boolean = false, contenu: @Composable ColumnScope.() -> Unit) = Row(
+    modifier.heightIn(min = if (petite) d(72, 48) else d(100, 56)).toggleable(cochee, role = Role.Checkbox, onValueChange = change),
+    Arrangement.spacedBy(if (petite) d(14, 9) else d(24, 13)), Alignment.CenterVertically,
 ) {
-    val forme = RoundedCornerShape(d(16, 9))
-    Box(Modifier.size(d(56, 30)).clip(forme).background(if (cochee) c.fort else Color.Transparent).border(BorderStroke(d(4, 2), c.fort), forme), Alignment.Center) {
-        if (cochee) Icone(R.drawable.ic_coche, d(36, 20), couleur = c.surFort)
+    val forme = RoundedCornerShape(if (petite) d(11, 7) else d(16, 9))
+    Box(Modifier.size(if (petite) d(40, 23) else d(56, 30)).clip(forme).background(if (cochee) c.fort else Color.Transparent).border(BorderStroke(d(4, 2), c.fort), forme), Alignment.Center) {
+        if (cochee) Icone(R.drawable.ic_coche, if (petite) d(27, 16) else d(36, 20), couleur = c.surFort)
     }
     Column(Modifier.weight(1f), content = contenu)
 }
@@ -154,6 +160,28 @@ fun Champ(
         ) {
             if (valeur.isEmpty()) Corps(indication, graisse = 500, couleur = c.discret)
             champ()
+        }
+    }
+}
+
+/** Menu déroulant : le choix en cours, puis toute la liste quand on le touche. Chaque choix a un nom et une précision. */
+@Composable
+fun <T> Deroulant(description: String, choix: List<T>, choisi: T, nom: (T) -> String, precision: (T) -> String, choisir: (T) -> Unit) {
+    var ouvert by remember { mutableStateOf(false) }
+    val forme = RoundedCornerShape(d(30, 16))
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = d(92, 50)).clip(forme).background(c.carte).border(BorderStroke(d(2, 1), c.discret), forme)
+                .clickable(onClickLabel = description, role = Role.DropdownList) { ouvert = true }.padding(horizontal = d(32, 18), vertical = d(12, 7)),
+            Arrangement.spacedBy(d(16, 10)), Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) { Corps(nom(choisi)); Note(precision(choisi)) }
+            Icone(R.drawable.ic_derouler, d(40, 23), description)
+        }
+        DropdownMenu(ouvert, { ouvert = false }, Modifier.widthIn(min = d(620, 300)), containerColor = c.carte) {
+            choix.forEach { v ->
+                DropdownMenuItem({ Column(Modifier.padding(vertical = d(8, 4))) { Corps(nom(v), graisse = if (v == choisi) 800 else 600); Note(precision(v)) } }, { ouvert = false; choisir(v) })
+            }
         }
     }
 }

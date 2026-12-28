@@ -34,6 +34,7 @@ import maison.socle.Onglet
 object VoitureApp : ModuleApp {
     override val module = Module("voiture", "Voiture", Onglet.MAISON, emptySet())
     override val icone = R.drawable.ic_voiture
+    override val aDroite get() = RechargeApp
 
     private fun etat(x: Contexte) = Service.etat(x.docs, ServiceBmw.ID)
     override fun accueil(x: Contexte) = etat(x) != null
@@ -56,6 +57,8 @@ object VoitureApp : ModuleApp {
     @Composable
     override fun Ecran(x: Contexte) = Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
         val e = etat(x)
+        WidgetBmw()
+        Espace(12, 6)
         if (e == null) Vide("Reliez votre compte BMW dans les réglages de l’écran central.")
         else {
             val attente = Commandes.enCours(x.docs, ServiceBmw.ID).isNotEmpty()
@@ -70,8 +73,6 @@ object VoitureApp : ModuleApp {
                 Commandes.envoyer(x.noeud, ServiceBmw.ID, Service.ACTUALISER, null, System.currentTimeMillis())
             }
         }
-        Espace(12, 6)
-        WidgetBmw()
         Espace(20, 12)
     }
 }
