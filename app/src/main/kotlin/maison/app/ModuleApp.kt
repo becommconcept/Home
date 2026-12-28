@@ -1,5 +1,7 @@
 package maison.app
 
+import maison.socle.Onglet
+import maison.app.modules.AnniversairesApp
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -60,7 +62,7 @@ class Contexte(
 class Interieure(val id: String? = null, val retour: () -> Unit = {}, val relie: Boolean = true, val ouvrir: (String) -> Unit = {})
 val LocalInterieure = compositionLocalOf { Interieure() }
 
-/** Partie visible d'un module. Pour en ajouter un : créer son fichier dans `modules`, puis l'inscrire ci-dessous. */
+/** Partie visible d'un module. Pour en ajouter un : créer son fichier dans `modules`, puis l'inscrire ci-dessous dans `MODULES` et dans une rubrique. */
 interface ModuleApp {
     val module: Module
     @get:DrawableRes val icone: Int
@@ -68,6 +70,10 @@ interface ModuleApp {
     val nomCourt: String get() = module.nom.substringBefore(" ")
     /** Le module occupe tout l'écran, sans l'en-tête ni la barre d'onglets. */
     val pleinEcran: Boolean get() = false
+    /** Le module défile lui-même : sur une page partagée, il reçoit une hauteur limitée. */
+    fun hauteurFixe(x: Contexte): Boolean = false
+    /** Vrai pour passer devant les autres tuiles de l'accueil. */
+    fun prioritaire(x: Contexte): Boolean = false
     /** Titre de la page, ou de la page intérieure ouverte. */
     fun titre(x: Contexte, interieure: String?): String = module.nom
     /** Résumé en une ou deux lignes pour l'accueil. */
@@ -82,7 +88,27 @@ interface ModuleApp {
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, TableauApp, PhotosApp, NavalApp, EchecsApp)
+val MODULES: List<ModuleApp> = listOf(MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, TableauApp, PhotosApp, NavalApp, EchecsApp)
+/** Sous-section d'un onglet : tous ses modules sont sur une même page. */
+class Rubrique(val nom: String, val onglet: Onglet, vararg val modules: ModuleApp)
+
+/** Dans l'ordre du sous-menu. Un module coupé disparaît de sa rubrique ; une rubrique vide n'est pas montrée. */
+val RUBRIQUES = listOf(
+    Rubrique("Appareils", Onglet.MAISON, RobotsApp, TondeuseApp),
+    Rubrique("Voiture", Onglet.MAISON, VoitureApp, RechargeApp),
+    Rubrique("Météo et Wi-Fi", Onglet.MAISON, MeteoApp, WifiApp),
+    Rubrique("Échanges", Onglet.FAMILLE, MessagesApp, AppelsApp, NotesApp),
+    Rubrique("Repas", Onglet.FAMILLE, MenuApp, CoursesApp, MinuteursApp),
+    Rubrique("Présences", Onglet.FAMILLE, PresenceApp, ArriveesApp),
+    Rubrique("Rendez-vous", Onglet.AGENDA, AgendaApp),
+    Rubrique("Anniversaires", Onglet.AGENDA, AnniversairesApp),
+    Rubrique("Tâches", Onglet.TACHES, TachesApp),
+    Rubrique("Activités", Onglet.LOISIRS, ActivitesApp),
+    Rubrique("Jeux", Onglet.LOISIRS, NavalApp, EchecsApp),
+    Rubrique("Musique, films", Onglet.LOISIRS, MusiqueApp, FilmsApp),
+    Rubrique("Images", Onglet.LOISIRS, TableauApp, PhotosApp),
+)
+
 private val registre = Modules(MODULES.map { it.module })
 
 fun modulesPour(role: Role, coupes: Set<String>): List<ModuleApp> {

@@ -4,11 +4,8 @@ import java.time.Instant
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import java.time.ZoneId
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Contexte
@@ -61,7 +59,7 @@ object ArriveesApp : ModuleApp {
         // Sur l'écran central, on choisit la personne ; sur un téléphone, chacun ne règle que ses heures.
         var choisi by rememberSaveable { mutableStateOf<String?>(null) }
         val profil = x.profils.find { it.id == (x.moi ?: choisi) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(18, 10))) {
             x.profils.filter { x.moi == null || it.id == x.moi }.forEach { p ->
                 Retours.suggestion(x.docs, p.id, x.maintenant, ZoneId.systemDefault())?.let { Suggestion(x, p, it) }
             }

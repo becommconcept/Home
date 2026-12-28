@@ -78,12 +78,13 @@ abstract class Ecrans {
         central.ecrire(Taches.TYPE, "t2", "nom" to "Mettre la table", "jour" to 6, "qui" to "")
     }
 
-    protected fun afficher(role: Role, nuit: Boolean = false, depart: String = ACCUEIL, lien: Lien = Lien.CONNECTE, quand: LocalDateTime = heure) =
+    /** Un module demandé par son nom est affiché sans ses voisins de rubrique, sauf si `seul` est faux. */
+    protected fun afficher(role: Role, nuit: Boolean = false, depart: String = ACCUEIL, lien: Lien = Lien.CONNECTE, quand: LocalDateTime = heure, seul: Boolean = true) =
         regle.setContent {
             Theme(role == Role.CENTRAL, nuit, quand) {
                 val docs by central.docs.collectAsState()
                 val x = Contexte(if (role == Role.TELEPHONE) poste("1") else central, docs, role, if (role == Role.TELEPHONE) "1" else null, quand.toLocalDate(), quand.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
-                Navigation(x, modulesPour(role, emptySet()), lien, depart) {}
+                Navigation(x, modulesPour(role, emptySet()).filter { !seul || depart == ACCUEIL || it.module.id == depart.substringBefore('/') }, lien, depart) {}
             }
         }
 

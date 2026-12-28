@@ -40,6 +40,12 @@ object Agendas {
         if (avant != neuf && (avant != null || liste.isNotEmpty())) n.ecrire(PARTAGE, profil, "evenements" to neuf)
     }
 
+    /** Le téléphone de cette personne reporte dans son agenda Google les rendez-vous de Maison qui la concernent. */
+    fun relier(n: Noeud, profil: String, oui: Boolean) {
+        if (relie(n.docs.value, profil) != oui) n.ecrire(PARTAGE, profil, "google" to oui)
+    }
+    fun relie(docs: Map<Cle, Doc>, profil: String) = docs[Cle(PARTAGE, profil)]?.oui("google") == true
+
     fun creer(n: Noeud, id: String?, titre: String, debut: Long, fin: Long, entier: Boolean, lieu: String, qui: List<String>) {
         val champs = arrayOf("titre" to titre.trim(), "debut" to debut, "fin" to fin, "entier" to entier, "lieu" to lieu.trim(), "qui" to qui)
         if (id == null) n.ecrire(COMMUN, champs = champs) else n.ecrire(COMMUN, id, *champs)

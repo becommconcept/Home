@@ -1,5 +1,6 @@
 package maison.app.modules
 
+import maison.app.SeulEnPage
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,9 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +40,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Confirmer
@@ -68,7 +68,7 @@ import maison.socle.Role
 /** Échecs à deux, face à face sur l'écran central ou chacun sur son appareil. */
 @OptIn(ExperimentalLayoutApi::class)
 object EchecsApp : ModuleApp {
-    override val module = Module("echecs", "Échecs", Onglet.JEUX, setOf(Echecs.TYPE))
+    override val module = Module("echecs", "Échecs", Onglet.LOISIRS, setOf(Echecs.TYPE))
     override val icone = R.drawable.ic_echecs
 
     private fun enCours(x: Contexte) = Echecs.parties(x.docs).filter { it.fin == null && (x.role == Role.CENTRAL || x.moi in listOf(it.blancs, it.noirs)) }
@@ -92,8 +92,8 @@ object EchecsApp : ModuleApp {
         val parties = remember(x.docs) { Echecs.parties(x.docs) }
         var ouverte by rememberSaveable { mutableStateOf<String?>(null) }
         val p = parties.find { it.doc.id == ouverte }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
-            if (p != null) Jeu(x, p, { ouverte = null }) { ouverte = it } else Choix(x, parties) { ouverte = it }
+        Column(Modifier.defile(), Arrangement.spacedBy(d(18, 10))) {
+            if (p != null) { SeulEnPage(); Jeu(x, p, { ouverte = null }) { ouverte = it } } else Choix(x, parties) { ouverte = it }
             Espace(20, 12)
         }
     }

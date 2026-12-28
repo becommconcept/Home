@@ -60,6 +60,7 @@ object PhotosApp : ModuleApp {
     fun toutes(x: Contexte) = x.docs.deType(TYPE).sortedByDescending { it.nombre("quand") }
 
     override fun accueil(x: Contexte) = false
+    override fun hauteurFixe(x: Contexte) = toutes(x).isNotEmpty()
 
     override fun resume(x: Contexte) = toutes(x).size.let { n -> (if (n == 0) "Aucune photo" else if (n == 1) "1 photo" else "$n photos") to "Montrées par l’écran central en veille" }
 
@@ -88,14 +89,14 @@ object PhotosApp : ModuleApp {
         val galerie = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { ajouter(it) }
         val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { ajouter(it) }
         fun ouvrir(action: () -> Unit) { runCatching(action).onFailure { probleme = "Aucune application pour cela sur cet appareil." } }
-        Column(Modifier.fillMaxSize(), Arrangement.spacedBy(d(18, 10))) {
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(18, 10))) {
             Bouton("Choisir dans la galerie", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_photo) { ouvrir { galerie.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
             Bouton("Choisir dans Google Drive", Modifier.fillMaxWidth(), icone = R.drawable.ic_plus) { ouvrir { documents.launch(arrayOf("image/*")) } }
             Note("Pour Google Drive : dans la fenêtre qui s’ouvre, touchez le menu en haut à gauche, puis Drive.")
             if (reste > 0) Note("Ajout en cours, encore $reste…", couleur = c.info)
             probleme?.let { Note(it, couleur = c.info) }
             if (photos.isEmpty()) Vide("Les photos choisies ici défilent sur l’écran central quand personne ne s’en sert.")
-            LazyVerticalGrid(GridCells.Fixed(if (grand) 4 else 3), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(d(12, 6)), verticalArrangement = Arrangement.spacedBy(d(12, 6))) {
+            else LazyVerticalGrid(GridCells.Fixed(if (grand) 4 else 3), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(d(12, 6)), verticalArrangement = Arrangement.spacedBy(d(12, 6))) {
                 items(photos, key = { it.id }) { p ->
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(d(22, 12))).background(c.doux).clickable(onClickLabel = "Retirer") { retirer = p.id }) {
                         image(x.noeud, p.texte("photo"), 400)?.let { Image(it, "Photo de ${x.nom(p.texte("auteur"))}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }

@@ -158,7 +158,7 @@ class Maison : Application() {
         avis.suivre(n)
         minuterie.suivre(n)
         telephonie.suivre(n)
-        agenda.actualiser()
+        agenda.suivre(n)
         internet.suivre(n)
         if (internet.etat.value.run { actif && !identifie }) internet.demarrer()
     }

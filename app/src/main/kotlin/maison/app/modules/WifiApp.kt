@@ -5,13 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.google.zxing.qrcode.encoder.Encoder
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Champ
@@ -64,7 +62,7 @@ object WifiApp : ModuleApp {
     override fun Ecran(x: Contexte) {
         val reseau = Invites.reseau(x.docs)
         var modifier by rememberSaveable { mutableStateOf(false) }
-        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12)), Alignment.CenterHorizontally) {
+        Column(Modifier.imePadding().defile(), Arrangement.spacedBy(d(20, 12)), Alignment.CenterHorizontally) {
             if (reseau == null && x.role == Role.TELEPHONE && !x.configure) Vide("Un administrateur doit indiquer le réseau des invités.")
             else if (reseau == null || modifier) Saisie(x, reseau?.nom.orEmpty(), reseau?.cle.orEmpty(), reseau != null) { modifier = false }
             else {

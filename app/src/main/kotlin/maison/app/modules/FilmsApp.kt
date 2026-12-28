@@ -7,13 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +26,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.absoluteValue
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Carte
@@ -79,7 +77,7 @@ object FilmsApp : ModuleApp {
         val deja = Films.vus(x.docs)
         fun proposer() { if (titre.isNotBlank()) Films.proposer(x.noeud, titre, serie, x.moi, System.currentTimeMillis()); titre = "" }
         val espace = Arrangement.spacedBy(d(12, 8))
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(18, 10))) {
             Row(horizontalArrangement = espace, verticalAlignment = Alignment.CenterVertically) {
                 Champ(titre, { titre = it }, "Proposer un titre", Modifier.weight(1f), valider = ::proposer)
                 BoutonRond(R.drawable.ic_plus, "Proposer", fort = true, clic = ::proposer)

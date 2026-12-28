@@ -35,7 +35,7 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
     if (!ouvert) return ReserveAdmins(x, retour) { ouvert = true }
     var aConfirmer by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
     Column(Modifier.fillMaxSize().background(c.fond).imePadding().verticalScroll(rememberScrollState())) {
-        Entete("Réglages", if (x.role == Role.CENTRAL) "Écran central" else "Ce téléphone", retour)
+        Entete("Réglages", if (x.role == Role.CENTRAL) "Écran central" else "Ce téléphone", retour) { VersionApp() }
         Column(Modifier.padding(d(48, 20)).navigationBarsPadding(), Arrangement.spacedBy(d(44, 26))) {
             (x.noeud as? Central)?.let { central ->
                 val invitation by central.invitation.collectAsState()
@@ -66,6 +66,14 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
             title = { Titre(titre) }, text = { Corps(texte, graisse = 500) },
         )
     }
+}
+
+/** Petit « i » en haut à droite : le numéro de version, sans quitter la page. */
+@Composable
+fun VersionApp() {
+    var ouvert by remember { mutableStateOf(false) }
+    BoutonRond(R.drawable.ic_info, "Version de l’application") { ouvert = true }
+    if (ouvert) AlertDialog({ ouvert = false }, confirmButton = { Bouton("Fermer") { ouvert = false } }, title = { Titre("Version ${BuildConfig.VERSION_NAME}") }, text = { Corps("Installée sur cet appareil.", graisse = 500) })
 }
 
 @Composable

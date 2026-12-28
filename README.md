@@ -36,7 +36,7 @@ Les échecs partagent la liste des coups. La bataille navale cache les flottes :
 
 1. Déclarer un `Module` (identifiant, nom, onglet, types de données, rôles).
 2. Écrire son `ModuleApp` dans `app/src/main/kotlin/maison/app/modules`.
-3. L'ajouter à la liste `MODULES`.
+3. L'ajouter à la liste `MODULES` et à une rubrique de `RUBRIQUES`, le sous-menu de sa section (`ModuleApp.kt`).
 
 ## Compiler
 

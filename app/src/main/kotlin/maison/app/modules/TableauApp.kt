@@ -56,6 +56,7 @@ import maison.socle.Onglet
 object TableauApp : ModuleApp {
     override val module = Module("tableau", "Tableau blanc", Onglet.LOISIRS, setOf(Tableau.TYPE))
     override val icone = R.drawable.ic_crayon
+    override fun hauteurFixe(x: Contexte) = true
 
     private val COULEURS = listOf("Noir" to Color(0xFF122033), "Bleu" to Color(0xFF1D5FA8), "Rouge" to Color(0xFFC62F3B), "Vert" to Color(0xFF2E7D4F), "Orange" to Color(0xFFE08A1E), "Violet" to Color(0xFF7A4FB5))
     private val EPAISSEURS = listOf("Trait fin" to 5, "Trait moyen" to 11, "Trait épais" to 24)

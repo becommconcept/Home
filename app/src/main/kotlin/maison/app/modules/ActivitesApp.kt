@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,6 +20,7 @@ import androidx.compose.ui.text.input.ImeAction
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Champ
@@ -73,7 +71,7 @@ object ActivitesApp : ModuleApp {
         var choisies by rememberSaveable { mutableStateOf(emptyList<String>()) }
         val toutes = Activites.toutes(x.docs)
         page?.let { id -> return Edition(x, toutes.find { it.id == id }) { page = null } }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(18, 10))) {
             if (toutes.isNotEmpty()) ChoixPersonnes(x, choisies, "Tout le monde") { choisies = it }
             Bouton("Ajouter une activité", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_plus) { page = "" }
             if (toutes.isEmpty()) Vide("Sport, musique, atelier : notez l’activité, son jour, ses heures et son lieu. Elle revient chaque semaine.")
@@ -124,7 +122,7 @@ object ActivitesApp : ModuleApp {
         var horloge by rememberSaveable { mutableIntStateOf(0) }
         var retirer by rememberSaveable { mutableStateOf(false) }
         val espace = Arrangement.spacedBy(d(12, 8))
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             Titre(if (a == null) "Nouvelle activité" else "Modifier l’activité")
             Champ(nom, { nom = it }, "Nom de l’activité", Modifier.fillMaxWidth(), action = ImeAction.Next)
             Champ(lieu, { lieu = it }, "Lieu", Modifier.fillMaxWidth())

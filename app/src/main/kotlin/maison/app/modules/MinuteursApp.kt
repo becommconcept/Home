@@ -5,10 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +20,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Carte
@@ -66,7 +64,7 @@ object MinuteursApp : ModuleApp {
         var nom by rememberSaveable { mutableStateOf("") }
         var minutes by rememberSaveable { mutableIntStateOf(10) }
         val espace = Arrangement.spacedBy(d(12, 8))
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             tous.forEach { Minuteur(x, it) }
             Titre(if (tous.isEmpty()) "Lancer un minuteur" else "Lancer un autre minuteur")
             FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {

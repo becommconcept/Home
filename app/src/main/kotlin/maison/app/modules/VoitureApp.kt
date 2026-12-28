@@ -2,16 +2,14 @@ package maison.app.modules
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Contexte
@@ -56,7 +54,7 @@ object VoitureApp : ModuleApp {
     }
 
     @Composable
-    override fun Ecran(x: Contexte) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+    override fun Ecran(x: Contexte) = Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
         val e = etat(x)
         if (e == null) Vide("Reliez votre compte BMW dans les réglages de l’écran central.")
         else {

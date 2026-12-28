@@ -135,14 +135,14 @@ fun Coche(cochee: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modif
 @Composable
 fun Champ(
     valeur: String, change: (String) -> Unit, indication: String, modifier: Modifier = Modifier,
-    majuscules: KeyboardCapitalization = KeyboardCapitalization.Sentences, action: ImeAction = ImeAction.Done, secret: Boolean = false, valider: () -> Unit = {},
+    majuscules: KeyboardCapitalization = KeyboardCapitalization.Sentences, action: ImeAction = ImeAction.Done, secret: Boolean = false, chiffres: Boolean = false, valider: () -> Unit = {},
 ) {
     val forme = RoundedCornerShape(d(44, 25))
     BasicTextField(
         valeur, change, modifier.semantics { contentDescription = indication },
         textStyle = TextStyle(color = c.encre, fontSize = t(34, 17), fontFamily = Manrope, fontWeight = FontWeight(600)),
         singleLine = true, cursorBrush = SolidColor(c.info),
-        keyboardOptions = KeyboardOptions(capitalization = majuscules, imeAction = action, keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
+        keyboardOptions = KeyboardOptions(capitalization = majuscules, imeAction = action, keyboardType = if (secret) KeyboardType.Password else if (chiffres) KeyboardType.Number else KeyboardType.Text),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardActions = KeyboardActions { valider() },
     ) { champ ->

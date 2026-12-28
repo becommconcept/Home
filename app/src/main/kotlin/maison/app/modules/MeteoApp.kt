@@ -7,14 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +30,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Champ
@@ -93,7 +92,7 @@ object MeteoApp : ModuleApp {
     override fun Ecran(x: Contexte) {
         val lieu = Reglages.lieu(x.docs)
         val e = etat(x)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(24, 14))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(24, 14))) {
             if (lieu == null) { if (x.configure) ChoixLieu(x) else Vide("Un administrateur doit choisir la commune de la maison."); return@Column }
             if (e == null) { Vide("La météo de ${lieu.nom} arrive dès que l’écran central est relié à Internet."); return@Column }
             Row(horizontalArrangement = Arrangement.spacedBy(d(30, 16)), verticalAlignment = Alignment.CenterVertically) {

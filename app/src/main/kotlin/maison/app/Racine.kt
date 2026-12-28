@@ -1,5 +1,19 @@
 package maison.app
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
@@ -67,7 +81,6 @@ private fun Onglet.entree() = when (this) {
     Onglet.AGENDA -> Entree(name, "Agenda", R.drawable.ic_agenda)
     Onglet.TACHES -> Entree(name, "Tâches", R.drawable.ic_taches)
     Onglet.LOISIRS -> Entree(name, "Loisirs", R.drawable.ic_loisirs)
-    Onglet.JEUX -> Entree(name, "Jeux", R.drawable.ic_jeux)
 }
 
 @Composable
@@ -115,40 +128,130 @@ private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: Str
     // Page demandée en touchant une notification.
     LaunchedEffect(demande) { if (demande == ACCUEIL || modules.any { it.module.id == demande?.substringBefore('/') }) page = demande!! }
     LaunchedEffect(page) { vue(page) }
+    // Module à montrer dans sa rubrique, quand on vient de l'accueil ou d'une notification.
+    var ancre by rememberSaveable { mutableStateOf(demande?.takeIf { it == page }) }
+    LaunchedEffect(demande) { if (demande != null) ancre = demande }
+    // Toucher de nouveau une rubrique la ramène à son début et ferme ce qui y était ouvert.
+    var tour by rememberSaveable { mutableIntStateOf(0) }
     val module = modules.find { it.module.id == page.substringBefore('/') }
     val interieure = page.substringAfter('/', "").ifEmpty { null }
-    val retour = { page = if (module != null && interieure != null) module.module.id else module?.let { m -> m.module.onglet.name.takeIf { o -> plusieurs(modules, o) } } ?: ACCUEIL }
+    val rubrique = module?.let { m -> RUBRIQUES.first { m in it.modules } }
+    fun presents(r: Rubrique) = r.modules.filter { it in modules }
+    fun entree(r: Rubrique) = presents(r).let { l -> l.firstOrNull { !it.pleinEcran } ?: l.first() }.module.id
+    val retour = {
+        page = when {
+            module != null && interieure != null -> module.module.id
+            module?.pleinEcran == true -> entree(rubrique!!).takeIf { it != page } ?: ACCUEIL
+            else -> ACCUEIL
+        }
+        ancre = page
+    }
     BackHandler(page != ACCUEIL) { retour() }
     if (page == REGLAGES) return reglages { page = ACCUEIL }
-    val dedans = Interieure(interieure, retour, lien == Lien.CONNECTE) { page = "${module?.module?.id}/$it" }
-    if (module?.pleinEcran == true) return CompositionLocalProvider(LocalInterieure provides dedans) { module.Ecran(x) }
+    fun dedans(m: ModuleApp, id: String?) = Interieure(id, retour, lien == Lien.CONNECTE) { page = "${m.module.id}/$it" }
+    if (module?.pleinEcran == true) return CompositionLocalProvider(LocalInterieure provides dedans(module, interieure)) { module.Ecran(x) }
 
-    val onglet = module?.module?.onglet?.name ?: page
     Column(Modifier.fillMaxSize().background(c.fond).navigationBarsPadding().imePadding()) {
         val marge = Modifier.weight(1f).fillMaxWidth().padding(horizontal = d(48, 20)).padding(top = d(28, 16))
+        val voisines = RUBRIQUES.filter { it.onglet == rubrique?.onglet && presents(it).isNotEmpty() }
         when {
-            module != null -> {
+            module == null || rubrique == null -> Accueil(x, modules, lien) { page = it; ancre = it }
+            interieure != null -> {
                 Entete(module.titre(x, interieure), retour = retour)
                 Hors(lien)
-                Column(marge) { CompositionLocalProvider(LocalInterieure provides dedans) { module.Ecran(x) } }
+                Column(marge) { CompositionLocalProvider(LocalInterieure provides dedans(module, interieure)) { module.Ecran(x) } }
             }
-            page == ACCUEIL -> Accueil(x, modules, lien) { page = it }
             else -> {
-                Entete(Onglet.valueOf(page).entree().nom)
+                val pile = remember(rubrique, tour) { Pile() }
+                val section = rubrique.onglet.entree().nom
+                Entete(pile.seul?.let { id -> modules.find { it.module.id == id }?.module?.nom } ?: rubrique.nom, section.takeIf { it != rubrique.nom })
                 Hors(lien)
-                Column(marge.verticalScroll(rememberScrollState())) { Tuiles(x, modules.filter { it.module.onglet.name == page }) { page = it } }
+                key(rubrique, tour) { PageRubrique(x, presents(rubrique), pile, ancre, marge, { page = it }) { dedans(it, null) } }
             }
         }
+        if (voisines.size > 1) SousMenu(voisines, rubrique) { page = entree(it); ancre = null; tour++ }
         val entrees = listOf(Entree(ACCUEIL, "Accueil", R.drawable.ic_maison)) +
             Onglet.entries.filter { o -> modules.any { it.module.onglet == o } }.map { it.entree() }
-        Barre(entrees, onglet) { id ->
-            // Un onglet qui ne contient qu'un module l'ouvre directement.
-            page = modules.filter { it.module.onglet.name == id }.singleOrNull()?.module?.id ?: id
+        Barre(entrees, rubrique?.onglet?.name ?: page) { id ->
+            page = RUBRIQUES.firstOrNull { it.onglet.name == id && presents(it).isNotEmpty() }?.let { entree(it) } ?: ACCUEIL
+            ancre = null; tour++
         }
     }
 }
 
-private fun plusieurs(modules: List<ModuleApp>, onglet: String) = modules.count { it.module.onglet.name == onglet } > 1
+/** Tout le contenu d'une rubrique, à faire défiler d'un seul geste. Seul dans sa rubrique, un module garde toute la page. */
+@Composable
+private fun PageRubrique(x: Contexte, modules: List<ModuleApp>, pile: Pile, ancre: String?, marge: Modifier, ouvrir: (String) -> Unit, dedans: (ModuleApp) -> Interieure) {
+    modules.singleOrNull()?.let { m -> return Column(marge) { CompositionLocalProvider(LocalInterieure provides dedans(m)) { m.Ecran(x) } } }
+    val positions = remember { mutableStateMapOf<String, Int>() }
+    LaunchedEffect(ancre) {
+        if (ancre != null && modules.drop(1).any { it.module.id == ancre }) pile.defilement.scrollTo(snapshotFlow { positions[ancre] }.filterNotNull().first())
+    }
+    LaunchedEffect(pile.seul) { if (pile.seul != null) pile.defilement.scrollTo(0) else pile.reprendre() }
+    BoxWithConstraints(marge) {
+        val hauteur = maxHeight * .78f // La suite dépasse en bas : on voit qu’il y en a une.
+        Column(Modifier.fillMaxSize().verticalScroll(pile.defilement)) {
+            modules.forEachIndexed { i, m ->
+                val id = m.module.id
+                if (pile.seul == null || pile.seul == id) key(id) {
+                    Column(Modifier.fillMaxWidth().onGloballyPositioned { positions[id] = it.positionInParent().y.toInt() }) {
+                        if (pile.seul == null) {
+                            if (i > 0) Espace(34, 20)
+                            if (!m.pleinEcran) { Titre(m.module.nom); Espace(20, 12) }
+                        }
+                        when {
+                            m.pleinEcran -> Tuiles(x, listOf(m), ouvrir, 1)
+                            m.hauteurFixe(x) -> Column(Modifier.height(hauteur)) { CompositionLocalProvider(LocalInterieure provides dedans(m)) { m.Ecran(x) } }
+                            else -> CompositionLocalProvider(LocalInterieure provides dedans(m), LocalPlace provides Place(pile, id)) { m.Ecran(x) }
+                        }
+                    }
+                }
+            }
+            Espace(24, 14)
+        }
+    }
+}
+
+/** Page où plusieurs modules se suivent. `seul` : module qui a ouvert une partie ou une saisie et cache les autres. */
+class Pile {
+    val defilement = ScrollState(0)
+    var seul by mutableStateOf<String?>(null)
+        private set
+    private var avant = 0
+    fun isoler(id: String) { if (seul == null) avant = defilement.value; seul = id }
+    fun rendre(id: String) { if (seul == id) seul = null }
+    /** Revient là où la page était avant d'isoler un module. */
+    suspend fun reprendre() { if (avant > 0) { val y = avant; avant = 0; withTimeoutOrNull(500) { snapshotFlow { defilement.maxValue }.first { it >= y } }; defilement.scrollTo(y) } }
+}
+data class Place(val pile: Pile, val id: String)
+/** Nul quand le module a toute la page pour lui. */
+val LocalPlace = compositionLocalOf<Place?> { null }
+
+/** Fait défiler le module, sauf si la page qu'il partage défile déjà. */
+@Composable
+fun Modifier.defile(): Modifier = if (LocalPlace.current != null) fillMaxWidth() else fillMaxSize().verticalScroll(rememberScrollState())
+
+/** À appeler par une saisie ou une partie ouverte sur place : les autres modules de la page se cachent. */
+@Composable
+fun SeulEnPage() {
+    val place = LocalPlace.current ?: return
+    DisposableEffect(place) { place.pile.isoler(place.id); onDispose { place.pile.rendre(place.id) } }
+}
+
+/** Rubriques de la section ouverte, juste au-dessus de la barre des sections. */
+@Composable
+private fun SousMenu(rubriques: List<Rubrique>, choisie: Rubrique?, ouvrir: (Rubrique) -> Unit) = Box(Modifier.fillMaxWidth().padding(horizontal = d(40, 14)), Alignment.BottomCenter) {
+    Box(Modifier.fillMaxWidth().height(d(3, 2)).background(c.trait))
+    Row(Modifier.fillMaxWidth()) {
+        rubriques.forEach { r ->
+            val actif = r == choisie
+            Column(Modifier.weight(r.nom.length + 4f).heightIn(min = d(96, 50)).selectable(actif, role = RoleAcces.Tab) { ouvrir(r) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.heightIn(min = d(88, 46)), Alignment.Center) { Texte(r.nom, t(32, 15), graisse = if (actif) 800 else 600, couleur = if (actif) c.encre else c.discret, lignes = 1) }
+                Box(Modifier.fillMaxWidth().height(d(8, 4)).background(if (actif) c.fort else Color.Transparent))
+            }
+        }
+    }
+}
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, modules: List<ModuleApp>, lien: Lien, ouvrir: (String) -> Unit) {
@@ -168,7 +271,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
         val carte = duMoment(x, modules, moment)
         carte?.second?.let { it(ouvrir); Espace(24, 12) }
         val (pleins, vides) = modules.filter { it.module.id !in carte?.first.orEmpty() }.partition { it.accueil(x) }
-        if (pleins.isNotEmpty() || modules.isEmpty()) Tuiles(x, moment.ordonner(pleins), ouvrir)
+        if (pleins.isNotEmpty() || modules.isEmpty()) Tuiles(x, moment.ordonner(pleins).sortedByDescending { it.prioritaire(x) }, ouvrir)
         if (vides.isNotEmpty()) { if (pleins.isNotEmpty() || carte != null) Espace(30, 16); Raccourcis(vides, ouvrir) }
         Espace(24, 14)
     }
@@ -195,14 +298,14 @@ private fun Raccourcis(modules: List<ModuleApp>, ouvrir: (String) -> Unit) {
 
 /** Deux colonnes sur l'écran central, une seule sur un téléphone. */
 @Composable
-private fun Tuiles(x: Contexte, modules: List<ModuleApp>, ouvrir: (String) -> Unit) =
+private fun Tuiles(x: Contexte, modules: List<ModuleApp>, ouvrir: (String) -> Unit, colonnes: Int = if (grand) 2 else 1) =
     Column(verticalArrangement = Arrangement.spacedBy(d(24, 12))) {
         if (modules.isEmpty()) Vide("Aucun module actif. Activez-les dans les réglages.")
-        modules.chunked(if (grand) 2 else 1).forEach { rang ->
+        modules.chunked(colonnes).forEach { rang ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(d(24, 12))) {
                 rang.forEach { m ->
                     val (titre, note) = m.resume(x)
-                    Carte(Modifier.weight(1f).fillMaxHeight().heightIn(min = d(250, 0)), { ouvrir(m.module.id) }) {
+                    Carte(Modifier.weight(1f).fillMaxHeight().heightIn(min = if (colonnes > 1) d(250, 0) else 0.dp), { ouvrir(m.module.id) }) {
                         Row(horizontalArrangement = Arrangement.spacedBy(d(14, 8)), verticalAlignment = Alignment.CenterVertically) {
                             Icone(m.icone, d(38, 21), couleur = c.discret)
                             Note(m.module.nom)
@@ -212,7 +315,7 @@ private fun Tuiles(x: Contexte, modules: List<ModuleApp>, ouvrir: (String) -> Un
                         Texte(note, t(28, 14), couleur = c.discret, lignes = 2)
                     }
                 }
-                if (grand && rang.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                if (rang.size < colonnes) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             }
         }
     }

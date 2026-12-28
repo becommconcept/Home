@@ -2,12 +2,10 @@ package maison.app.modules
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Contexte
@@ -58,7 +56,7 @@ object TondeuseApp : ModuleApp {
     override fun resume(x: Contexte): Pair<String, String> = etat(x)?.let { e -> "Tondeuse : ${titre(e).lowercase()}" to (e.texte("panne").ifEmpty { detail(e) }.replaceFirstChar { it.uppercase() }.ifEmpty { e.texte("nom") }) } ?: ("Tondeuse Stiga" to "À relier dans les réglages")
 
     @Composable
-    override fun Ecran(x: Contexte) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+    override fun Ecran(x: Contexte) = Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
         val e = etat(x) ?: return@Column Vide("La tondeuse n’a pas encore donné son état. Reliez votre compte Stiga dans les réglages de l’écran central : la raison y est écrite si la liaison échoue.")
         val attente = Commandes.enCours(x.docs, ServiceTondeuse.ID).isNotEmpty()
         fun demander(action: String) { Commandes.envoyer(x.noeud, ServiceTondeuse.ID, action, null, System.currentTimeMillis()) }

@@ -8,18 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Carte
@@ -56,7 +54,7 @@ object AppelsApp : ModuleApp {
         val contexte = LocalContext.current
         val app = contexte.applicationContext as? Maison
         fun appeler(qui: List<String>, video: Boolean) { app?.telephonie?.lancer(qui, video) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(18, 10))) {
             if (app != null && !Telephonie.pleinEcran(contexte)) Carte(Modifier.fillMaxWidth()) {
                 Corps("Autorisez l’affichage plein écran pour voir les appels quand cet appareil est verrouillé.")
                 Espace(16, 10)

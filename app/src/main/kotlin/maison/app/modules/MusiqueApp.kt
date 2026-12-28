@@ -8,14 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Carte
@@ -74,7 +72,7 @@ object MusiqueApp : ModuleApp {
     override fun Ecran(x: Contexte) {
         val e = Musique.etat(x.docs)
         fun demander(action: String, valeur: Int? = null, texte: String? = null) { Musique.demander(x.noeud, action, System.currentTimeMillis(), valeur, texte) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(24, 14))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(24, 14))) {
             when {
                 e == null -> Vide("L’écran central n’a pas encore partagé sa musique. Mettez aussi son application à jour.")
                 !e.acces -> Autorisation(x)

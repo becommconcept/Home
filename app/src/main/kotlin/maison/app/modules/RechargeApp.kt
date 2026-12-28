@@ -4,10 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +15,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Contexte
@@ -80,7 +78,7 @@ object RechargeApp : ModuleApp {
     override fun Ecran(x: Contexte) {
         val e = etat(x)
         var horloge by rememberSaveable { mutableStateOf(false) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             if (e == null) return@Column Vide("Reliez votre compte Ohme dans les réglages de l’écran central.")
             val attente = Commandes.enCours(x.docs, ServiceOhme.ID).isNotEmpty()
             fun demander(action: String, valeur: Int? = null) { Commandes.envoyer(x.noeud, ServiceOhme.ID, action, valeur, System.currentTimeMillis()) }

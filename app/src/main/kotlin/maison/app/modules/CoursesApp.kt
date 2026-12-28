@@ -1,5 +1,8 @@
 package maison.app.modules
 
+import androidx.compose.runtime.key
+import maison.socle.Doc
+import maison.app.LocalPlace
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,17 +60,18 @@ object CoursesApp : ModuleApp {
             if (saisie.isNotBlank()) x.noeud.ecrire("article", champs = arrayOf("nom" to saisie.trim()))
             saisie = ""
         }
-        Column(Modifier.fillMaxSize(), Arrangement.spacedBy(d(20, 12))) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                if (articles.isEmpty()) item { Vide("La liste est vide. Ajoutez un article ci-dessous.") }
-                items(articles, key = { it.id }) { a ->
-                    val fait = a.oui("fait")
-                    Trait()
-                    Coche(fait, { x.noeud.ecrire("article", a.id, "fait" to it) }, Modifier.fillMaxWidth()) {
-                        Corps(a.texte("nom"), couleur = if (fait) c.discret else c.encre)
-                    }
-                }
+        @Composable fun Article(a: Doc) {
+            val fait = a.oui("fait")
+            Trait()
+            Coche(fait, { x.noeud.ecrire("article", a.id, "fait" to it) }, Modifier.fillMaxWidth()) {
+                Corps(a.texte("nom"), couleur = if (fait) c.discret else c.encre)
             }
+        }
+        val empile = LocalPlace.current != null
+        Column(if (empile) Modifier.fillMaxWidth() else Modifier.fillMaxSize(), Arrangement.spacedBy(d(20, 12))) {
+            if (articles.isEmpty()) Vide("La liste est vide. Ajoutez un article ci-dessous.")
+            if (empile) Column { articles.forEach { key(it.id) { Article(it) } } }
+            else LazyColumn(Modifier.weight(1f).fillMaxWidth()) { items(articles, key = { it.id }) { Article(it) } }
             val coches = articles.filter { it.oui("fait") }
             if (coches.isNotEmpty()) Bouton(
                 if (coches.size == 1) "Retirer l’article coché" else "Retirer les ${coches.size} articles cochés", Modifier.fillMaxWidth(),

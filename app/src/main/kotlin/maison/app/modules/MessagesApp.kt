@@ -66,6 +66,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Carte
@@ -141,6 +142,8 @@ object MessagesApp : ModuleApp {
         return texte(m) to "${auteur(x, m)}${if (m.a(ENTRE)) ", en privé" else ""}, ${date(m.nombre("quand"), x.aujourdhui)}"
     }
 
+    override fun hauteurFixe(x: Contexte) = x.moi == null
+
     @Composable
     override fun Ecran(x: Contexte) {
         val page = LocalInterieure.current
@@ -152,7 +155,7 @@ object MessagesApp : ModuleApp {
     }
 
     @Composable
-    private fun Conversations(x: Contexte, ouvrir: (String) -> Unit) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
+    private fun Conversations(x: Contexte, ouvrir: (String) -> Unit) = Column(Modifier.defile(), Arrangement.spacedBy(d(18, 10))) {
         val app = LocalContext.current.applicationContext as? Maison
         val nonLus by remember { app?.avis?.nonLus ?: MutableStateFlow(emptyMap()) }.collectAsState()
         (listOf(Conversation.FAMILLE) + x.profils.map { it.id }.filter { it != x.moi }).forEach { avec ->
@@ -487,7 +490,7 @@ object MessagesApp : ModuleApp {
         val fins = listOf("Sans limite" to null, "Dans 1 heure" to maintenant.plusHours(1), "Ce soir, 21:00" to soir, "Demain soir, 21:00" to soir.plusDays(1))
         val pret = question.isNotBlank() && choix.map { it.trim() }.filter { it.isNotEmpty() }.distinct().size >= 2
         val espace = Arrangement.spacedBy(d(12, 8))
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             Titre("Nouveau sondage")
             Champ(question, { question = it }, "Votre question", Modifier.fillMaxWidth(), action = ImeAction.Next)
             choix.forEachIndexed { i, v ->

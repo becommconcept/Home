@@ -6,13 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,6 +24,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Champ
@@ -64,7 +62,7 @@ object MenuApp : ModuleApp {
         var semaine by rememberSaveable { mutableIntStateOf(0) }
         var ouvert by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
         val lundi = x.aujourdhui.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(semaine.toLong())
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             Row(horizontalArrangement = Arrangement.spacedBy(d(12, 8))) {
                 Bouton("Cette semaine", Modifier.weight(1f), fort = semaine == 0) { semaine = 0 }
                 Bouton("La suivante", Modifier.weight(1f), fort = semaine == 1) { semaine = 1 }

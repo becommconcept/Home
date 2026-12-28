@@ -73,7 +73,7 @@ import maison.socle.Telephone
 
 /** Bataille navale « Mer commune » : la liste des parties, puis le plateau sur l'écran central ou le poste de tir sur un téléphone. */
 object NavalApp : ModuleApp {
-    override val module = Module("naval", "Bataille navale", Onglet.JEUX, Naval.TYPES)
+    override val module = Module("naval", "Bataille navale", Onglet.LOISIRS, Naval.TYPES)
     override val icone = R.drawable.ic_naval
     override val pleinEcran = true
 

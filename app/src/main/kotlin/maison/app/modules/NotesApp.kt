@@ -1,16 +1,14 @@
 package maison.app.modules
 
+import maison.app.SeulEnPage
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.delay
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.Carte
 import maison.app.Champ
@@ -73,7 +72,7 @@ object NotesApp : ModuleApp {
         val notes = Notes.visibles(x.docs, x.moi)
         val note = notes.find { it.id == ouverte }
         if (note != null) return Editeur(x, note) { ouverte = null }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             Bouton("Nouvelle note", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_plus) {
                 val pour = if (x.moi == null) listOf(Notes.TOUS) else emptyList()
                 ouverte = x.noeud.ecrire(Notes.TYPE, nouvelId(), "auteur" to x.moi, "pour" to pour, "quand" to System.currentTimeMillis())
@@ -119,11 +118,12 @@ object NotesApp : ModuleApp {
         val sortie by rememberUpdatedState(::garder)
         DisposableEffect(n.id) { onDispose { sortie() } }
         BackHandler(onBack = ::finir)
+        SeulEnPage()
 
         val mienne = n.texte("auteur") == x.moi.orEmpty()
         val pour = n.liste("pour")
         val espace = Arrangement.spacedBy(d(12, 8))
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             Champ(titre, { titre = it }, "Titre", Modifier.fillMaxWidth(), action = ImeAction.Next)
             Carte(Modifier.fillMaxWidth()) { ChampLong(texte, { texte = it }, "Écrire la note", Modifier.fillMaxWidth().heightIn(min = d(420, 200))) }
             if (mienne) {

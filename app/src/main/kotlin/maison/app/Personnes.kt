@@ -108,7 +108,7 @@ fun Personnes(x: Contexte, retirer: (String, String) -> Unit) = Section("Personn
 
 @Composable
 fun ReserveAdmins(x: Contexte, retour: () -> Unit, ouvrir: () -> Unit) = Column(Modifier.fillMaxSize().background(c.fond).verticalScroll(rememberScrollState())) {
-    Entete("Réglages", "Réservés aux administrateurs", retour)
+    Entete("Réglages", "Réservés aux administrateurs", retour) { VersionApp() }
     Column(Modifier.padding(d(48, 20)), Arrangement.spacedBy(d(20, 12))) {
         Titre("Qui êtes-vous ?")
         Profils.admins(x.docs).forEach { p ->

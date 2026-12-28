@@ -1,9 +1,6 @@
 package maison.app.modules
 
-import android.Manifest
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -49,6 +46,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Calendrier
@@ -257,14 +255,10 @@ object AgendaApp : ModuleApp {
         var retirer by rememberSaveable { mutableStateOf(false) }
         val agenda = (LocalContext.current.applicationContext as? Maison)?.agenda?.takeIf { x.role == Role.TELEPHONE }
         val google = remember { if (e == null) agenda?.ecriture() else null }
-        var dansGoogle by rememberSaveable { mutableStateOf(true) }
-        var echec by remember { mutableStateOf(false) }
-        var suite by remember { mutableStateOf({}) }
-        val accord = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) suite() else echec = true }
         val date = LocalDate.parse(jour)
         val espace = Arrangement.spacedBy(d(12, 8))
         fun ms(d: LocalDate, m: Int) = d.atTime(m / 60, m % 60).atZone(zone).toInstant().toEpochMilli()
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(20, 12))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             Titre(if (e == null) "Nouveau rendez-vous" else "Modifier le rendez-vous")
             Champ(titre, { titre = it }, "Titre", Modifier.fillMaxWidth(), action = ImeAction.Next)
             Bouton(JOUR_LONG.format(date).replaceFirstChar { it.uppercase() }, Modifier.fillMaxWidth(), icone = R.drawable.ic_agenda) { choix = 1 }
@@ -277,15 +271,19 @@ object AgendaApp : ModuleApp {
             Champ(lieu, { lieu = it }, "Lieu", Modifier.fillMaxWidth())
             Titre("Pour qui ?")
             ChoixPersonnes(x, qui, "Toute la maison") { qui = it }
-            if (google != null && qui == listOf(x.moi)) Coche(dansGoogle, { dansGoogle = it }, Modifier.fillMaxWidth()) { Corps("Dans mon agenda Google"); Note(google.compte) }
-            if (echec) Note("L’agenda Google n’a pas accepté ce rendez-vous. Décochez la case pour le garder dans Maison.")
+            val personnes = x.profils.filter { qui.isEmpty() || it.id in qui }
+            val (relies, sans) = personnes.partition { Agendas.relie(x.docs, it.id) || google != null && it.id == x.moi }
+            if (relies.isNotEmpty()) Note("Ajouté aussi à l’agenda Google de ${relies.joinToString { it.texte("nom") }}.")
+            if (sans.isNotEmpty()) Note("Dans Maison seulement pour ${sans.joinToString { it.texte("nom") }} : agenda Google pas encore relié sur son téléphone.")
             Row(horizontalArrangement = espace) {
                 Bouton("Annuler", Modifier.weight(1f), clic = fermer)
                 Bouton("Garder", Modifier.weight(1f), fort = true, actif = titre.isNotBlank()) {
                     val a = if (entier) ms(date, 0) else ms(date, debut)
                     val b = if (entier) ms(date.plusDays(1), 0) else ms(if (fin <= debut) date.plusDays(1) else date, fin)
-                    fun garder() { if (google != null && dansGoogle && qui == listOf(x.moi)) { if (agenda!!.ajouter(google.id, titre, a, b, entier, lieu)) fermer() else echec = true } else { Agendas.creer(x.noeud, e?.id, titre, a, b, entier, lieu, qui); fermer() } }
-                    if (google != null && dansGoogle && qui == listOf(x.moi) && !agenda!!.permisEcrire()) { suite = ::garder; accord.launch(Manifest.permission.WRITE_CALENDAR) } else garder()
+                    // Un rendez-vous pour soi seul va droit dans Google, où il reste modifiable. Les autres passent par Maison, et chaque téléphone les reporte.
+                    val direct = google != null && qui == listOf(x.moi) && agenda!!.permisEcrire() && agenda.ajouter(google.id, titre, a, b, entier, lieu)
+                    if (!direct) Agendas.creer(x.noeud, e?.id, titre, a, b, entier, lieu, qui)
+                    fermer()
                 }
             }
             e?.id?.let { Bouton("Retirer ce rendez-vous", Modifier.fillMaxWidth(), icone = R.drawable.ic_corbeille) { retirer = true } }

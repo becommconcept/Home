@@ -5,10 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,6 +18,7 @@ import androidx.compose.ui.Modifier
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Calendrier
@@ -65,7 +63,7 @@ object PresenceApp : ModuleApp {
     override fun Ecran(x: Contexte) {
         // Un enfant consulte le calendrier sans le changer.
         val modifie = x.moi?.let(x::profil)?.oui("enfant") != true
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(18, 10))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(18, 10))) {
             when {
                 enfants(x).isEmpty() -> QuiSontLesEnfants(x)
                 !Presences.reglee(x.docs) -> if (modifie) Premiere(x) else Vide("Le calendrier n’est pas encore réglé.")

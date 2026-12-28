@@ -1,5 +1,14 @@
 package maison.app
 
+import maison.socle.Cle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
@@ -55,7 +64,16 @@ class AgendaTelephone(private val app: Context, private val noeud: () -> Noeud?,
         actualiser()
     }
 
-    fun oublier() = prefs.edit().clear().apply()
+    fun oublier() { suivi?.cancel(); prefs.edit().clear().apply() }
+
+    private var suivi: Job? = null
+    /** Reporte les rendez-vous de Maison dans l'agenda Google dès qu'ils changent, d'où qu'ils viennent. */
+    fun suivre(n: Noeud) {
+        suivi?.cancel()
+        suivi = CoroutineScope(Dispatchers.Default).launch {
+            n.docs.map { docs -> docs.values.filter { it.type == Agendas.COMMUN }.toSet() }.distinctUntilChanged().collectLatest { delay(500); actualiser() }
+        }
+    }
 
     fun agendas(): List<Agenda> = if (!permis()) emptyList() else runCatching {
         app.contentResolver.query(Calendars.CONTENT_URI, arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.CALENDAR_ACCESS_LEVEL, Calendars.OWNER_ACCOUNT), null, null, null)?.use { q ->
@@ -68,14 +86,61 @@ class AgendaTelephone(private val app: Context, private val noeud: () -> Noeud?,
     fun permisEcrire() = ContextCompat.checkSelfPermission(app, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     /** Écrit dans l'agenda du téléphone ; Android l'envoie ensuite à Google. Faux si l'écriture n'a pas été possible. */
-    fun ajouter(agenda: Long, titre: String, debut: Long, fin: Long, entier: Boolean, lieu: String, zone: ZoneId = ZoneId.systemDefault()): Boolean = runCatching {
-        // Android note les journées entières à minuit en temps universel.
-        fun ms(t: Long) = if (entier) Instant.ofEpochMilli(t).atZone(zone).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() else t
-        app.contentResolver.insert(Events.CONTENT_URI, ContentValues().apply {
-            put(Events.CALENDAR_ID, agenda); put(Events.TITLE, titre.trim()); put(Events.EVENT_LOCATION, lieu.trim())
-            put(Events.DTSTART, ms(debut)); put(Events.DTEND, ms(fin)); put(Events.ALL_DAY, if (entier) 1 else 0); put(Events.EVENT_TIMEZONE, if (entier) "UTC" else zone.id)
-        }) != null
-    }.getOrDefault(false).also { if (it) actualiser() }
+    fun ajouter(agenda: Long, titre: String, debut: Long, fin: Long, entier: Boolean, lieu: String, zone: ZoneId = ZoneId.systemDefault()): Boolean =
+        inserer(agenda, Agendas.Evenement(titre, debut, fin, entier, lieu), zone).also { if (it != null) actualiser() } != null
+
+    private fun inserer(agenda: Long, e: Agendas.Evenement, zone: ZoneId): Long? = runCatching {
+        app.contentResolver.insert(Events.CONTENT_URI, valeurs(e, zone).apply { put(Events.CALENDAR_ID, agenda) })?.let(ContentUris::parseId)
+    }.getOrNull()
+
+    /** Android note les journées entières à minuit en temps universel. */
+    private fun ms(t: Long, entier: Boolean, zone: ZoneId) = if (entier) Instant.ofEpochMilli(t).atZone(zone).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() else t
+
+    private fun valeurs(e: Agendas.Evenement, zone: ZoneId) = ContentValues().apply {
+        put(Events.TITLE, e.titre.trim()); put(Events.EVENT_LOCATION, e.lieu.trim())
+        put(Events.DTSTART, ms(e.debut, e.entier, zone)); put(Events.DTEND, ms(e.fin, e.entier, zone))
+        put(Events.ALL_DAY, if (e.entier) 1 else 0); put(Events.EVENT_TIMEZONE, if (e.entier) "UTC" else zone.id)
+    }
+
+    /**
+     * Rendez-vous de Maison déjà reportés dans Google pour une personne : identifiant de Maison, puis numéro dans l'agenda du téléphone et contenu reporté.
+     * Un numéro négatif désigne un rendez-vous que la personne avait déjà noté elle-même : il est tenu à jour, jamais effacé.
+     */
+    private fun reports(profil: String) = "report/$profil/".let { debut ->
+        prefs.all.filterKeys { it.startsWith(debut) }.map { (k, v) -> k.removePrefix(debut) to ("$v".substringBefore('|').toLong() to "$v".substringAfter('|')) }.toMap()
+    }
+
+    /** Met l'agenda Google de cette personne d'accord avec les rendez-vous de Maison qui la concernent, ou qui concernent toute la maison. */
+    private fun reporter(n: Noeud, profil: String, zone: ZoneId, maintenant: Long) {
+        if (!permis() || !permisEcrire()) return
+        val docs = n.docs.value
+        val miens = Agendas.communs(Agendas.tous(docs)).filter { Agendas.concerne(it, profil) }.associateBy { it.id!! }
+        val faits = reports(profil)
+        fun noter(id: String, numero: Long, contenu: String) = prefs.edit().putString("report/$profil/$id", "$numero|$contenu").apply()
+        faits.forEach { (id, fait) ->
+            // Une donnée absente n'est peut-être pas encore arrivée : seul un vrai retrait efface dans Google.
+            if (id in miens || Cle(Agendas.COMMUN, id) !in docs) return@forEach
+            val efface = fait.first < 0 || runCatching { app.contentResolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, fait.first), null, null) }.isSuccess
+            if (efface) prefs.edit().remove("report/$profil/$id").apply()
+        }
+        val cible = ecriture() ?: return
+        miens.forEach { (id, e) ->
+            val contenu = listOf(e.debut, e.fin, e.entier, e.titre.trim(), e.lieu.trim()).joinToString("|")
+            val fait = faits[id]
+            if (fait == null) {
+                if (e.fin <= maintenant) return@forEach
+                (dejaNote(cible.id, e, zone)?.let { -it } ?: inserer(cible.id, e, zone))?.let { noter(id, it, contenu) }
+            } else if (fait.second != contenu && runCatching { app.contentResolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, Math.abs(fait.first)), valeurs(e, zone), null, null) }.isSuccess) noter(id, fait.first, contenu)
+        }
+    }
+
+    /** Même titre au même moment : la personne l'avait déjà dans son agenda. */
+    private fun dejaNote(agenda: Long, e: Agendas.Evenement, zone: ZoneId): Long? = runCatching {
+        app.contentResolver.query(
+            Events.CONTENT_URI, arrayOf(Events._ID, Events.TITLE), "${Events.CALENDAR_ID} = ? AND ${Events.DTSTART} = ? AND ${Events.DELETED} = 0",
+            arrayOf("$agenda", "${ms(e.debut, e.entier, zone)}"), null,
+        )?.use { q -> generateSequence { if (q.moveToNext()) q.getLong(0) to q.getString(1).orEmpty() else null }.firstOrNull { it.second.trim().equals(e.titre.trim(), true) }?.first }
+    }.getOrNull()
 
     /** Ouvre l'application d'agenda au bon jour : c'est là que se modifie un rendez-vous personnel. */
     fun ouvrir(c: Context, quand: Long) = runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").also { ContentUris.appendId(it, quand) }.build()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
@@ -90,6 +155,8 @@ class AgendaTelephone(private val app: Context, private val noeud: () -> Noeud?,
     internal fun partager(zone: ZoneId, maintenant: Long) {
         val n = noeud() ?: return
         val profil = moi() ?: return
+        reporter(n, profil, zone, maintenant)
+        Agendas.relier(n, profil, permisEcrire() && ecriture() != null)
         val evenements = if (choisis.isEmpty() || !permis()) emptyList() else lire(zone, maintenant) ?: return
         Agendas.partager(n, profil, evenements, cache)
     }
@@ -99,12 +166,14 @@ class AgendaTelephone(private val app: Context, private val noeud: () -> Noeud?,
         val debut = Instant.ofEpochMilli(maintenant).atZone(zone).toLocalDate()
         fun ms(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
         val uri = Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, ms(debut)); ContentUris.appendId(it, ms(debut.plusDays(Agendas.JOURS))) }.build()
-        val colonnes = arrayOf(Instances.CALENDAR_ID, Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.EVENT_LOCATION, Instances.STATUS, Instances.SELF_ATTENDEE_STATUS)
+        val colonnes = arrayOf(Instances.CALENDAR_ID, Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.EVENT_LOCATION, Instances.STATUS, Instances.SELF_ATTENDEE_STATUS, Instances.EVENT_ID)
         val voulus = choisis
+        // Ceux qui viennent de Maison y sont déjà.
+        val reportes = moi()?.let { p -> reports(p).values.map { Math.abs(it.first) }.toSet() }.orEmpty()
         return app.contentResolver.query(uri, colonnes, null, null, null)?.use { q ->
             buildList {
                 while (q.moveToNext()) {
-                    if (q.getLong(0) !in voulus || q.getInt(6) == Events.STATUS_CANCELED && !q.isNull(6) || q.getInt(7) == 2) continue // 2 : invitation refusée
+                    if (q.getLong(0) !in voulus || q.getInt(6) == Events.STATUS_CANCELED && !q.isNull(6) || q.getInt(7) == 2 || q.getLong(8) in reportes) continue // 2 : invitation refusée
                     val entier = q.getInt(4) == 1
                     // Android note les journées entières à minuit en temps universel.
                     fun jour(ms: Long) = if (entier) ms(Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).toLocalDate()) else ms
@@ -130,12 +199,12 @@ class AgendaTelephone(private val app: Context, private val noeud: () -> Noeud?,
 fun ReglagesAgenda(x: Contexte, fermer: () -> Unit) {
     val agenda = (LocalContext.current.applicationContext as? Maison)?.agenda ?: return
     BackHandler(onBack = fermer)
-    var permis by remember { mutableStateOf(agenda.permis()) }
+    var permis by remember { mutableStateOf(agenda.permis() && agenda.permisEcrire()) }
     var refuse by remember { mutableStateOf(false) }
-    val accord = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permis = agenda.permis(); refuse = !permis }
+    val accord = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permis = agenda.permis() && agenda.permisEcrire(); refuse = !permis }
     if (!permis) Column(verticalArrangement = Arrangement.spacedBy(d(20, 12))) {
         Titre("Relier mon agenda Google")
-        Corps("L’application lit l’agenda Google déjà présent sur ce téléphone, sans autre mot de passe. Vous choisirez ensuite quels agendas la maison peut voir. Rien n’est partagé avant votre choix.", graisse = 500)
+        Corps("L’application lit l’agenda Google déjà présent sur ce téléphone, sans autre mot de passe. Vous choisirez ensuite quels agendas la maison peut voir. Rien n’est partagé avant votre choix. Ensuite, les rendez-vous notés dans Maison pour vous ou pour toute la maison s’ajoutent d’eux-mêmes à votre agenda Google.", graisse = 500)
         if (refuse) Note("Android a refusé l’accès. Vous pouvez l’autoriser dans les réglages du téléphone : Applications, Maison, Autorisations, Agenda.")
         Bouton("Autoriser l’accès à l’agenda", Modifier.fillMaxWidth(), fort = true) { accord.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)) }
         Bouton("Retour", Modifier.fillMaxWidth(), clic = fermer)

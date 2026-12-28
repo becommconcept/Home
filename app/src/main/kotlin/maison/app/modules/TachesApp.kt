@@ -5,10 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,6 +17,7 @@ import androidx.compose.ui.Modifier
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
+import maison.app.defile
 import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Champ
@@ -72,7 +70,7 @@ object TachesApp : ModuleApp {
     @Composable
     override fun Ecran(x: Contexte) {
         var ajout by rememberSaveable { mutableStateOf(false) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.defile()) {
             Titre("Aujourd’hui")
             Espace(12, 6)
             val jour = Taches.du(x.docs, x.aujourdhui)
