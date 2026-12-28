@@ -1,30 +1,47 @@
 package maison.app.modules
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import maison.app.defile
 import maison.app.Bouton
-import maison.app.BoutonRond
+import maison.app.Calendrier
 import maison.app.Champ
 import maison.app.Coche
+import maison.app.Confirmer
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Espace
+import maison.app.Horloge
+import maison.app.LocalInterieure
 import maison.app.ModuleApp
 import maison.app.Note
 import maison.app.R
@@ -33,43 +50,74 @@ import maison.app.Trait
 import maison.app.Vide
 import maison.app.c
 import maison.app.d
-import maison.regles.Presences
+import maison.regles.Arrivees
 import maison.regles.Taches
+import maison.socle.Cle
+import maison.socle.Doc
 import maison.socle.Module
 import maison.socle.Onglet
 import maison.socle.deType
-import maison.socle.ecrire
 import maison.socle.supprimer
 
 fun nomJour(jour: Int): String =
     DayOfWeek.of(jour).getDisplayName(TextStyle.FULL, Locale.FRENCH).replaceFirstChar { it.uppercase() }
 
+/** Minutes écoulées depuis minuit. */
+val Contexte.minutes get() = Instant.ofEpochMilli(maintenant).atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute }
+
 object TachesApp : ModuleApp {
     override val module = Module("taches", "Tâches", Onglet.TACHES, setOf(Taches.TYPE))
     override val icone = R.drawable.ic_taches
+    private const val NOUVELLE = "nouvelle"
+    /** Au-delà, l'accueil n'annonce plus que leur nombre. */
+    private const val BANDEAUX = 3
+    private val COURT = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
     private fun qui(x: Contexte, id: String) = if (id.isEmpty()) "Pour tout le monde" else x.nom(id)
 
-    override fun accueil(x: Contexte) = Taches.du(x.docs, x.aujourdhui).any { !Taches.faite(it, x.aujourdhui) }
+    /** Tâches annoncées en haut de l'accueil : celles de la personne sur un téléphone, toutes sur l'écran central. */
+    fun annoncees(x: Contexte) = Taches.aFaire(x.docs, x.aujourdhui, x.minutes, x.moi)
+    /** Le reste se résume dans la tuile. */
+    private fun autres(x: Contexte) = annoncees(x).map { it.id }.toSet().let { a -> Taches.aFaire(x.docs, x.aujourdhui, x.minutes, null).filter { it.id !in a } }
+
+    override fun accueil(x: Contexte) = autres(x).isNotEmpty()
 
     override fun resume(x: Contexte): Pair<String, String> {
-        val jour = Taches.du(x.docs, x.aujourdhui)
-        val reste = jour.filter { !Taches.faite(it, x.aujourdhui) }
-        return when {
-            jour.isEmpty() -> "Aucune aujourd’hui" to "Voir la semaine"
-            reste.isEmpty() -> "Tout est fait" to if (jour.size == 1) "1 tâche aujourd’hui" else "${jour.size} tâches aujourd’hui"
-            else -> "${reste.size} à faire" to reste.joinToString { it.texte("nom") }
-        }
+        val reste = autres(x)
+        return if (reste.isEmpty()) "Rien d’autre à faire" to "Voir les tâches"
+        else "${reste.size} pour les autres" to reste.joinToString { "${it.texte("nom")} (${x.nom(it.texte("qui"))})" }
     }
 
-    override fun attente(x: Contexte) = Taches.du(x.docs, x.aujourdhui)
-        .filter { x.moi?.let(x::profil)?.let { p -> Presences.present(x.docs, p, x.aujourdhui) } != false }
-        .filter { !Taches.faite(it, x.aujourdhui) && it.texte("qui").let { qui -> qui.isEmpty() || qui == x.moi } }
-        .map { it.texte("nom") }
+    override fun titre(x: Contexte, interieure: String?) = if (interieure == NOUVELLE) "Nouvelle tâche" else if (interieure != null) "Modifier la tâche" else module.nom
+
+    /** Tâches à faire maintenant, à la même place que les problèmes d'appareil. */
+    @Composable
+    fun Bandeaux(x: Contexte, ouvrir: (String) -> Unit) {
+        val taches = annoncees(x)
+        var options by rememberSaveable { mutableStateOf<String?>(null) }
+        (if (taches.size > BANDEAUX + 1) taches.take(BANDEAUX) else taches).let { montrees ->
+            montrees.forEach { t -> Bandeau(x, t, { ouvrir(module.id) }) { options = t.id }; Espace(20, 12) }
+            if (montrees.size < taches.size) { Bouton("Et ${taches.size - montrees.size} autres tâches à faire", Modifier.fillMaxWidth(), icone = icone) { ouvrir(module.id) }; Espace(20, 12) }
+        }
+        Options(x, options, { options = null }) { ouvrir("${module.id}/$it") }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun Bandeau(x: Contexte, t: Doc, ouvrir: () -> Unit, options: () -> Unit) = Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(d(30, 16))).background(c.doux)
+            .combinedClickable(onClickLabel = "Voir les tâches", onLongClickLabel = "Modifier ou reporter", onLongClick = options, onClick = ouvrir).padding(d(28, 14)),
+        Arrangement.spacedBy(d(20, 10)), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) { Corps(t.texte("nom"), graisse = 700); Note(qui(x, t.texte("qui"))) }
+        Bouton("C’est fait", fort = true, icone = R.drawable.ic_coche) { Taches.faire(x.noeud, t.id, x.aujourdhui, true) }
+    }
 
     @Composable
     override fun Ecran(x: Contexte) {
-        var ajout by rememberSaveable { mutableStateOf(false) }
+        val ici = LocalInterieure.current
+        ici.id?.let { id -> return Edition(x, x.docs[Cle(Taches.TYPE, id)]?.takeIf { !it.supprime }, id == NOUVELLE, ici.retour) }
+        var options by rememberSaveable { mutableStateOf<String?>(null) }
         Column(Modifier.defile()) {
             Titre("Aujourd’hui")
             Espace(12, 6)
@@ -77,58 +125,129 @@ object TachesApp : ModuleApp {
             if (jour.isEmpty()) Vide("Aucune tâche prévue aujourd’hui.")
             jour.forEach { t ->
                 val faite = Taches.faite(t, x.aujourdhui)
+                val heure = Taches.le(t, x.aujourdhui)!!
+                val tard = !faite && heure > x.minutes
                 Trait()
-                Coche(faite, { x.noeud.ecrire(Taches.TYPE, t.id, "fait" to if (it) x.aujourdhui else null) }, Modifier.fillMaxWidth()) {
-                    Corps(t.texte("nom"), graisse = 700, couleur = if (faite) c.discret else c.encre)
-                    Note(qui(x, t.texte("qui")))
+                Coche(faite, { Taches.faire(x.noeud, t.id, x.aujourdhui, it) }, Modifier.fillMaxWidth(), appuiLong = { options = t.id }) {
+                    Corps(t.texte("nom"), graisse = 700, couleur = if (faite || tard) c.discret else c.encre)
+                    Note(qui(x, t.texte("qui")) + if (tard) ", à partir de ${Arrivees.texte(heure)}" else "")
                 }
             }
             Espace(40, 24)
-            Titre("Toute la semaine")
+            Titre("Toutes les tâches")
             Espace(12, 6)
-            val toutes = x.docs.deType(Taches.TYPE).sortedWith(compareBy({ it.nombre("jour") }, { it.texte("nom").lowercase() }))
-            if (toutes.isEmpty()) Vide("Ajoutez une première tâche : elle reviendra chaque semaine.")
-            toutes.forEach { t ->
-                Trait()
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(16, 8)), Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Corps(t.texte("nom"))
-                        Note("${nomJour(t.nombre("jour").toInt().coerceIn(1, 7))}, ${qui(x, t.texte("qui")).replaceFirstChar { if (t.texte("qui").isEmpty()) it.lowercase() else it.toString() }}")
-                    }
-                    BoutonRond(R.drawable.ic_moins, "Retirer ${t.texte("nom")}") { x.noeud.supprimer(Taches.TYPE, t.id) }
-                }
-                Espace(12, 6)
-            }
+            val toutes = x.docs.deType(Taches.TYPE).map { it to Taches.prochaine(it, x.aujourdhui) }.sortedWith(compareBy({ it.second ?: LocalDate.MAX }, { it.first.texte("nom").lowercase() }))
+            if (toutes.isEmpty()) Vide("Ajoutez une première tâche : elle reviendra chaque jour, chaque semaine ou tous les quinze jours.")
+            else Note("Un appui long sur une tâche permet de la modifier ou de la reporter.")
+            Espace(12, 6)
+            toutes.forEach { (t, prochaine) -> Trait(); Ligne(x, t, prochaine) { options = t.id } }
             Espace(20, 12)
-            if (ajout) Ajout(x) { ajout = false }
-            else Bouton("Ajouter une tâche", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_plus) { ajout = true }
+            Bouton("Ajouter une tâche", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_plus) { ici.ouvrir(NOUVELLE) }
             Espace(30, 16)
         }
+        Options(x, options, { options = null }, ici.ouvrir)
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun Ligne(x: Contexte, t: Doc, prochaine: LocalDate?, options: () -> Unit) = Column(
+        Modifier.fillMaxWidth().combinedClickable(onClickLabel = "Modifier ou reporter", onLongClickLabel = "Modifier ou reporter", onLongClick = options, onClick = options).padding(vertical = d(14, 8)),
+    ) {
+        Corps(t.texte("nom"))
+        val nom = nomJour(t.nombre("jour").toInt().coerceIn(1, 7)).lowercase()
+        val report = Taches.report(t, x.aujourdhui)?.takeIf { it != x.aujourdhui && it == prochaine }
+        val rythme = when (Taches.rythme(t)) {
+            Taches.JOUR -> "Chaque jour"
+            Taches.QUINZAINE -> "Un $nom sur deux" + if (report == null && prochaine != null) ", prochaine fois ${le(prochaine, x.aujourdhui)}" else ""
+            else -> "Chaque $nom"
+        }
+        val heure = t.nombre("heure").toInt()
+        Note(rythme + if (heure > 0) ", à partir de ${Arrivees.texte(heure)}" else "")
+        Note(qui(x, t.texte("qui")))
+        if (report != null) Note("Reportée à ${le(report, x.aujourdhui)}".replace("à le ", "au "), couleur = c.info)
+    }
+
+    private fun le(date: LocalDate, aujourdhui: LocalDate) = when (date) {
+        aujourdhui -> "aujourd’hui"
+        aujourdhui.plusDays(1) -> "demain"
+        else -> "le ${COURT.format(date)}"
+    }
+
+    /** Choix ouverts par un appui long. */
+    @Composable
+    private fun Options(x: Contexte, id: String?, fermer: () -> Unit, modifier: (String) -> Unit) {
+        val t = id?.let { x.docs[Cle(Taches.TYPE, it)] }?.takeIf { !it.supprime } ?: return
+        val prevue = Taches.prochaine(t, x.aujourdhui)
+        var calendrier by remember(id) { mutableStateOf(false) }
+        fun reporter(a: LocalDate, heure: Int? = null) { if (prevue != null) Taches.reporter(x.noeud, t, prevue, a, heure); fermer() }
+        if (calendrier && prevue != null) return Calendrier(prevue.plusDays(1), { calendrier = false }) { reporter(maxOf(it, x.aujourdhui)) }
+        AlertDialog(
+            fermer, confirmButton = {}, dismissButton = { Bouton("Annuler", clic = fermer) },
+            title = { Titre(t.texte("nom")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(d(16, 10))) {
+                    if (prevue != null) {
+                        Note("Prévue ${le(prevue, x.aujourdhui)}. Un report ne change que cette fois-là.")
+                        if (prevue == x.aujourdhui) Taches.dansUneHeure(t, prevue, x.minutes)?.let { h -> Bouton("Reporter à ${Arrivees.texte(h)}", Modifier.fillMaxWidth()) { reporter(prevue, h) } }
+                        val lendemain = prevue.plusDays(1)
+                        Bouton("Reporter à ${le(lendemain, x.aujourdhui)}".replace("à le ", "au "), Modifier.fillMaxWidth()) { reporter(lendemain) }
+                        Bouton("Choisir un autre jour", Modifier.fillMaxWidth(), icone = R.drawable.ic_agenda) { calendrier = true }
+                    }
+                    Bouton("Modifier", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_crayon) { fermer(); modifier(t.id) }
+                }
+            },
+        )
     }
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    private fun Ajout(x: Contexte, fermer: () -> Unit) {
-        var nom by rememberSaveable { mutableStateOf("") }
-        var jour by rememberSaveable { mutableIntStateOf(x.aujourdhui.dayOfWeek.value) }
-        var qui by rememberSaveable { mutableStateOf("") }
+    private fun Edition(x: Contexte, t: Doc?, nouvelle: Boolean, fermer: () -> Unit) {
+        // Retirée entre-temps depuis un autre appareil.
+        if (t == null && !nouvelle) return Vide("Cette tâche n’existe plus.")
+        var nom by rememberSaveable { mutableStateOf(t?.texte("nom").orEmpty()) }
+        var rythme by rememberSaveable { mutableStateOf(t?.let(Taches::rythme) ?: Taches.SEMAINE) }
+        var jour by rememberSaveable { mutableIntStateOf(t?.nombre("jour")?.toInt()?.takeIf { it in 1..7 } ?: x.aujourdhui.dayOfWeek.value) }
+        // Tous les quinze jours : la première des deux dates possibles, ou celle d'après.
+        val premiere = x.aujourdhui.plusDays(Math.floorMod(jour - x.aujourdhui.dayOfWeek.value, 7).toLong())
+        var seconde by rememberSaveable { mutableStateOf(t?.texte("depart")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { Math.floorMod(premiere.toEpochDay() - it.toEpochDay(), 14) != 0 } == true) }
+        var heure by rememberSaveable { mutableIntStateOf(t?.nombre("heure")?.toInt() ?: 0) }
+        var qui by rememberSaveable { mutableStateOf(t?.texte("qui").orEmpty()) }
+        var horloge by rememberSaveable { mutableStateOf(false) }
+        var retirer by rememberSaveable { mutableStateOf(false) }
         val espace = Arrangement.spacedBy(d(12, 8))
-        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(20, 12))) {
+        Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             Champ(nom, { nom = it }, "Nom de la tâche", Modifier.fillMaxWidth())
+            Titre("Quand revient-elle ?")
             FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
+                listOf(Taches.JOUR to "Chaque jour", Taches.SEMAINE to "Chaque semaine", Taches.QUINZAINE to "Tous les 15 jours").forEach { (r, texte) -> Bouton(texte, fort = r == rythme) { rythme = r } }
+            }
+            if (rythme != Taches.JOUR) FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
                 (1..7).forEach { Bouton(nomJour(it), fort = it == jour) { jour = it } }
             }
+            if (rythme == Taches.QUINZAINE) {
+                Corps("Première fois")
+                FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
+                    listOf(false, true).forEach { b -> Bouton(COURT.format(if (b) premiere.plusWeeks(1) else premiere).replaceFirstChar { it.uppercase() }, fort = seconde == b) { seconde = b } }
+                }
+            }
+            Coche(heure > 0, { heure = if (it) 17 * 60 else 0 }, Modifier.fillMaxWidth()) { Corps("Ne l’afficher qu’à partir d’une heure"); Note("Avant, elle reste cachée de l’accueil et ne prévient personne.") }
+            if (heure > 0) Bouton("À partir de ${Arrivees.texte(heure)}", Modifier.fillMaxWidth(), icone = R.drawable.ic_heure) { horloge = true }
+            Titre("Pour qui ?")
             FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
                 Bouton("Tout le monde", fort = qui.isEmpty()) { qui = "" }
                 x.profils.forEach { p -> Bouton(p.texte("nom"), fort = qui == p.id) { qui = p.id } }
             }
             Row(horizontalArrangement = espace) {
                 Bouton("Annuler", Modifier.weight(1f), clic = fermer)
-                Bouton("Ajouter", Modifier.weight(1f), fort = true, actif = nom.isNotBlank()) {
-                    x.noeud.ecrire(Taches.TYPE, champs = arrayOf("nom" to nom.trim(), "jour" to jour, "qui" to qui))
+                Bouton(if (t == null) "Ajouter" else "Garder", Modifier.weight(1f), fort = true, actif = nom.isNotBlank()) {
+                    Taches.garder(x.noeud, t, nom, rythme, jour, if (seconde) premiere.plusWeeks(1) else premiere, heure, qui)
                     fermer()
                 }
             }
+            if (t != null) Bouton("Retirer cette tâche", Modifier.fillMaxWidth(), icone = R.drawable.ic_corbeille) { retirer = true }
+            Espace(20, 12)
         }
+        if (horloge) Horloge(heure, { horloge = false }) { heure = it; horloge = false }
+        if (retirer && t != null) Confirmer("Retirer cette tâche ?", "Elle ne reviendra plus, sur aucun appareil.", "Retirer", { retirer = false }) { x.noeud.supprimer(Taches.TYPE, t.id); fermer() }
     }
 }

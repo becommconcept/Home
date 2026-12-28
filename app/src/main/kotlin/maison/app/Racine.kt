@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.delay
 import maison.app.jeux.commun.JEUX
 import maison.app.jeux.commun.LocalModulesActifs
+import maison.app.modules.TachesApp
 import maison.app.modules.degres
 import maison.app.modules.enMs
 import maison.regles.Alertes
@@ -110,7 +111,7 @@ fun Racine(app: Maison, noeud: Noeud) {
             if (neuve != null && System.nanoTime() - app.geste.value > 20_000_000_000L) { app.toucher(); app.avis.ouvrir(neuve.substringBefore(' ')) }
         }
         LaunchedEffect(geste, minutes) { veille = 0; if (minutes > 0) { delay(minutes * 60_000L); veille = System.currentTimeMillis() } }
-        if (veille > 0) return CompositionLocalProvider(LocalTemps provides temps(x)) { Veille(x, veille) { app.toucher() } }
+        if (veille > 0) return CompositionLocalProvider(LocalTemps provides temps(x)) { Veille(x, veille, TachesApp.module.id !in coupes) { app.toucher() } }
     }
     Navigation(x, modulesPour(role, coupes), lien, demande = demande, vue = app.avis::voir) { retour -> Reglages(app, x, coupes, retour) }
 }
@@ -278,6 +279,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     Hors(lien)
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20)).padding(top = d(20, 16))) {
         Alertes.actives(x.docs).forEach { Alerte(it.texte("texte")); Espace(20, 12) }
+        if (TachesApp in modules) TachesApp.Bandeaux(x, ouvrir)
         if (!grand) { Bouton("Voir la maison en 3D", Modifier.fillMaxWidth(), icone = R.drawable.ic_tourner) { ouvrir(VUE3D) }; Espace(20, 14) }
         val moment = Moment.de(m.hour)
         val carte = duMoment(x, modules, moment)

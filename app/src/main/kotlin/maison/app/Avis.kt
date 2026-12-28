@@ -26,6 +26,7 @@ import maison.app.modules.ArriveesApp
 import maison.app.modules.EchecsApp
 import maison.app.modules.MessagesApp
 import maison.app.modules.TachesApp
+import maison.app.modules.minutes
 import maison.jeux.commun.Etape
 import maison.jeux.commun.Seance
 import maison.regles.Alertes
@@ -35,14 +36,16 @@ import maison.regles.Echecs
 import maison.regles.ReglageAvis
 import maison.regles.Retours
 import maison.regles.SuiviMessages
+import maison.regles.Taches
 import maison.socle.Cle
+import maison.socle.Doc
 import maison.socle.Lien
 import maison.socle.Noeud
 import maison.socle.Role
 import maison.socle.Telephone
 import maison.socle.json
 
-/** Notifications d'un téléphone : chaque message et chaque problème une seule fois, dès son arrivée ; les tâches du jour par un rappel régulier. */
+/** Notifications d'un téléphone : chaque message et chaque problème une seule fois, dès son arrivée ; les tâches du jour à leur heure, puis par un rappel régulier. */
 class Avis(private val app: Maison, private val horloge: () -> Long = System::currentTimeMillis) {
     private val prefs = app.getSharedPreferences("avis", Context.MODE_PRIVATE)
     private val systeme = app.getSystemService(NotificationManager::class.java)
@@ -52,7 +55,6 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
     private var suivi = lire<SuiviMessages>("suivi") ?: SuiviMessages()
     private var suiviAlertes = lire<SuiviMessages>("alertes") ?: SuiviMessages()
     private var dernierRappel = prefs.getLong("rappel", 0)
-    private var texteRappel = ""
 
     private val _aOuvrir = MutableStateFlow<String?>(null)
     val aOuvrir: StateFlow<String?> = _aOuvrir.asStateFlow()
@@ -140,9 +142,11 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         if (EchecsApp in modules) inviterAJouer(x, r, maintenant, zone)
         JEUX.forEachIndexed { i, j -> if (j in modules) appelerAuJeu(x, j, ID_NAVAL + i, r, maintenant, zone) }
 
-        val attente = modules.flatMap { it.attente(x) }
-        rappeler(attente, r, maintenant, zone)
-        programmer(attente.isNotEmpty(), r, maintenant)
+        val restent = if (TachesApp in modules && r.rappel > 0) Taches.restent(x.docs, x.aujourdhui, moi) else emptyList()
+        val (attente, plusTard) = restent.partition { Taches.le(it, x.aujourdhui)!! <= x.minutes }
+        rappeler(x, attente, r, maintenant, zone)
+        val annonce = plusTard.minOfOrNull { Taches.le(it, x.aujourdhui)!! }?.let { x.aujourdhui.atTime(it / 60, it % 60).atZone(zone).toInstant().toEpochMilli() }
+        programmer(attente.isNotEmpty(), annonce, r, maintenant)
     }
 
     private fun alerter(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
@@ -210,23 +214,44 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
     fun repondre(action: String) {
         val n = telephone ?: return
         val moi = app.moi.value ?: return
+        if (action.startsWith(FAIT) || action.startsWith(PLUS_TARD)) return repondreTache(n, action)
         val s = Retours.suggestion(n.docs.value, moi, horloge(), ZoneId.systemDefault())
         if (s != null) Retours.repondre(n, moi, n.docs.value[Cle("profil", moi)]?.texte("nom").orEmpty(), s, action == ACCEPTER, horloge(), ZoneId.systemDefault())
         systeme.cancel(ID_RETOUR)
     }
 
-    private fun rappeler(attente: List<String>, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
-        if (attente.isEmpty() || r.rappel == 0) { systeme.cancel(ID_RAPPEL); return }
-        val du = r.rappelDu(dernierRappel, maintenant, zone) && !devant
-        val affiche = systeme.activeNotifications.any { it.id == ID_RAPPEL }
-        // Entre deux rappels, une liste qui change se met à jour sans bruit.
-        if (!du && !(affiche && texteRappel != attente.toString())) return
-        texteRappel = attente.toString()
-        notifier(ID_RAPPEL, RAPPELS, TachesApp.module.id, if (attente.size == 1) "Tâche à faire" else "${attente.size} tâches à faire", attente, muet = !du)
-        if (du) rappele(maintenant)
+    private fun repondreTache(n: Noeud, action: String) {
+        val id = action.substringAfter('/')
+        val t = Instant.ofEpochMilli(horloge()).atZone(ZoneId.systemDefault())
+        val date = t.toLocalDate()
+        // Une notification de la veille ne coche pas la tâche d'aujourd'hui.
+        Taches.du(n.docs.value, date).find { it.id == id && !Taches.faite(it, date) }?.let { tache ->
+            if (action.startsWith(FAIT)) Taches.faire(n, id, date, true)
+            else Taches.dansUneHeure(tache, date, t.hour * 60 + t.minute)?.let { Taches.reporter(n, tache, date, date, it) }
+        }
+        systeme.cancel(id, ID_RAPPEL)
     }
 
-    private fun notifier(id: Int, canal: String, page: String, titre: String, lignes: List<String>, muet: Boolean = false, etiquette: String? = null, actions: List<Pair<String, String>> = emptyList()) {
+    /** Une notification par tâche : à son heure d'affichage si elle en a une, puis à chaque rappel jusqu'à ce qu'elle soit faite. */
+    private fun rappeler(x: Contexte, attente: List<Doc>, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        systeme.activeNotifications.filter { it.id == ID_RAPPEL && attente.none { t -> t.id == it.tag } }.forEach { systeme.cancel(it.tag, ID_RAPPEL) }
+        if (r.enSilence(maintenant, zone)) return
+        fun cle(t: Doc) = "${t.id} ${x.aujourdhui} ${Taches.le(t, x.aujourdhui)}"
+        val aHeure = attente.filter { Taches.le(it, x.aujourdhui)!! > 0 }
+        val connues = prefs.getStringSet("taches", emptySet()).orEmpty()
+        val cles = aHeure.map(::cle).toSet()
+        if (cles != connues) prefs.edit().putStringSet("taches", cles).apply()
+        if (devant || attente.isEmpty()) return
+        val rappel = r.rappelDu(dernierRappel, maintenant, zone)
+        (if (rappel) attente else aHeure.filter { cle(it) !in connues }).forEachIndexed { i, t ->
+            val actions = listOfNotNull("C’est fait" to "$FAIT${t.id}", Taches.dansUneHeure(t, x.aujourdhui, x.minutes)?.let { "Dans 1 heure" to "$PLUS_TARD${t.id}" })
+            // Une seule sonnerie, même pour plusieurs tâches.
+            notifier(ID_RAPPEL, if (i == 0) RAPPELS else DISCRET, TachesApp.module.id, "Tâche à faire", listOf(t.texte("nom")), etiquette = t.id, actions = actions)
+        }
+        if (rappel) rappele(maintenant)
+    }
+
+    private fun notifier(id: Int, canal: String, page: String, titre: String, lignes: List<String>, etiquette: String? = null, actions: List<Pair<String, String>> = emptyList()) {
         if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) return
         val ouvrir = PendingIntent.getActivity(
             app, id, Intent(app, Principale::class.java).putExtra(PAGE, page), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -244,7 +269,6 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
                 .setCategory(if (canal == RAPPELS) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE)
                 .setContentIntent(ouvrir)
                 .setAutoCancel(true)
-                .setOnlyAlertOnce(muet)
                 .apply {
                     actions.forEach { (nom, action) ->
                         addAction(0, nom, PendingIntent.getBroadcast(app, action.hashCode(), Intent(app, ReponseRetour::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE))
@@ -255,10 +279,10 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
     }
 
     /** Réveil au plus tard dans un quart d'heure : il vérifie la liaison et déclenche le rappel s'il est dû. */
-    private fun programmer(attente: Boolean, r: ReglageAvis, maintenant: Long) {
+    private fun programmer(attente: Boolean, annonce: Long?, r: ReglageAvis, maintenant: Long) {
         val liaison = maintenant + 15 * 60_000L
         val rappel = dernierRappel + r.rappel * 60_000L
-        val quand = if (attente && r.rappel > 0 && rappel > maintenant) minOf(liaison, rappel) else liaison
+        val quand = listOfNotNull(liaison, rappel.takeIf { attente && it > maintenant }, annonce?.takeIf { it > maintenant }).min()
         alarmes().setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quand, reveil())
     }
 
@@ -287,6 +311,8 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         internal const val ID_NAVAL = 15
         internal const val ACCEPTER = "accepter"
         internal const val REFUSER = "refuser"
+        internal const val FAIT = "fait/"
+        internal const val PLUS_TARD = "plus-tard/"
         internal const val ALERTES = "alertes"
         internal const val MESSAGES = "messages"
         internal const val RAPPELS = "rappels"

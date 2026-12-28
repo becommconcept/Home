@@ -43,7 +43,7 @@ class AvisTest {
     private lateinit var avis: Avis
 
     private fun a(h: Int, m: Int) = LocalDate.of(2026, 12, 26).atTime(h, m).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    private fun avis(id: Int) = shadowOf(systeme).getNotification(id)
+    private fun avis(id: Int) = shadowOf(systeme).getNotification(if (id == Avis.ID_RAPPEL) "t" else null, id)
     private fun titre(id: Int) = avis(id)?.extras?.getCharSequence("android.title")?.toString()
     private fun texte(id: Int) = avis(id)?.extras?.getCharSequence("android.text")?.toString()
     private fun suite() = shadowOf(Looper.getMainLooper()).idle()
@@ -117,10 +117,30 @@ class AvisTest {
         foyer.ecrire(Taches.TYPE, "u", "nom" to "Pour un autre", "jour" to 6, "qui" to "2"); suite()
         assertNull(avis(Avis.ID_RAPPEL))
         maintenant += 30 * 60_000; avis.examiner(); assertEquals("Poubelles", texte(Avis.ID_RAPPEL))
-        systeme.cancel(Avis.ID_RAPPEL)
+        systeme.cancel("t", Avis.ID_RAPPEL)
         maintenant += 29 * 60_000; avis.examiner(); assertNull(avis(Avis.ID_RAPPEL))
         maintenant += 60_000; avis.examiner(); assertNotNull(avis(Avis.ID_RAPPEL))
         foyer.ecrire(Taches.TYPE, "t", "fait" to "2026-12-26"); suite(); assertNull(avis(Avis.ID_RAPPEL))
+    }
+
+    @Test fun `une tache est annoncee a son heure et se regle depuis la notification`() {
+        avis.regler(avis.reglage.value.copy(rappel = 240)); maintenant = a(16, 50)
+        foyer.ecrire(Taches.TYPE, "t", "nom" to "Poubelles", "rythme" to Taches.JOUR, "heure" to 17 * 60, "qui" to ""); suite()
+        assertNull(avis(Avis.ID_RAPPEL))
+        // Le téléphone se réveille à 17:00 pile, sans attendre le prochain quart d'heure.
+        assertEquals(a(17, 0), shadowOf(app.getSystemService(android.app.AlarmManager::class.java)).scheduledAlarms.minOf { it.triggerAtMs })
+        maintenant = a(17, 0); avis.examiner(); assertEquals("Poubelles", texte(Avis.ID_RAPPEL)); assertEquals(Avis.RAPPELS, avis(Avis.ID_RAPPEL).channelId)
+        assertEquals(listOf("C’est fait", "Dans 1 heure"), avis(Avis.ID_RAPPEL).actions.map { "${it.title}" })
+        avis.repondre(Avis.PLUS_TARD + "t"); suite(); assertNull(avis(Avis.ID_RAPPEL)); maintenant = a(17, 59); avis.examiner(); assertNull(avis(Avis.ID_RAPPEL))
+        maintenant = a(18, 0); avis.examiner(); assertNotNull(avis(Avis.ID_RAPPEL))
+        systeme.cancel("t", Avis.ID_RAPPEL); maintenant = a(18, 30); avis.examiner(); assertNull(avis(Avis.ID_RAPPEL))
+        avis.repondre(Avis.FAIT + "t"); suite(); assertTrue(Taches.restent(foyer.docs.value, LocalDate.of(2026, 12, 26), "1").isEmpty())
+    }
+
+    @Test fun `plusieurs taches ne sonnent qu une fois`() {
+        listOf("t", "u").forEach { foyer.ecrire(Taches.TYPE, it, "nom" to it, "rythme" to Taches.JOUR) }
+        maintenant += 3_600_000; avis.examiner()
+        assertEquals(setOf(Avis.RAPPELS, Avis.DISCRET), listOf("t", "u").map { shadowOf(systeme).getNotification(it, Avis.ID_RAPPEL).channelId }.toSet())
     }
 
     @Test fun `un message n est jamais rappele`() {

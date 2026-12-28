@@ -1,5 +1,9 @@
 package maison.app
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.runtime.collectAsState
@@ -74,6 +78,52 @@ class EcransTest : Ecrans() {
         regle.onNodeWithText("Ajouter").performScrollTo(); photo("tel-taches-ajout")
         regle.onNodeWithText("Ajouter").performClick()
         assertEquals(7L, central.docs.value.deType("tache").single { it.texte("nom") == "Vaisselle" }.nombre("jour"))
+    }
+
+    private fun poubelles() = central.docs.value.deType("tache").single { it.texte("nom") == "Poubelles" }
+
+    @Test fun telTacheRecurrente() {
+        exemple(); afficher(Role.TELEPHONE, depart = "taches")
+        regle.onNodeWithText("Ajouter une tâche").performScrollTo().performClick()
+        regle.onNode(hasSetTextAction()).performTextInput("Poubelles")
+        regle.onNodeWithText("Tous les 15 jours").performClick(); regle.onNodeWithText("Dimanche").performScrollTo().performClick()
+        regle.onNodeWithText("Dimanche 3 janvier").performScrollTo().performClick()
+        regle.onNodeWithText("Ne l’afficher qu’à partir d’une heure").performScrollTo().performClick(); regle.onNodeWithText("À partir de 17:00").assertExists(); photo("tel-taches-quinzaine")
+        regle.onNodeWithText("Ajouter").performScrollTo().performClick()
+        assertEquals(listOf("quinzaine", "2027-01-03", "1020"), poubelles().let { listOf(it.texte("rythme"), it.texte("depart"), "${it.nombre("heure")}") })
+        regle.onNodeWithText("Un dimanche sur deux, prochaine fois le dimanche 3 janvier, à partir de 17:00").performScrollTo(); photo("tel-taches-liste")
+        regle.onNodeWithText("Poubelles").performTouchInput { longClick() }; photo("tel-taches-options")
+        regle.onNodeWithText("Reporter au lundi 4 janvier").performClick(); assertEquals("2027-01-04", poubelles().texte("reporteA")); regle.onNodeWithText("Reportée au lundi 4 janvier").assertExists()
+        regle.onNodeWithText("Poubelles").performScrollTo().performTouchInput { longClick() }; regle.onNodeWithText("Modifier").performClick()
+        regle.onNodeWithText("Modifier la tâche").assertExists(); regle.onNodeWithText("Chaque jour").performClick(); regle.onNodeWithText("Garder").performScrollTo().performClick()
+        assertEquals("jour", poubelles().texte("rythme")); assertEquals("", poubelles().texte("reporteA"))
+    }
+
+    @Test fun telTacheCachee() {
+        exemple(); central.ecrire(Taches.TYPE, "p", "nom" to "Poubelles", "rythme" to "jour", "heure" to 18 * 60, "qui" to "1")
+        afficher(Role.TELEPHONE); regle.onNodeWithText("Mettre la table").assertExists(); regle.onNodeWithText("Poubelles").assertDoesNotExist()
+    }
+
+    @Test fun telTachePlusTard() {
+        exemple(); central.ecrire(Taches.TYPE, "p", "nom" to "Poubelles", "rythme" to "jour", "heure" to 18 * 60, "qui" to "1")
+        afficher(Role.TELEPHONE, depart = "taches"); regle.onNodeWithText("Prénom 1, à partir de 18:00").assertExists(); photo("tel-taches-plus-tard")
+        // Un appui court coche, un appui long ouvre les options.
+        regle.onAllNodesWithText("Mettre la table").onFirst().performClick()
+        assertEquals("2026-12-26", central.docs.value.deType("tache").single { it.id == "t2" }.texte("fait"))
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabTaches() {
+        exemple(); central.ecrire(Taches.TYPE, "p", "nom" to "Poubelles", "rythme" to "jour", "heure" to 17 * 60, "qui" to "1")
+        maison.regles.Alertes.batterie(central, 20, false, 1); afficher(Role.CENTRAL, seul = false); photo("tab-taches")
+        regle.onNodeWithText("Poubelles").performTouchInput { longClick() }; regle.onNodeWithText("Reporter à 18:50").performClick(); regle.onNodeWithText("Poubelles").assertDoesNotExist()
+        assertEquals(18 * 60 + 50L, poubelles().nombre("reporteHeure"))
+        regle.onAllNodesWithText("C’est fait").onFirst().performClick(); regle.onAllNodesWithText("C’est fait").onFirst().performClick(); regle.onNodeWithText("C’est fait").assertDoesNotExist()
+        assertEquals(2, central.docs.value.deType("tache").count { it.texte("fait") == "2026-12-26" })
+    }
+
+    @Test fun telAccueilTaches() {
+        exemple(); (1..5).forEach { central.ecrire(Taches.TYPE, "p$it", "nom" to "Tâche $it", "rythme" to "jour", "qui" to "") }
+        afficher(Role.TELEPHONE); photo("tel-accueil-taches"); regle.onNodeWithText("Et 3 autres tâches à faire").performScrollTo().performClick(); regle.onNodeWithText("Aujourd’hui").assertExists()
     }
 
     @Test fun arriveeDecalee() {

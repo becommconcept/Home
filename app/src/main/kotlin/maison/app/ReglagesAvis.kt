@@ -73,7 +73,7 @@ fun ChoixAvis(
         Trait()
     }
     Corps("Rappel des tâches du jour")
-    Note("Il revient jusqu’à ce qu’elles soient faites.")
+    Note("Il revient jusqu’à ce qu’elles soient faites. Une tâche qui a une heure d’affichage est aussi annoncée à cette heure-là.")
     FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
         listOf(0 to "Jamais", 30 to "30 min", 60 to "1 h", 120 to "2 h", 240 to "4 h").forEach { (n, texte) ->
             Bouton(texte, fort = r.rappel == n) { change(r.copy(rappel = n)) }

@@ -6,7 +6,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +64,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -127,10 +131,14 @@ fun BoutonRond(@DrawableRes icone: Int, description: String, modifier: Modifier 
     Alignment.Center,
 ) { Icone(icone, d(40, 23), description, if (fort) c.surFort else c.encre) }
 
-/** Ligne à cocher : toute la ligne se touche, pas seulement la case. */
+/** Ligne à cocher : toute la ligne se touche, pas seulement la case. `appuiLong` ouvre ses options. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Coche(cochee: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier, petite: Boolean = false, contenu: @Composable ColumnScope.() -> Unit) = Row(
-    modifier.heightIn(min = if (petite) d(72, 48) else d(100, 56)).toggleable(cochee, role = Role.Checkbox, onValueChange = change),
+fun Coche(cochee: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier, petite: Boolean = false, appuiLong: (() -> Unit)? = null, contenu: @Composable ColumnScope.() -> Unit) = Row(
+    modifier.heightIn(min = if (petite) d(72, 48) else d(100, 56)).then(
+        if (appuiLong == null) Modifier.toggleable(cochee, role = Role.Checkbox, onValueChange = change)
+        else Modifier.semantics { toggleableState = ToggleableState(cochee) }.combinedClickable(role = Role.Checkbox, onLongClickLabel = "Modifier ou reporter", onLongClick = appuiLong) { change(!cochee) },
+    ),
     Arrangement.spacedBy(if (petite) d(14, 9) else d(24, 13)), Alignment.CenterVertically,
 ) {
     val forme = RoundedCornerShape(if (petite) d(11, 7) else d(16, 9))

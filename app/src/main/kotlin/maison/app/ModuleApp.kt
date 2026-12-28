@@ -89,8 +89,6 @@ interface ModuleApp {
      * Règle demandée pour tous les modules, d'où l'absence de réponse par défaut.
      */
     fun accueil(x: Contexte): Boolean
-    /** Ce qui attend la personne de ce téléphone et mérite un rappel régulier. */
-    fun attente(x: Contexte): List<String> = emptyList()
     @Composable fun Ecran(x: Contexte)
 }
 

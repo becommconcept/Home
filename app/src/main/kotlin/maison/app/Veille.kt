@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import maison.app.modules.PhotosApp
 import maison.app.modules.degres
 import maison.app.modules.enMs
+import maison.app.modules.TachesApp
 import maison.regles.Alertes
 import maison.regles.Conversation
 import maison.regles.Meteos
@@ -62,7 +63,7 @@ fun scene(minutes: Long, photos: Boolean, actualites: Boolean): Scene {
 
 /** Écran central au repos. Un toucher n'importe où revient à l'accueil. */
 @Composable
-fun Veille(x: Contexte, debut: Long, sortir: () -> Unit) {
+fun Veille(x: Contexte, debut: Long, taches: Boolean = true, sortir: () -> Unit) {
     val m = LocalMaintenant.current
     val r = Reglages.veille(x.docs)
     val photos = if (r.photos) PhotosApp.toutes(x) else emptyList()
@@ -92,14 +93,14 @@ fun Veille(x: Contexte, debut: Long, sortir: () -> Unit) {
         }
         // L'heure bouge un peu chaque minute : une image fixe marquerait l'écran à la longue.
         val dx = listOf(0, 10, 20, 10)[(m.minute % 4)]; val dy = listOf(0, 8, 0, 14)[(m.minute % 4)]
-        Infos(x, Modifier.offset(d(dx, 0), d(dy, 0)))
+        Infos(x, taches, Modifier.offset(d(dx, 0), d(dy, 0)))
         // La nuit, l'écran éclaire moins la pièce.
         if (m.hour >= 23 || m.hour < 6) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)))
     }
 }
 
 @Composable
-private fun Infos(x: Contexte, modifier: Modifier) {
+private fun Infos(x: Contexte, taches: Boolean, modifier: Modifier) {
     val m = LocalMaintenant.current
     val e = Meteos.etat(x.docs, x.maintenant)
     Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xB3060C1C), Color(0x66060C1C), Color.Transparent))).systemBarsPadding().padding(d(56, 20)).padding(bottom = d(70, 30)).then(modifier)) {
@@ -110,7 +111,7 @@ private fun Infos(x: Contexte, modifier: Modifier) {
             IconeTemps(e.ciel, d(72, 32), LocalNuit.current); Texte("${degres(e.temperature)}, ${e.ciel.nom.lowercase()}", t(42, 18), graisse = 600, couleur = Color.White)
         }
         val depuis = Conversation.messages(x.docs, null).lastOrNull()?.takeIf { it.texte("auteur").isNotEmpty() && x.maintenant - it.nombre("quand") < 60 * 60_000L }
-        val lignes = Alertes.actives(x.docs).map { it.texte("texte") } + listOfNotNull(depuis?.let { "Nouveau message de ${x.nom(it.texte("auteur"))}" })
+        val lignes = Alertes.actives(x.docs).map { it.texte("texte") } + (if (taches) TachesApp.annoncees(x).map { "À faire : ${it.texte("nom")}" } else emptyList()) + listOfNotNull(depuis?.let { "Nouveau message de ${x.nom(it.texte("auteur"))}" })
         lignes.take(3).forEach { Texte(it, t(34, 16), Modifier.padding(top = d(16, 8)), 700, Color(0xFFFFDDB5)) }
     }
 }
