@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import maison.app.defile
 import maison.app.AppliNative
 import maison.app.Bouton
@@ -13,6 +12,8 @@ import maison.app.Carte
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Espace
+import maison.app.FicheRepere
+import maison.app.Lieu
 import maison.app.LienNatif
 import maison.app.ModuleApp
 import maison.app.Note
@@ -37,8 +38,6 @@ object TondeuseApp : ModuleApp {
 
     private val DEHORS = setOf(Stiga.TONTE, Stiga.RETOUR, Stiga.BLOQUEE, Stiga.PREPARE, Stiga.ATTENTE)
     private val EN_MARCHE = setOf(Stiga.TONTE, Stiga.RETOUR, Stiga.PREPARE)
-    /** Coin d'herbe dégagé, visible de tous les côtés de la maison. */
-    private val PELOUSE = Offset(-300f, 0f)
     private fun etat(x: Contexte) = Service.etat(x.docs, ServiceTondeuse.ID)
     /** Sur sa base, elle n'a rien à dire : elle reste dans l'onglet Maison. */
     override fun accueil(x: Contexte) = etat(x)?.let { it.texte("etat") in DEHORS || it.a("panne") } == true
@@ -62,17 +61,12 @@ object TondeuseApp : ModuleApp {
 
     override fun resume(x: Contexte): Pair<String, String> = etat(x)?.let { e -> "Tondeuse : ${titre(e).lowercase()}" to (e.texte("panne").ifEmpty { detail(e) }.replaceFirstChar { it.uppercase() }.ifEmpty { e.texte("nom") }) } ?: ("Tondeuse Stiga" to "À relier dans les réglages")
 
-    /** Toujours au même endroit de la pelouse : sa vraie position n'est pas encore lue. */
-    override fun repere(x: Contexte, ouvrir: (String) -> Unit): Repere {
+    /** Montrée à sa base : sa position dans le jardin n'est pas encore lue. */
+    override fun reperes(x: Contexte, ouvrir: (String) -> Unit): List<Repere> {
         val e = etat(x)
-        return Repere(module.nom, icone, PELOUSE, e?.texte("etat") in EN_MARCHE, e != null && (e.texte("etat") == Stiga.BLOQUEE || e.a("panne"))) {
-            Note(module.nom)
-            Texte(e?.let(::titre) ?: "Pas encore d’état", t(40, 20), graisse = 800)
-            if (e == null) Note("À relier dans les réglages") else { detail(e).ifEmpty { null }?.let { Note(it.replace(" %", "\u00A0%")) }; Note("Lu à ${heureDe(e.nombre("lu"))}") }
-            e?.texte("panne")?.ifEmpty { null }?.let { Corps(it.replaceFirstChar { l -> l.uppercase() }) }
-            Espace(16, 10)
-            Bouton("Voir dans Maison", fort = true) { ouvrir(module.id) }
-        }
+        return listOf(Repere(module.id, module.nom, icone, Lieu.TONDEUSE, true, e?.texte("etat") in EN_MARCHE, e != null && (e.texte("etat") == Stiga.BLOQUEE || e.a("panne"))) {
+            FicheRepere(module.nom, e?.let(::titre) ?: "Pas encore d’état", if (e == null) listOf("À relier dans les réglages") else listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}"), e?.texte("panne")) { ouvrir(module.id) }
+        })
     }
 
     @Composable

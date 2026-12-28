@@ -72,8 +72,8 @@ interface ModuleApp {
     val pleinEcran: Boolean get() = false
     /** Le module défile lui-même : sur une page partagée, il reçoit une hauteur limitée. */
     fun hauteurFixe(x: Contexte): Boolean = false
-    /** Repère du module sur la vue 3D de l'écran central ; `ouvrir` mène à la place d'un module. */
-    fun repere(x: Contexte, ouvrir: (String) -> Unit): Repere? = null
+    /** Repères du module sur la vue 3D de l'écran central ; `ouvrir` mène à la place d'un module. */
+    fun reperes(x: Contexte, ouvrir: (String) -> Unit): List<Repere> = emptyList()
     /** Vrai pour passer devant les autres tuiles de l'accueil. */
     fun prioritaire(x: Contexte): Boolean = false
     /** Titre de la page, ou de la page intérieure ouverte. */

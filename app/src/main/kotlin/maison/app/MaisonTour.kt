@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -86,12 +87,13 @@ object VuesMaison {
     private const val CENTRE_X = 539.5f
     private const val CENTRE_Y = 372.9f
     private const val PENTE = .4786f
+    private const val MONTEE = .878f
 
-    /** Où tombe, sur une vue, un point du sol donné depuis le centre du terrain. Tout est dans la mesure des images, 1080 × 760. */
-    fun placer(sol: Offset, vue: Int): Offset {
+    /** Où tombe, sur une vue, un point donné depuis le centre du terrain. Tout est dans la mesure des images, 1080 × 760. */
+    fun placer(lieu: Lieu, vue: Int): Offset {
         val angle = Math.toRadians(vue * 360.0 / NOMBRE)
         val (co, si) = cos(angle).toFloat() to sin(angle).toFloat()
-        return Offset(CENTRE_X + sol.x * co - sol.y * si, CENTRE_Y + (sol.x * si + sol.y * co) * PENTE)
+        return Offset(CENTRE_X + lieu.x * co - lieu.y * si, CENTRE_Y + (lieu.x * si + lieu.y * co) * PENTE - lieu.haut * MONTEE)
     }
 
     fun fichier(ambiance: String, vue: Int): String = "maison/${ambiance}_${vue.toString().padStart(2, '0')}.webp"
@@ -118,8 +120,43 @@ fun MaisonFixe(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier) {
     Canvas(modifier.clipToBounds()) { maison(image, haut) }
 }
 
-/** Un appareil posé sur la vue de la maison. Toucher son repère ouvre `fiche` ; `alerte` le signale en rouge. */
-class Repere(val nom: String, @DrawableRes val icone: Int, val sol: Offset, val actif: Boolean, val alerte: Boolean, val fiche: @Composable () -> Unit)
+/** Point du modèle 3D, relevé sur plusieurs vues. */
+data class Lieu(val x: Float, val y: Float, val haut: Float) {
+    companion object {
+        /** Base de la tondeuse, au bout de la haie. */
+        val TONDEUSE = Lieu(-95.8f, 91.1f, -31.2f)
+        /** Borne de recharge, à gauche de la porte du garage. */
+        val BORNE = Lieu(21.5f, 25.9f, -26.6f)
+        private val FAITE = Lieu(174f, 26f, 128f) to Lieu(-105f, -271f, 128f)
+
+        /** Le haut du toit se voit de tous les côtés : `nombre` places y sont réparties. */
+        fun toit(rang: Int, nombre: Int): Lieu {
+            val (a, b) = FAITE; val f = (rang + .5f) / nombre
+            return Lieu(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.haut)
+        }
+    }
+}
+
+/**
+ * Un appareil montré sur la vue de la maison. Avec `trait`, son icône est posée à côté et reliée à l'endroit exact.
+ * Toucher l'icône ouvre `fiche` ; `alerte` la signale en rouge.
+ */
+class Repere(val id: String, val nom: String, @DrawableRes val icone: Int, val lieu: Lieu, val trait: Boolean, val actif: Boolean, val alerte: Boolean, val fiche: @Composable () -> Unit)
+
+/** Place de chaque icône sur une vue. Celles qui ont un trait s'écartent des autres et du haut de l'écran. */
+internal fun disposer(reperes: List<Repere>, vue: Int): Map<String, Offset> {
+    val places = LinkedHashMap<String, Offset>()
+    reperes.filter { !it.trait }.forEach { places[it.id] = VuesMaison.placer(it.lieu, vue) }
+    val lieux = reperes.map { VuesMaison.placer(it.lieu, vue) }
+    reperes.filter { it.trait }.forEach { r ->
+        val p = VuesMaison.placer(r.lieu, vue)
+        val essais = TRAITS.flatMap { l -> SENS.map { p + it * l } }
+        places[r.id] = essais.firstOrNull { e -> e.x in 50f..1030f && e.y in 160f..660f && (places.values + lieux).all { (it - e).getDistance() > 74f } } ?: essais.first()
+    }
+    return places
+}
+private val TRAITS = listOf(100f, 140f, 180f)
+private val SENS = listOf(Offset(0f, -1f), Offset(-.7f, -.7f), Offset(.7f, -.7f), Offset(-1f, 0f), Offset(1f, 0f), Offset(-.7f, .7f), Offset(.7f, .7f))
 
 /** Le doigt fait tourner la maison sur 360 degrés. Elle garde son élan, puis reprend sa place après une minute. */
 @Composable
@@ -166,11 +203,21 @@ fun MaisonQuiTourne(t: Temps, nuit: Boolean, haut: Float, modifier: Modifier, re
                 },
         ) { image?.let { maison(it, haut) } }
         Box(Modifier.matchParentSize().temps(t, nuit))
-        reperes.forEach { r ->
-            Box(Modifier.poser({ VuesMaison.placer(r.sol, vue) }, haut)) { Point(r) { ouvert = r.nom.takeIf { it != ouvert } } }
+        val places = disposer(reperes, vue)
+        Canvas(Modifier.matchParentSize()) {
+            val k = size.width / 1080f
+            fun ici(o: Offset) = Offset(o.x * k, (o.y + haut) * k)
+            reperes.filter { it.trait }.forEach { r ->
+                val (bout, icone) = ici(VuesMaison.placer(r.lieu, vue)) to ici(places.getValue(r.id))
+                drawLine(Color(0x99122033), icone, bout, 8 * k, StrokeCap.Round); drawLine(Color.White, icone, bout, 4 * k, StrokeCap.Round)
+                drawCircle(Color.White, 11 * k, bout); drawCircle(r.fond, 7 * k, bout)
+            }
         }
-        reperes.find { it.nom == ouvert }?.let { r ->
-            Box(Modifier.poser({ VuesMaison.placer(r.sol, vue) }, haut, ECART).widthIn(max = d(520, 290))) { Carte { r.fiche() } }
+        reperes.forEach { r ->
+            Box(Modifier.poser({ places.getValue(r.id) }, haut)) { Point(r) { ouvert = r.id.takeIf { it != ouvert } } }
+        }
+        reperes.find { it.id == ouvert }?.let { r ->
+            Box(Modifier.poser({ places.getValue(r.id) }, haut, ECART).widthIn(max = d(520, 290))) { Carte { r.fiche() } }
         }
     }
 }
@@ -196,11 +243,23 @@ private fun Modifier.poser(point: () -> Offset, haut: Float, ecart: Float? = nul
     }
 }
 
+private val Repere.fond get() = when { alerte -> Color(0xFFC62F2F); actif -> Color(0xFF1F7A3D); else -> Color(0xFF122033) }
+
 @Composable
 private fun Point(r: Repere, clic: () -> Unit) = Box(
-    Modifier.size(d(92, 48)).clip(CircleShape).clickable(role = Role.Button, onClick = clic).semantics { contentDescription = "${r.nom} dans le jardin" },
+    Modifier.size(d(92, 48)).clip(CircleShape).clickable(role = Role.Button, onClick = clic).semantics { contentDescription = "${r.nom} sur la maison" },
     Alignment.Center,
 ) {
-    val fond = when { r.alerte -> Color(0xFFC62F2F); r.actif -> Color(0xFF1F7A3D); else -> Color(0xFF122033) }
-    Box(Modifier.size(d(60, 32)).clip(CircleShape).background(fond).border(3.dp, Color.White, CircleShape), Alignment.Center) { Icone(r.icone, d(34, 18), couleur = Color.White) }
+    Box(Modifier.size(d(60, 32)).clip(CircleShape).background(r.fond).border(3.dp, Color.White, CircleShape), Alignment.Center) { Icone(r.icone, d(34, 18), couleur = Color.White) }
+}
+
+/** Fiche commune : l'état de l'appareil, puis le chemin vers sa place dans l'application. */
+@Composable
+fun FicheRepere(nom: String, titre: String, notes: List<String>, souci: String? = null, voir: () -> Unit) {
+    Note(nom)
+    Texte(titre, t(40, 20), graisse = 800)
+    notes.filter { it.isNotEmpty() }.forEach { Note(it.replace(" %", "\u00A0%")) }
+    souci?.ifEmpty { null }?.let { Corps(it.replaceFirstChar { l -> l.uppercase() }) }
+    Espace(16, 10)
+    Bouton("Voir dans Maison", fort = true, clic = voir)
 }

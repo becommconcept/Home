@@ -22,9 +22,12 @@ import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Espace
 import maison.app.Horloge
+import maison.app.FicheRepere
+import maison.app.Lieu
 import maison.app.ModuleApp
 import maison.app.Note
 import maison.app.R
+import maison.app.Repere
 import maison.app.Texte
 import maison.app.Titre
 import maison.app.Vide
@@ -73,6 +76,14 @@ object RechargeApp : ModuleApp {
     }
 
     override fun resume(x: Contexte): Pair<String, String> = etat(x)?.let { titre(it) to detail(it) } ?: ("Borne Ohme" to "À relier dans les réglages")
+
+    override fun reperes(x: Contexte, ouvrir: (String) -> Unit): List<Repere> {
+        val e = etat(x)
+        val (titre, note) = resume(x)
+        return listOf(Repere(module.id, "Borne de recharge", icone, Lieu.BORNE, true, e != null && e.nombre("watts") > 0, e?.oui("horsligne") == true) {
+            FicheRepere("Borne de recharge", if (e == null) "Pas encore d’état" else titre, listOf(note)) { ouvrir(module.id) }
+        })
+    }
 
     @Composable
     override fun Ecran(x: Contexte) {

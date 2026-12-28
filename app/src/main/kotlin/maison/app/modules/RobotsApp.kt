@@ -15,10 +15,13 @@ import maison.app.Carte
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Espace
+import maison.app.FicheRepere
+import maison.app.Lieu
 import maison.app.LienNatif
 import maison.app.ModuleApp
 import maison.app.Note
 import maison.app.R
+import maison.app.Repere
 import maison.app.Texte
 import maison.app.Vide
 import maison.app.d
@@ -39,6 +42,7 @@ object RobotsApp : ModuleApp {
     /** Sur leur base et sans souci, les robots n'ont rien à dire. */
     override fun accueil(x: Contexte) = ServiceRobot.tous(x.docs).any { it.a("panne") || it.texte("etat").let { e -> e.isNotEmpty() && e != Irobot.BASE } }
 
+    private val EN_MARCHE = setOf(Irobot.TRAVAIL, Irobot.RETOUR, Irobot.VIDANGE)
     private val DEHORS = setOf(Irobot.TRAVAIL, Irobot.RETOUR, Irobot.PAUSE, Irobot.ARRET, Irobot.BLOQUE)
 
     private fun etat(e: Doc) = when (e.texte("etat")) {
@@ -63,6 +67,15 @@ object RobotsApp : ModuleApp {
         // Le robot qui a besoin d'aide passe avant celui qui travaille.
         val e = tous.find { it.a("panne") } ?: tous.find { it.texte("etat") in DEHORS } ?: return if (tous.isEmpty()) "Robots iRobot" to "À relier dans les réglages" else (if (tous.size == 1) "Robot sur sa base" else "Robots sur leur base") to tous.joinToString { it.texte("nom") }
         return "${e.texte("nom")} : ${etat(e).lowercase()}" to if (e.a("panne")) e.texte("panne").replaceFirstChar { it.uppercase() } else detail(e)
+    }
+
+    /** Sur le toit, visibles de tous les côtés. */
+    override fun reperes(x: Contexte, ouvrir: (String) -> Unit): List<Repere> = ServiceRobot.tous(x.docs).let { tous ->
+        tous.mapIndexed { i, e ->
+            Repere(e.id, e.texte("nom"), icone, Lieu.toit(i, tous.size), false, e.texte("etat") in EN_MARCHE, e.a("panne") || e.texte("etat") == Irobot.BLOQUE) {
+                FicheRepere(e.texte("nom"), etat(e), listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}"), e.texte("panne")) { ouvrir(module.id) }
+            }
+        }
     }
 
     @Composable

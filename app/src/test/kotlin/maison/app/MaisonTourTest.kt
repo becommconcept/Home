@@ -9,7 +9,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import maison.regles.Saison
+import maison.services.Irobot
+import maison.services.Ohme
 import maison.services.Service
+import maison.services.ServiceOhme
 import maison.services.ServiceTondeuse
 import maison.services.Stiga
 import maison.socle.Role
@@ -17,6 +20,7 @@ import maison.socle.ecrire
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -44,17 +48,17 @@ class MaisonTourTest : Ecrans() {
     }
 
     @Test fun unPointDuJardinSuitLaMaison() {
-        val face = VuesMaison.placer(Offset(-300f, 0f), 0)
-        val dos = VuesMaison.placer(Offset(-300f, 0f), 18)
+        val face = VuesMaison.placer(Lieu(-300f, 0f, 0f), 0)
+        val dos = VuesMaison.placer(Lieu(-300f, 0f, 0f), 18)
         assertEquals(239.5f, face.x, .1f); assertEquals(372.9f, face.y, .1f)
         assertEquals(839.5f, dos.x, .1f); assertEquals(372.9f, dos.y, .1f)
         // De côté, il passe devant ou derrière la maison, jamais hors de l'image.
-        assertEquals(229.3f, VuesMaison.placer(Offset(-300f, 0f), 9).y, .1f)
-        assertEquals(516.5f, VuesMaison.placer(Offset(-300f, 0f), 27).y, .1f)
+        assertEquals(229.3f, VuesMaison.placer(Lieu(-300f, 0f, 0f), 9).y, .1f)
+        assertEquals(516.5f, VuesMaison.placer(Lieu(-300f, 0f, 0f), 27).y, .1f)
     }
 
     private fun tondeuse(vararg champs: Pair<String, Any?>) = central.ecrire(Service.TYPE, ServiceTondeuse.ID, "nom" to "Tondeuse du jardin", "batterie" to 71, "lu" to 1_798_300_000_000, *champs)
-    private fun point() = regle.onNodeWithContentDescription("Tondeuse dans le jardin")
+    private fun point() = regle.onNodeWithContentDescription("Tondeuse sur la maison")
     private fun fiche() = regle.onNodeWithText("Voir dans Maison")
     private fun tourner(fois: Int) = repeat(fois) {
         val actions = regle.onNodeWithContentDescription("Vue de la maison").fetchSemanticsNode().config[SemanticsActions.CustomActions]
@@ -89,5 +93,27 @@ class MaisonTourTest : Ecrans() {
         exemple(); afficher(Role.CENTRAL)
         point().performClick()
         regle.onNodeWithText("À relier dans les réglages").assertExists(); photo("tab-maison-point-non-relie")
+    }
+
+    @Test fun lesIconesNeSeRecouvrentJamais() {
+        fun r(id: String, l: Lieu, trait: Boolean) = Repere(id, id, 0, l, trait, false, false) {}
+        for (robots in 0..3) {
+            val tous = List(robots) { r("robot$it", Lieu.toit(it, robots), false) } + r("tondeuse", Lieu.TONDEUSE, true) + r("borne", Lieu.BORNE, true)
+            for (v in 0 until VuesMaison.NOMBRE) {
+                val p = disposer(tous, v).values.toList()
+                for (i in p.indices) { assertTrue("vue $v ${p[i]}", p[i].x in 40f..1040f && p[i].y in 60f..700f); for (j in 0 until i) assertTrue("vue $v, $robots robots : ${p[i]} et ${p[j]}", (p[i] - p[j]).getDistance() > 60f) }
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = TAB) fun lesAppareilsSontAleurPlace() {
+        exemple(); tondeuse("etat" to Stiga.BASE)
+        listOf("Salon" to Irobot.TRAVAIL, "Étage" to Irobot.BASE).forEach { (nom, etat) -> central.ecrire(Service.TYPE, "robot-$nom", "nom" to nom, "modele" to "Roomba", "etat" to etat, "batterie" to 64, "lu" to 1_798_300_000_000) }
+        central.ecrire(Service.TYPE, ServiceOhme.ID, "etat" to Ohme.CHARGE, "watts" to 7200, "batterie" to 64, "lu" to 1_798_300_000_000)
+        afficher(Role.CENTRAL); photo("vue3d-0")
+        regle.onNodeWithContentDescription("Salon sur la maison").performClick(); regle.onNodeWithText("Au travail").assertExists(); photo("vue3d-robot")
+        regle.onNodeWithContentDescription("Borne de recharge sur la maison").performClick(); regle.onNodeWithText("7,2 kW, batterie à 64\u00A0%").assertExists(); photo("vue3d-borne")
+        regle.onNodeWithContentDescription("Borne de recharge sur la maison").performClick()
+        for (i in 1..3) { tourner(1); photo("vue3d-$i") }
     }
 }

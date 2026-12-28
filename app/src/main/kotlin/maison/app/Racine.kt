@@ -260,7 +260,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     val heure = DateTimeFormatter.ofPattern("HH:mm").format(m)
     if (grand) {
         val temps = Meteos.etat(x.docs, x.maintenant)
-        Entete(heure, date, maison = true, coin = Saints.du(x.aujourdhui), reperes = modules.mapNotNull { it.repere(x, ouvrir) }, dessous = { if (temps != null) Texte("${degres(temps.temperature)}, ${temps.ciel.nom.lowercase()}", t(34, 16), graisse = 600, couleur = if (LocalNuit.current) Color.White else Color(0xFF122033)) }) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
+        Entete(heure, date, maison = true, coin = Saints.du(x.aujourdhui), reperes = modules.flatMap { it.reperes(x, ouvrir) }, dessous = { if (temps != null) Texte("${degres(temps.temperature)}, ${temps.ciel.nom.lowercase()}", t(34, 16), graisse = 600, couleur = if (LocalNuit.current) Color.White else Color(0xFF122033)) }) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
     } else {
         Entete(date, "${if (m.hour in 5..17) "Bonjour" else "Bonsoir"} ${x.moi?.let(x::nom).orEmpty()}", coin = Saints.du(x.aujourdhui)) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
     }
