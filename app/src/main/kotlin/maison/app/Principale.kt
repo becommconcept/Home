@@ -57,7 +57,7 @@ class Principale : ComponentActivity() {
 
     override fun onUserInteraction() { super.onUserInteraction(); maison.toucher() }
 
-    override fun onStart() { super.onStart(); maison.natives.revenue(); maison.devant = true; maison.avis.affichee(true) }
+    override fun onStart() { super.onStart(); maison.natives.revenue(); maison.devant = true; maison.avis.affichee(true); maison.garde?.affichee() }
 
     override fun onStop() { maison.devant = false; maison.avis.affichee(false); super.onStop() }
 

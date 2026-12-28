@@ -27,6 +27,7 @@ import kotlin.random.Random
 import maison.jeux.bombe.Bombe
 import maison.jeux.commun.ArbitreSalle
 import maison.jeux.territoires.Territoires
+import maison.regles.ArbitreAlarme
 import maison.regles.ArbitreNaval
 import maison.regles.Arrivees
 import maison.regles.Taches
@@ -59,7 +60,7 @@ abstract class Ecrans {
     protected val dossier = Files.createTempDirectory("ecrans").toFile()
     protected val arbitre = ArbitreNaval(Random(5)) { 1_800_000_000_000 }
     /** Heure de l'arbitre des nouveaux jeux : la vraie, pour que les comptes à rebours affichés aient un sens. */
-    private val arbitres = listOf(arbitre, ArbitreSalle(Territoires, Random(5)), ArbitreSalle(Bombe, Random(5)))
+    private val arbitres = listOf(arbitre, ArbitreSalle(Territoires, Random(5)), ArbitreSalle(Bombe, Random(5)), ArbitreAlarme())
     protected val central = Central(dossier, 0, arbitres = arbitres)
     protected val samedi = LocalDate.of(2026, 12, 26)
     protected val heure = samedi.atTime(17, 50)

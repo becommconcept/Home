@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import maison.app.modules.ChoixLieu
+import maison.regles.Alarme
 import maison.regles.Profils
 import maison.socle.Appareil
 import maison.socle.Central
@@ -31,6 +32,8 @@ import maison.socle.supprimer
 
 @Composable
 fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) {
+    // Ajouter un téléphone ici suffirait à couper l'alarme.
+    if (x.role == Role.CENTRAL && Alarme.etat(x.docs).active) return Column(Modifier.fillMaxSize().background(c.fond)) { Entete("Réglages", "Écran central", retour); Column(Modifier.padding(d(48, 20))) { Vide("Les réglages s’ouvrent quand l’alarme est coupée.") } }
     // L'écran central est commun : ses réglages s'ouvrent au nom d'un administrateur, s'il y en a.
     var ouvert by remember { mutableStateOf(x.role == Role.TELEPHONE || Profils.admins(x.docs).isEmpty()) }
     if (!ouvert) return ReserveAdmins(x, retour) { ouvert = true }

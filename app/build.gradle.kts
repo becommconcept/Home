@@ -12,8 +12,8 @@ android {
         applicationId = "fr.maison.centre"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
-        versionName = "0.112"
+        versionCode = 37
+        versionName = "0.112 (essai alarme)"
         // Les bibliothèques d'appel et de réseau privé n'existent que pour ces processeurs, ceux des téléphones et tablettes.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // Identifie l'application Ohme auprès de son service. Gardée hors du dépôt, qui est public.
@@ -42,6 +42,8 @@ android {
     }
     buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    // Le modèle de sons est lu directement dans le fichier d'installation.
+    androidResources { noCompress += "tflite" }
     // Bibliothèque Tailscale compressée dans le fichier d'installation : moitié moins à télécharger.
     packaging { jniLibs.useLegacyPackaging = true; resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF" }
     testOptions {
@@ -59,6 +61,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("io.github.webrtc-sdk:android:150.7871.10")
+    implementation("org.tensorflow:tensorflow-lite:2.17.0") // Reconnaissance du bruit de verre brisé, sur l'appareil.
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.core:core-ktx:1.17.0")

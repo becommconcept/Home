@@ -21,6 +21,7 @@ import maison.jeux.bombe.Bombe
 import maison.jeux.commun.ArbitreSalle
 import maison.jeux.territoires.Territoires
 import maison.regles.Agendas
+import maison.regles.ArbitreAlarme
 import maison.regles.ArbitreNaval
 import maison.regles.Distance
 import maison.regles.Naval
@@ -63,6 +64,10 @@ class Maison : Application() {
     val agenda by lazy { AgendaTelephone(this, { _noeud.value }, { _moi.value }) }
     val sauvegarde by lazy { SauvegardeDrive(this, { _noeud.value }) { nomAppareil() } }
     private fun nomAppareil() = if (role == Role.CENTRAL) "l’écran central" else _noeud.value?.docs?.value?.get(Cle("profil", _moi.value.orEmpty()))?.let { "le téléphone de ${it.texte("nom")}" } ?: "un téléphone"
+    /** Surveillance de la maison, sur l'écran central seulement. */
+    var garde: Garde? = null
+        private set
+    val avisAlarme by lazy { AvisAlarme(this) }
     private var platine: Platine? = null
     val telephonie by lazy { Telephonie(this) }
     val minuterie by lazy { Minuterie(this) }
@@ -70,6 +75,8 @@ class Maison : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Copie faite pour partager un film de l'alarme : elle ne survit pas au partage.
+        File(cacheDir, "film").deleteRecursively()
         _moi.value = prefs.getString("moi", null)
         _coupes.value = prefs.getStringSet("coupes", null).orEmpty().toSet()
         when (role) {
@@ -114,6 +121,7 @@ class Maison : Application() {
     fun quitterFoyer() {
         _noeud.value?.fermer()
         avis.arreter()
+        avisAlarme.arreter()
         minuterie.arreter()
         telephonie.arreter()
         avis.oublier()
@@ -129,12 +137,13 @@ class Maison : Application() {
     }
 
     private fun demarrerCentral() {
-        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval(), ArbitreSalle(Territoires), ArbitreSalle(Bombe)))
+        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval(), ArbitreSalle(Territoires), ArbitreSalle(Bombe), ArbitreAlarme()))
         _noeud.value = n
         minuterie.suivre(n)
         chronometrer(n)
         telephonie.suivre(n)
         connexions = Connexions(this, n)
+        garde = Garde(this, n).also { it.demarrer() }
         platine = Platine(this, n)
         decouverte.annoncer(n.port)
         internet.demarrer()
@@ -163,6 +172,7 @@ class Maison : Application() {
         n.utiliser(_moi.value)
         _noeud.value = n
         avis.suivre(n)
+        avisAlarme.suivre(n, n.lien)
         minuterie.suivre(n)
         telephonie.suivre(n)
         agenda.suivre(n)

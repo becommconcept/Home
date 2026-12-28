@@ -62,7 +62,9 @@ import maison.app.jeux.commun.LocalModulesActifs
 import maison.app.modules.TachesApp
 import maison.app.modules.degres
 import maison.app.modules.enMs
+import maison.regles.Alarme
 import maison.regles.Alertes
+import maison.regles.ModeAlarme
 import maison.regles.Ciel
 import maison.regles.Meteos
 import maison.jeux.commun.Etape
@@ -100,6 +102,9 @@ fun Racine(app: Maison, noeud: Noeud) {
     }
     val demande by app.avis.aOuvrir.collectAsState()
     if (role == Role.CENTRAL) {
+        // Maison vide : l'écran ne montre rien de la famille et ne coupe l'alarme qu'avec le code.
+        val alarme = Alarme.etat(docs)
+        if (alarme.veille && alarme.mode == ModeAlarme.ABSENCE) return EcranGarde(x)
         val geste by app.geste.collectAsState()
         val minutes = ReglagesMaison.veille(docs).minutes
         var veille by remember { mutableLongStateOf(0) }

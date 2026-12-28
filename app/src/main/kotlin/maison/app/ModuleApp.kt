@@ -1,6 +1,7 @@
 package maison.app
 
 import maison.socle.Onglet
+import maison.app.modules.AlarmeApp
 import maison.app.modules.AnniversairesApp
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
@@ -92,7 +93,7 @@ interface ModuleApp {
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, TableauApp, PhotosApp, NavalApp, TerritoiresApp, BombeApp, EchecsApp)
+val MODULES: List<ModuleApp> = listOf(AlarmeApp, MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, TableauApp, PhotosApp, NavalApp, TerritoiresApp, BombeApp, EchecsApp)
 /** Sous-section d'un onglet : tous ses modules sont sur une même page. */
 class Rubrique(val nom: String, val onglet: Onglet, vararg val modules: ModuleApp)
 
@@ -101,7 +102,7 @@ val RUBRIQUES = listOf(
     Rubrique("Appareils", Onglet.MAISON, RobotsApp, TondeuseApp),
     Rubrique("Voiture", Onglet.MAISON, VoitureApp, RechargeApp),
     Rubrique("Météo", Onglet.MAISON, MeteoApp),
-    Rubrique("Wi-Fi", Onglet.MAISON, WifiApp),
+    Rubrique("Alarme, Wi-Fi", Onglet.MAISON, AlarmeApp, WifiApp),
     Rubrique("Échanges", Onglet.FAMILLE, MessagesApp, AppelsApp, NotesApp),
     Rubrique("Repas", Onglet.FAMILLE, MenuApp, CoursesApp, MinuteursApp),
     Rubrique("Présences", Onglet.FAMILLE, PresenceApp, ArriveesApp),

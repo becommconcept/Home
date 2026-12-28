@@ -24,7 +24,7 @@ const val ORDRE_ARBITRE = "_ordre"
  * Version de l'écran central qui sait arbitrer ce type de demande. Un écran central plus ancien la diffuserait à tous,
  * secrets compris : un nouveau jeu prend donc le numéro de la version qui l'apporte.
  */
-fun versionArbitre(type: String) = if (type == "naval$ORDRE_ARBITRE") 5 else 6
+fun versionArbitre(type: String) = when (type) { "naval$ORDRE_ARBITRE" -> 5; "alarme$ORDRE_ARBITRE" -> 7; else -> 6 }
 
 /**
  * Règles que seul l'écran central applique, pour un jeu dont les appareils ne doivent pas tout savoir.
@@ -66,6 +66,9 @@ class Central(
     val appareils: StateFlow<List<Appareil>> = _appareils.asStateFlow()
     private val _connectes = MutableStateFlow(emptySet<String>())
     val connectes: StateFlow<Set<String>> = _connectes.asStateFlow()
+    private val _surPlace = MutableStateFlow(emptySet<String>())
+    /** Téléphones reliés par le réseau de la maison. Ceux de l'accès à distance arrivent par le réseau privé ou par un relais interne. */
+    val surPlace: StateFlow<Set<String>> = _surPlace.asStateFlow()
     private val _invitation = MutableStateFlow<Invitation?>(null)
     val invitation: StateFlow<Invitation?> = _invitation.asStateFlow()
     private var essais = 0
@@ -142,7 +145,7 @@ class Central(
         synchronized(verrou) { journal.fermer() }
     }
 
-    private class Client(val appareil: String, val canal: Canal, val version: Int, val profil: String?) {
+    private class Client(val appareil: String, val canal: Canal, val version: Int, val profil: String?, val local: Boolean) {
         val file = LinkedBlockingQueue<Message>()
         val attendus: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
@@ -173,7 +176,7 @@ class Central(
             }
             canal.envoyer(Message.Accueil(foyer, version))
             val depuis = canal.lire() as? Message.Depuis ?: return
-            client = Client(bonjour.appareil, canal, depuis.version, depuis.profil)
+            client = Client(bonjour.appareil, canal, depuis.version, depuis.profil, prise.inetAddress.run { isSiteLocalAddress || isLinkLocalAddress })
             synchronized(verrou) {
                 // Un appareil oublié pendant l'échange ne doit pas s'abonner.
                 if (_appareils.value.none { it.id == client.appareil }) return
@@ -205,7 +208,10 @@ class Central(
         }
     }
 
-    private fun presents() { _connectes.value = clients.map { it.appareil }.toSet() }
+    private fun presents() {
+        _connectes.value = clients.map { it.appareil }.toSet()
+        _surPlace.value = clients.filter { it.local }.map { it.appareil }.toSet()
+    }
 
     private fun codeValable() = synchronized(verrou) {
         _invitation.value?.takeIf { it.expire > horloge() }?.code.also { if (it == null) _invitation.value = null }
@@ -221,8 +227,8 @@ class Central(
     companion object {
         const val PORT = 47810
         const val ID = "central"
-        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. 5 : bataille navale arbitrée. 6 : territoires et bombe. */
-        internal const val VERSION = 6
+        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. 5 : bataille navale arbitrée. 6 : territoires et bombe. 7 : alarme. */
+        internal const val VERSION = 7
         const val DUREE_CODE = 10 * 60_000L
         internal const val SILENCE = 130_000
         private const val RYTHME = 50L

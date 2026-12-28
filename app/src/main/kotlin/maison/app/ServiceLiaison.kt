@@ -73,6 +73,7 @@ class ServiceLiaison : Service() {
         val suivi = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 val noeud = maison.noeud.value ?: return
+                maison.garde?.secteur(i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0, i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true))
                 val niveau = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1).takeIf { it >= 0 && i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true) }
                 Alertes.batterie(noeud, niveau, i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0, System.currentTimeMillis())
             }
@@ -133,6 +134,6 @@ class Reveil : BroadcastReceiver() {
         app.sauvegarde.suivre()
         // Quelques secondes pour retrouver l'écran central avant que le téléphone ne se rendorme.
         val suite = goAsync()
-        Handler(Looper.getMainLooper()).postDelayed({ app.avis.examiner(); suite.finish() }, 5_000)
+        Handler(Looper.getMainLooper()).postDelayed({ app.avis.examiner(); app.avisAlarme.examiner(); suite.finish() }, 5_000)
     }
 }

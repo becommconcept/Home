@@ -72,6 +72,11 @@
             android:name=".ServiceAppel"
             android:exported="false"
             android:foregroundServiceType="microphone|camera|connectedDevice" />
+        <!-- Écran central : caméra et micro de l'alarme. Démarré pendant que l'application est affichée, comme Android l'exige. -->
+        <service
+            android:name=".ServiceGarde"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera" />
         <service
             android:name=".AccesMusique"
             android:exported="true"
@@ -91,6 +96,7 @@
         </receiver>
         <receiver android:name=".ReponseRetour" android:exported="false" />
         <receiver android:name=".Sonnerie" android:exported="false" />
+        <receiver android:name=".GesteAlarme" android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.photo"
