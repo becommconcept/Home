@@ -4,6 +4,8 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.random.Random
 import kotlinx.serialization.Serializable
+import maison.jeux.commun.Etape
+import maison.jeux.commun.Seance
 
 /** Bataille navale « Mer commune » : toutes les flottes partagent la même grille et peuvent se superposer. Moteur pur, sans réseau ni écran. */
 @Serializable
@@ -67,15 +69,13 @@ class RegleNavale(message: String, val navire: Int? = null) : Exception(message)
 
 @Serializable
 data class PartieNavale(
-    val id: String,
-    val code: String,
-    /** Nul quand la partie est créée depuis l'écran central. */
-    val createur: String?,
-    val quand: Long,
+    override val id: String,
+    override val code: String,
+    override val createur: String?,
+    override val quand: Long,
     val config: ConfigNavale = ConfigNavale(),
     val phase: PhaseNavale = PhaseNavale.SALON,
-    /** matchVersion : augmente à chaque recommencement. Une action d'une version passée est ignorée. */
-    val version: Int = 1,
+    override val version: Int = 1,
     val joueurs: List<JoueurNaval> = emptyList(),
     val taille: Int = 12,
     val recifs: Set<Int> = emptySet(),
@@ -87,11 +87,16 @@ data class PartieNavale(
     val serie: Int = 0,
     val manche: Int = 1,
     /** Augmente à chaque tir ou tour passé : une même action envoyée deux fois ne compte qu'une fois. */
-    val coup: Int = 0,
+    override val coup: Int = 0,
     val signaux: List<SignalNaval> = emptyList(),
     val finPrevue: Long? = null,
     val gagnants: List<String> = emptyList(),
-) {
+) : Seance {
+    override val etape get() = when (phase) { PhaseNavale.SALON -> Etape.SALON; PhaseNavale.FINIE -> Etape.FINIE; else -> Etape.EN_COURS }
+    override val inscrits get() = joueurs.map { it.id }
+    override val partis get() = joueurs.filter { it.parti }.map { it.id }.toSet()
+    override val echeance get() = finPrevue?.takeIf { phase == PhaseNavale.COMBAT }
+
     fun joueur(id: String) = joueurs.find { it.id == id }
     val actif: String? get() = if (phase == PhaseNavale.COMBAT) ordre.getOrNull(tour) else null
     fun occupants(case: Int) = navires.filter { case in it.cases }.map { Occupant(it.joueur, it.numero, it.pose) }.sortedWith(compareBy({ it.pose }, { o -> joueurs.indexOfFirst { it.id == o.joueur } }))
@@ -110,19 +115,11 @@ data class PartieNavale(
     /** Seule version à donner aux autres appareils : aucun navire encore à flot n'y figure avant la fin. */
     fun masquee() = if (phase == PhaseNavale.FINIE) this else copy(navires = navires.filter { it.coule })
 
-    /** Peut lancer, régler, passer un tour ou supprimer. `null` : écran central. */
-    fun dirige(qui: String?) = qui == null || qui == createur
-    fun peutRecommencer(qui: String?) = when (phase) {
-        PhaseNavale.SALON -> false
-        PhaseNavale.FINIE -> qui == null || joueur(qui) != null
-        else -> dirige(qui)
-    }
-
     /** Secteur de la case : numéro de joueur, ou nul pour la zone centrale neutre. */
     fun secteur(case: Int) = MoteurNaval.secteur(case, taille, joueurs.size)
     fun nom(case: Int) = MoteurNaval.nomCase(case, taille)
 
-    companion object { const val MAX = 6 }
+    companion object { const val MAX = Seance.MAX }
 }
 
 object MoteurNaval {
@@ -147,9 +144,7 @@ object MoteurNaval {
 
     fun creer(id: String, createur: String?, config: ConfigNavale, codes: Set<String>, quand: Long, hasard: Random): PartieNavale {
         exiger(config.valable) { "Réglages impossibles." }
-        var code: String
-        do code = (1..4).map { ALPHABET.random(hasard) }.joinToString("") while (code in codes)
-        return PartieNavale(id, code, createur, quand, config, joueurs = listOfNotNull(createur?.let { JoueurNaval(it) }))
+        return PartieNavale(id, Seance.nouveauCode(codes, hasard), createur, quand, config, joueurs = listOfNotNull(createur?.let { JoueurNaval(it) }))
     }
 
     fun regler(p: PartieNavale, config: ConfigNavale): PartieNavale {
@@ -325,5 +320,4 @@ object MoteurNaval {
 
     const val SATUREE = "Zone saturée"
     val REACTIONS = listOf("👏", "😱", "😂", "🎯")
-    private const val ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 }

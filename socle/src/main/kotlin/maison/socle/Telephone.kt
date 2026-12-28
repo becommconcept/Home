@@ -110,7 +110,7 @@ class Telephone(private val dossier: File, private val chemins: () -> Iterable<A
     }
 
     /** Un écran central plus ancien montrerait à tous une donnée privée. */
-    private fun peutPartir(modif: Modif) = if (modif.type.endsWith(ORDRE_ARBITRE)) (_versionCentrale.value ?: 0) >= 5 else avecPrive || ENTRE !in modif.champs && etat.value[modif.cle]?.a(ENTRE) != true
+    private fun peutPartir(modif: Modif) = if (modif.type.endsWith(ORDRE_ARBITRE)) (_versionCentrale.value ?: 0) >= versionArbitre(modif.type) else avecPrive || ENTRE !in modif.champs && etat.value[modif.cle]?.a(ENTRE) != true
 
     override fun modifier(modif: Modif) {
         synchronized(verrou) {

@@ -21,6 +21,12 @@ data class Invitation(val code: String, val expire: Long) {
 const val ORDRE_ARBITRE = "_ordre"
 
 /**
+ * Version de l'écran central qui sait arbitrer ce type de demande. Un écran central plus ancien la diffuserait à tous,
+ * secrets compris : un nouveau jeu prend donc le numéro de la version qui l'apporte.
+ */
+fun versionArbitre(type: String) = if (type == "naval$ORDRE_ARBITRE") 5 else 6
+
+/**
  * Règles que seul l'écran central applique, pour un jeu dont les appareils ne doivent pas tout savoir.
  * Une demande (`ordres`) n'est ni gardée ni diffusée : elle est confiée à `trancher`, une à la fois.
  */
@@ -215,8 +221,8 @@ class Central(
     companion object {
         const val PORT = 47810
         const val ID = "central"
-        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. 5 : jeux arbitrés. */
-        internal const val VERSION = 5
+        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. 5 : bataille navale arbitrée. 6 : territoires et bombe. */
+        internal const val VERSION = 6
         const val DUREE_CODE = 10 * 60_000L
         internal const val SILENCE = 130_000
         private const val RYTHME = 50L
