@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 35
-        versionName = "0.110 (essai 28 décembre)"
+        versionName = "0.111"
         // Les bibliothèques d'appel et de réseau privé n'existent que pour ces processeurs, ceux des téléphones et tablettes.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // Identifie l'application Ohme auprès de son service. Gardée hors du dépôt, qui est public.

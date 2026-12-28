@@ -26,6 +26,7 @@ import maison.regles.Distance
 import maison.regles.Naval
 import maison.socle.Adresse
 import maison.socle.Central
+import maison.socle.Cle
 import maison.socle.Noeud
 import maison.socle.Role
 import maison.socle.Telephone
@@ -60,6 +61,8 @@ class Maison : Application() {
     var connexions: Connexions? = null
         private set
     val agenda by lazy { AgendaTelephone(this, { _noeud.value }, { _moi.value }) }
+    val sauvegarde by lazy { SauvegardeDrive(this, { _noeud.value }) { nomAppareil() } }
+    private fun nomAppareil() = if (role == Role.CENTRAL) "l’écran central" else _noeud.value?.docs?.value?.get(Cle("profil", _moi.value.orEmpty()))?.let { "le téléphone de ${it.texte("nom")}" } ?: "un téléphone"
     private var platine: Platine? = null
     val telephonie by lazy { Telephonie(this) }
     val minuterie by lazy { Minuterie(this) }
@@ -115,6 +118,7 @@ class Maison : Application() {
         telephonie.arreter()
         avis.oublier()
         agenda.oublier()
+        sauvegarde.oublier()
         internet.desactiver()
         ServiceLiaison.arreter(this)
         decouverte.arreter()
@@ -134,6 +138,7 @@ class Maison : Application() {
         platine = Platine(this, n)
         decouverte.annoncer(n.port)
         internet.demarrer()
+        sauvegarde.suivre()
     }
 
     /** Fait avancer chaque partie à l'heure prévue, même si personne ne joue : fin d'un tour, d'un vote ou d'une partie chronométrée. */
@@ -162,6 +167,7 @@ class Maison : Application() {
         telephonie.suivre(n)
         agenda.suivre(n)
         internet.suivre(n)
+        sauvegarde.suivre()
         if (internet.etat.value.run { actif && !identifie }) internet.demarrer()
     }
 }

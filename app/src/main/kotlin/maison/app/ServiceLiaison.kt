@@ -130,6 +130,7 @@ class Reveil : BroadcastReceiver() {
         val telephone = app.noeud.value as? Telephone ?: return
         telephone.reessayer()
         app.agenda.actualiser()
+        app.sauvegarde.suivre()
         // Quelques secondes pour retrouver l'écran central avant que le téléphone ne se rendorme.
         val suite = goAsync()
         Handler(Looper.getMainLooper()).postDelayed({ app.avis.examiner(); suite.finish() }, 5_000)

@@ -35,6 +35,11 @@ object Anniversaires {
         Fete(d.id, d.texte("nom"), date, annee?.let { date.year - it }?.takeIf { it >= 0 }, annee, mois, jour)
     }.sortedWith(compareBy({ it.date }, { it.nom.lowercase() }))
 
+    private val MOIS = listOf("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+
+    /** Par nom, jour, mois ou année de naissance : « marie », « mars », « 12 mars », « 1956 ». */
+    fun chercher(fetes: List<Fete>, texte: String) = fetes.filter { Recherche.trouve(texte, "${it.nom} ${it.jour} ${MOIS[it.mois - 1]} ${it.annee ?: ""}") }
+
     /** Sans année, le 29 février est accepté. */
     fun valide(jour: Int, mois: Int, annee: Int?) = mois in 1..12 && jour in 1..YearMonth.of(annee ?: 2024, mois).lengthOfMonth()
 

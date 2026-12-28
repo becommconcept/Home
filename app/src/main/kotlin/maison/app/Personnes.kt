@@ -109,12 +109,16 @@ fun Personnes(x: Contexte, retirer: (String, String) -> Unit) = Section("Personn
 @Composable
 fun ReserveAdmins(x: Contexte, retour: () -> Unit, ouvrir: () -> Unit) = Column(Modifier.fillMaxSize().background(c.fond).verticalScroll(rememberScrollState())) {
     Entete("Réglages", "Réservés aux administrateurs", retour) { VersionApp() }
-    Column(Modifier.padding(d(48, 20)), Arrangement.spacedBy(d(20, 12))) {
-        Titre("Qui êtes-vous ?")
-        Profils.admins(x.docs).forEach { p ->
-            Carte(Modifier.fillMaxWidth(), ouvrir) {
-                Row(horizontalArrangement = Arrangement.spacedBy(d(20, 14)), verticalAlignment = Alignment.CenterVertically) { Visage(x, p.id, d(76, 44)); Corps(p.texte("nom"), graisse = 700) }
-            }
+    Column(Modifier.padding(d(48, 20)), Arrangement.spacedBy(d(20, 12))) { ChoixAdmin(x, ouvrir) }
+}
+
+/** L'écran central est commun à tous : on y demande quel administrateur est devant. */
+@Composable
+fun ChoixAdmin(x: Contexte, ouvrir: () -> Unit) {
+    Titre("Qui êtes-vous ?")
+    Profils.admins(x.docs).forEach { p ->
+        Carte(Modifier.fillMaxWidth(), ouvrir) {
+            Row(horizontalArrangement = Arrangement.spacedBy(d(20, 14)), verticalAlignment = Alignment.CenterVertically) { Visage(x, p.id, d(76, 44)); Corps(p.texte("nom"), graisse = 700) }
         }
     }
 }

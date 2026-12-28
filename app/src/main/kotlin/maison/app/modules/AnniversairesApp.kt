@@ -15,11 +15,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import maison.app.Bouton
+import maison.app.BoutonRond
 import maison.app.Carte
 import maison.app.Champ
 import maison.app.Confirmer
@@ -28,22 +30,28 @@ import maison.app.Corps
 import maison.app.Espace
 import maison.app.Icone
 import maison.app.KeyboardCapitalizationMots
+import maison.app.Maison
 import maison.app.ModuleApp
 import maison.app.Note
+import maison.app.PageSauvegarde
 import maison.app.R
 import maison.app.Titre
 import maison.app.Vide
 import maison.app.c
 import maison.app.d
 import maison.app.defile
+import maison.app.resumeSauvegarde
 import maison.regles.Anniversaires
 import maison.regles.Anniversaires.Fete
+import maison.regles.SauvegardeAnniversaires
 import maison.socle.Module
 import maison.socle.Onglet
+import maison.socle.Role
 
 object AnniversairesApp : ModuleApp {
-    override val module = Module("anniversaires", "Anniversaires", Onglet.AGENDA, setOf(Anniversaires.TYPE))
+    override val module = Module("anniversaires", "Anniversaires", Onglet.AGENDA, setOf(Anniversaires.TYPE, SauvegardeAnniversaires.TYPE))
     override val icone = R.drawable.ic_anniversaire
+    private const val SAUVEGARDE = "@sauvegarde"
     private val MOIS = listOf("Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre")
     private val LONG = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
     private val COURT = DateTimeFormatter.ofPattern("d MMMM", Locale.FRENCH)
@@ -71,12 +79,20 @@ object AnniversairesApp : ModuleApp {
     @Composable
     override fun Ecran(x: Contexte) {
         var page by rememberSaveable { mutableStateOf<String?>(null) }
+        var cherche by rememberSaveable { mutableStateOf("") }
         val tous = prochains(x)
+        if (page == SAUVEGARDE) return PageSauvegarde(x, (LocalContext.current.applicationContext as? Maison)?.sauvegarde) { page = null }
         page?.let { id -> return Edition(x, tous.find { it.id == id }) { page = null } }
+        val trouves = Anniversaires.chercher(tous, cherche)
         Column(Modifier.defile(), Arrangement.spacedBy(d(18, 10))) {
             Bouton("Ajouter un anniversaire", Modifier.fillMaxWidth(), fort = true, icone = R.drawable.ic_plus) { page = "" }
             if (tous.isEmpty()) Vide("Aucun anniversaire noté. Le prochain s’affichera sur l’accueil de tous les appareils.")
-            tous.forEach { f ->
+            else Row(horizontalArrangement = Arrangement.spacedBy(d(16, 10)), verticalAlignment = Alignment.CenterVertically) {
+                Champ(cherche, { cherche = it }, "Rechercher un nom, un mois", Modifier.weight(1f), KeyboardCapitalizationMots, ImeAction.Search)
+                if (cherche.isNotEmpty()) BoutonRond(R.drawable.ic_fermer, "Effacer la recherche") { cherche = "" }
+            }
+            if (tous.isNotEmpty() && trouves.isEmpty()) Vide("Aucun anniversaire ne correspond à « ${cherche.trim()} ».")
+            trouves.forEach { f ->
                 Carte(Modifier.fillMaxWidth(), { page = f.id }) {
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(20, 12)), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -86,6 +102,11 @@ object AnniversairesApp : ModuleApp {
                         Icone(R.drawable.ic_crayon, d(36, 20), "Modifier", c.discret)
                     }
                 }
+            }
+            // Sur l'écran central, commun à tous, la page demande d'abord quel administrateur est là.
+            if (x.configure || x.role == Role.CENTRAL) Carte(Modifier.fillMaxWidth(), { page = SAUVEGARDE }) {
+                Corps("Sauvegarde dans le Drive", graisse = 700)
+                Note(resumeSauvegarde(x))
             }
             Espace(20, 12)
         }
