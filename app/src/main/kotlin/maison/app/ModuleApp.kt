@@ -92,7 +92,7 @@ interface ModuleApp {
      */
     fun accueil(x: Contexte): Boolean
     /**
-     * Ce que montre la tuile, élément par élément. Écartée d'un glissement, elle ne revient sur l'accueil que si un élément s'y ajoute.
+     * Ce que montre la tuile, élément par élément. Écartée d'un glissement, elle disparaît de l'accueil, icône comprise, et ne revient que si un élément s'y ajoute.
      * Sans précision, tout changement de texte compte ; un module dont le texte change sans rien annoncer de neuf doit répondre lui-même.
      */
     fun nouveautes(x: Contexte): Set<String> = setOf(resume(x).toString())

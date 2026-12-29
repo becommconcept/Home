@@ -297,10 +297,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
         val carteVisible = carte?.takeIf { !ecartes.cache(it.id, it.nouveautes) }
         // Les modules de la carte partent avec elle : ils ne reviennent pas en tuiles quand le moment change.
         if (carteVisible != null) key(carteVisible.id) { carteVisible.dessin(Modifier.ecartable { ecarter(carteVisible.nom, mapOf(carteVisible.id to carteVisible.nouveautes) + montres.filterKeys { it in carteVisible.modules }.mapNotNull { (id, l) -> l?.let { id to it } }) }, ouvrir); Espace(24, 12) }
-        val (pleins, vides) = modules.filter { it.module.id !in carteVisible?.modules.orEmpty() }.partition { m ->
-            val l = montres[m.module.id]
-            l != null && m.module.id !in carte?.modules.orEmpty() && !(m.ecartable(x) && ecartes.cache(m.module.id, l))
-        }
+        // Un module écarté n'a plus ni tuile ni icône jusqu'à la prochaine nouveauté. Il reste dans son onglet.
+        val (pleins, vides) = modules.filter { m ->
+            m.module.id !in carteVisible?.modules.orEmpty() && !(m.ecartable(x) && ecartes.cache(m.module.id, montres[m.module.id].orEmpty()))
+        }.partition { montres[it.module.id] != null }
         if (pleins.isNotEmpty() || modules.isEmpty()) Tuiles(x, moment.ordonner(pleins).sortedByDescending { it.prioritaire(x) }, ouvrir) { m -> ecarter(m.module.nom, mapOf(m.module.id to m.nouveautes(x))) }
         if (vides.isNotEmpty()) { if (pleins.isNotEmpty() || carteVisible != null) Espace(30, 16); Raccourcis(vides, ouvrir) }
         Espace(24, 14)

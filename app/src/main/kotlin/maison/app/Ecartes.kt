@@ -1,17 +1,18 @@
 package maison.app
 
 import android.content.SharedPreferences
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,7 +23,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -56,9 +56,14 @@ class Ecartes(private val prefs: SharedPreferences? = null) {
         return { garder(paves.keys.fold(vus) { m, id -> avant[id]?.let { m + (id to it) } ?: (m - id) }) }
     }
 
-    /** Oublie ce qui n'est plus montré, pour qu'il compte comme nouveau s'il revient. Nul : le pavé n'a plus rien à montrer. */
-    fun ranger(montres: Map<String, Set<String>?>) =
-        garder(montres.entries.fold(vus) { m, (id, l) -> val v = m[id]; if (v == null) m else if (l == null) m - id else m + (id to v.intersect(l)) })
+    /**
+     * Oublie ce qui n'est plus montré, pour qu'il compte comme nouveau s'il revient. Nul : le module n'a plus rien à montrer ; il reste caché,
+     * sans même son icône. Un pavé revenu avec du nouveau n'est plus écarté.
+     */
+    fun ranger(montres: Map<String, Set<String>?>) = garder(montres.entries.fold(vus) { m, (id, l) ->
+        val v = m[id]
+        if (v == null) m else if (!v.containsAll(l.orEmpty())) m - id else m + (id to v.intersect(l.orEmpty()))
+    })
 
     fun oublier() = garder(emptyMap())
 
@@ -71,16 +76,17 @@ val LocalEcartes = compositionLocalOf { Ecartes() }
 @Composable
 fun Modifier.ecartable(ecarter: () -> Unit): Modifier {
     val faire by rememberUpdatedState(ecarter)
-    val portee = rememberCoroutineScope()
-    val x = remember { Animatable(0f) }
+    var x by remember { mutableFloatStateOf(0f) }
     var largeur by remember { mutableIntStateOf(1) }
-    val vif = with(LocalDensity.current) { 900.dp.toPx() }
+    val vif = with(LocalDensity.current) { 600.dp.toPx() }
     return onSizeChanged { largeur = it.width.coerceAtLeast(1) }
-        .graphicsLayer { translationX = x.value; alpha = 1f - (x.value / largeur).coerceIn(0f, 1f) * .7f }
+        .graphicsLayer { translationX = x; alpha = 1f - (x / largeur).coerceIn(0f, 1f) }
         .draggable(
-            rememberDraggableState { d -> portee.launch { x.snapTo((x.value + d).coerceAtLeast(0f)) } }, Orientation.Horizontal,
+            rememberDraggableState { d -> x = (x + d).coerceAtLeast(0f) }, Orientation.Horizontal,
             onDragStopped = { vitesse ->
-                if (x.value > largeur * .4f || vitesse > vif && x.value > largeur * .1f) { x.animateTo(largeur * 1.2f); faire() } else x.animateTo(0f)
+                // Un nouveau toucher peut couper l'animation : le pavé lâché assez loin est écarté quand même, il ne reste pas décalé.
+                if (x > largeur * .3f || vitesse > vif && x > largeur * .08f) try { animate(x, largeur * 1f, animationSpec = tween(140)) { v, _ -> x = v } } finally { faire() }
+                else animate(x, 0f, animationSpec = tween(180)) { v, _ -> x = v }
             },
         )
         .semantics { customActions = listOf(CustomAccessibilityAction("Écarter jusqu’à la prochaine nouveauté") { faire(); true }) }

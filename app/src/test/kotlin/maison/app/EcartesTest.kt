@@ -48,6 +48,13 @@ class EcartesTest : Ecrans() {
     }
     private fun texte(t: String) = regle.onNodeWithText(t, substring = true)
     private fun SemanticsNodeInteraction.glisser(part: Float = .8f) { performScrollTo(); performTouchInput { swipeRight(centerX, centerX + regle.density.density * 390 * part, 400) }; regle.waitForIdle() }
+    private fun icone(nom: String, combien: Int) = assertEquals(combien, regle.onAllNodesWithText(nom).fetchSemanticsNodes().size)
+    /** Un doigt posé pendant que le pavé s'en va ne le laisse pas en travers. */
+    @Test fun telGesteInterrompu() {
+        exemple(); accueil(); val n = texte("2 articles"); n.performScrollTo(); regle.mainClock.autoAdvance = false
+        n.performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(width * .15f, 0f)) }; up() }; regle.mainClock.advanceTimeByFrame(); regle.mainClock.advanceTimeByFrame()
+        n.performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(60f, 0f)); up() }; regle.mainClock.autoAdvance = true; partie("2 articles")
+    }
     private fun la(t: String) { regle.waitForIdle(); texte(t).assertExists() }
     private fun partie(t: String) { regle.waitForIdle(); texte(t).assertDoesNotExist() }
 
@@ -69,8 +76,13 @@ class EcartesTest : Ecrans() {
 
     @Test fun telCourses() {
         exemple(); accueil(); texte("2 articles").glisser(); partie("2 articles")
-        central.supprimer("article", "Lait"); partie("1 article"); assertEquals(2, regle.onAllNodesWithText("Courses").fetchSemanticsNodes().size)
-        central.ecrire("article", "Sel", "nom" to "Sel"); la("2 articles")
+        central.supprimer("article", "Lait"); partie("1 article"); icone("Courses", 1) // La barre « Annuler » seulement.
+        regle.mainClock.advanceTimeBy(7_000); partie("Annuler"); icone("Courses", 0); photo("tel-ecarte-disparu")
+        central.ecrire("article", "Sel", "nom" to "Sel"); la("2 articles"); texte("2 articles").glisser(); partie("2 articles")
+        // Liste vidée : rien de neuf, donc rien non plus sur l'accueil.
+        regle.mainClock.advanceTimeBy(7_000); listOf("Œufs", "Sel").forEach { central.supprimer("article", it) }; partie("article"); icone("Courses", 0)
+        // Revenu avec du nouveau, le module retrouve son icône une fois vide.
+        central.ecrire("article", "Riz", "nom" to "Riz"); la("1 article"); central.supprimer("article", "Riz"); regle.waitForIdle(); icone("Courses", 1)
     }
 
     @Test fun telMessagesEtToucher() {
@@ -103,8 +115,9 @@ class EcartesTest : Ecrans() {
     @Test fun choixGardes() {
         val e = Ecartes(prefs); val annuler = e.ecarter(mapOf("courses" to setOf("a", "b"), "vide" to emptySet()))
         Ecartes(prefs).let { assertTrue(it.cache("courses", setOf("a"))); assertFalse(it.cache("courses", setOf("a", "c"))); assertTrue(it.cache("vide", emptySet())); assertFalse(it.cache("notes", emptySet())) }
-        // Ce qui n'est plus montré redevient une nouveauté ; un pavé vide repart de zéro.
-        e.ranger(mapOf("courses" to setOf("b"), "vide" to null)); assertFalse(e.cache("courses", setOf("a"))); assertFalse(e.cache("vide", emptySet()))
+        // Ce qui n'est plus montré redevient une nouveauté ; un module vidé reste caché.
+        e.ranger(mapOf("courses" to setOf("b"), "vide" to null)); assertFalse(e.cache("courses", setOf("a"))); assertTrue(e.cache("courses", setOf("b"))); assertTrue(e.cache("vide", emptySet())); assertFalse(e.cache("vide", setOf("x")))
+        e.ranger(mapOf("vide" to setOf("x"))); assertFalse(e.cache("vide", emptySet()))
         annuler(); assertFalse(Ecartes(prefs).cache("courses", setOf("b"))); assertEquals("{}", prefs.getString("ecartes", null))
         prefs.edit().putString("ecartes", "abîmé").commit(); assertFalse(Ecartes(prefs).cache("courses", emptySet()))
     }
