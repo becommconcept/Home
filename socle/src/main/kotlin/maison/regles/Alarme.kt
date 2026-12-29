@@ -86,6 +86,8 @@ sealed interface OrdreAlarme {
     @Serializable @SerialName("regler") data class Regler(val reglage: ReglageAlarme) : OrdreAlarme
     /** Nul pour retirer le code. */
     @Serializable @SerialName("code") data class Code(val code: String?) : OrdreAlarme
+    /** Supprime un enregistrement en composant le code de l'alarme. */
+    @Serializable @SerialName("effacer") data class Effacer(val incident: String, val code: String) : OrdreAlarme
 
     /** Administrateurs qui peuvent voir la caméra, et le téléphone de chacun. Accepté seulement de l'écran central. */
     @Serializable @SerialName("habiliter") data class Habiliter(val voyants: Map<String, String>) : OrdreAlarme
@@ -234,6 +236,15 @@ class ArbitreAlarme(private val horloge: () -> Long = System::currentTimeMillis)
                 n.ecrire(Alarme.REGARD, o.appareil, "qui" to qui, "fin" to maintenant + Alarme.DUREE_REGARD)
             }
             is OrdreAlarme.NePlusRegarder -> if ((n.docs.value[Cle(Alarme.REGARD, o.appareil)]?.nombre("fin") ?: 0) > 0) n.ecrire(Alarme.REGARD, o.appareil, "fin" to 0)
+            // Suppression d'un enregistrement : réservée à qui compose le code de l'alarme, depuis n'importe quel appareil.
+            is OrdreAlarme.Effacer -> {
+                val doc = n.docs.value[Cle(Alarme.INCIDENT, o.incident)]
+                if (doc != null && !doc.supprime && codeBon(n, o.code, maintenant)) {
+                    faux = 0
+                    n.supprimer(Alarme.INCIDENT, o.incident)
+                    noter(n, "Enregistrement supprimé", qui)
+                }
+            }
             is OrdreAlarme.Interne -> Unit
         }
     }
@@ -244,7 +255,7 @@ class ArbitreAlarme(private val horloge: () -> Long = System::currentTimeMillis)
         val s = n.docs.value[Cle(Alarme.SECRET, Alarme.ID)]?.takeIf { it.a("empreinte") }
         if (s == null || code == null || maintenant < bloque) return false
         if (MessageDigest.isEqual(empreinte(code, Secret.lire(s.texte("sel"))), Secret.lire(s.texte("empreinte")))) return true
-        noter(n, "Code faux saisi sur l’écran central", "")
+        noter(n, "Code faux saisi", "")
         if (++faux >= ESSAIS) { faux = 0; bloque = maintenant + BLOCAGE; noter(n, "Cinq codes faux : saisie bloquée cinq minutes", "") }
         return false
     }

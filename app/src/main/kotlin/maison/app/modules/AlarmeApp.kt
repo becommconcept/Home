@@ -225,6 +225,7 @@ object AlarmeApp : ModuleApp {
     @Composable
     private fun Enregistrement(x: Contexte, i: Doc) = Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
         val contexte = LocalContext.current
+        var effacer by remember(i.id) { mutableStateOf(false) }
         val ids = Alarme.films(i)
         val presents by x.noeud.fichiers.presents.collectAsState()
         LaunchedEffect(ids) { ids.forEach(x.noeud::demander) }
@@ -244,6 +245,14 @@ object AlarmeApp : ModuleApp {
         }
         if (films.isNotEmpty() && arrives.size == ids.size) Bouton("Partager le film", Modifier.fillMaxWidth(), icone = R.drawable.ic_envoyer) { partager(contexte, i, films) }
         if (films.isNotEmpty()) Note("Une fois partagé, le film se lit avec VLC ou sur un ordinateur.")
+        Espace(10, 6)
+        if (!Alarme.etat(x.docs).code) Note("Pour supprimer cet enregistrement, définissez d’abord un code dans les réglages de l’alarme.", couleur = c.discret)
+        else if (!effacer) Bouton("Supprimer cet enregistrement", Modifier.fillMaxWidth(), icone = R.drawable.ic_corbeille) { effacer = true }
+        else {
+            Note("Composez le code de l’alarme pour supprimer cet enregistrement. La suppression est notée au journal.", couleur = c.discret)
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(d(30, 16))).background(Color(0xFF122033)), Alignment.Center) { Pave { dire(x, OrdreAlarme.Effacer(i.id, it)) } }
+            Bouton("Annuler", Modifier.fillMaxWidth()) { effacer = false }
+        }
         Espace(20, 12)
     }
 

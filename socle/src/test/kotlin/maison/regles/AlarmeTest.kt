@@ -90,6 +90,18 @@ class AlarmeTest {
         attendre("journal") { tel.docs.value.deType(Alarme.JOURNAL).size == journal.size }; assertTrue(tel.docs.value.keys.none { it.type == Alarme.SECRET || it.type == Alarme.ORDRE })
     }
 
+    @Test fun `un enregistrement se supprime en composant le code et la suppression est notee`() {
+        reel(); central.dire(OrdreAlarme.Code("4821")); assertTrue(etat.code); garder()
+        central.dire(OrdreAlarme.Relever(Indice.MOUVEMENT)); assertEquals(PhaseAlarme.ALERTE, etat.phase)
+        val inc = Alarme.incidents(central.docs.value).single().id
+        central.dire(OrdreAlarme.Couper("4821")); assertFalse(etat.active)
+        // Sans code, ou avec un code faux, rien n'est supprimé.
+        central.dire(OrdreAlarme.Effacer(inc, "0000")); assertEquals(1, Alarme.incidents(central.docs.value).size)
+        // Avec le bon code, l'enregistrement disparaît et la suppression est notée au journal.
+        central.dire(OrdreAlarme.Effacer(inc, "4821")); assertTrue(Alarme.incidents(central.docs.value).isEmpty())
+        assertTrue("Enregistrement supprimé" in journal)
+    }
+
     @Test fun `un telephone ne peut ni ecrire l etat ni simuler un indice ni agir en retard`() {
         central.ecrire("profil", "1", "nom" to "A"); central.ecrire("profil", "2", "nom" to "B", "admin" to true); garder()
         attendre("liaison") { tel.lien.value == Lien.CONNECTE }
