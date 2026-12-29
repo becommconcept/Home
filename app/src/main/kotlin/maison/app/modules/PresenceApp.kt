@@ -49,6 +49,7 @@ object PresenceApp : ModuleApp {
     private fun enfants(x: Contexte) = x.profils.filter { it.oui("enfant") }
 
     override fun accueil(x: Contexte) = enfants(x).isNotEmpty() && Presences.reglee(x.docs) || Presences.absences(x.docs, x.aujourdhui).any { it.texte("du") <= "${x.aujourdhui}" }
+    override fun nouveautes(x: Contexte) = x.profils.filter { !Presences.present(x.docs, it, x.aujourdhui) }.map { "absent ${it.id}" }.toSet() + if (enfants(x).isNotEmpty() && Presences.reglee(x.docs)) setOf(Presences.du(x.docs, x.aujourdhui).let { "${it.la} ${it.fin}" }) else emptySet()
 
     override fun resume(x: Contexte): Pair<String, String> {
         val absents = x.profils.filter { !Presences.present(x.docs, it, x.aujourdhui) }

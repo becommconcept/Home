@@ -50,6 +50,7 @@ object MenuApp : ModuleApp {
     override val icone = R.drawable.ic_menu
 
     override fun accueil(x: Contexte) = Repas.prevus(x.docs, x.aujourdhui).isNotEmpty()
+    override fun nouveautes(x: Contexte) = Repas.prevus(x.docs, x.aujourdhui).map { (moment, plat) -> "${x.aujourdhui} $moment $plat" }.toSet()
 
     override fun resume(x: Contexte): Pair<String, String> {
         val prevus = Repas.prevus(x.docs, x.aujourdhui)

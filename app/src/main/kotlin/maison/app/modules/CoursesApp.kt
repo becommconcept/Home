@@ -42,6 +42,7 @@ object CoursesApp : ModuleApp {
 
     private fun reste(x: Contexte) = x.docs.deType("article").filter { !it.oui("fait") }.sortedBy { it.rev }
     override fun accueil(x: Contexte) = reste(x).isNotEmpty()
+    override fun nouveautes(x: Contexte) = reste(x).map { it.id }.toSet()
 
     override fun resume(x: Contexte): Pair<String, String> {
         val reste = reste(x)

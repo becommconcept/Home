@@ -66,6 +66,8 @@ object AnniversairesApp : ModuleApp {
     }
 
     override fun accueil(x: Contexte) = prochains(x).isNotEmpty()
+    /** Le jour même compte comme une nouveauté, le décompte des jours non. */
+    override fun nouveautes(x: Contexte) = prochains(x).let { l -> l.filter { it.date == l.first().date } }.map { "${it.id} ${it.date}${if (it.date == x.aujourdhui) " jour" else ""}" }.toSet()
     override fun prioritaire(x: Contexte) = prochains(x).any { it.date == x.aujourdhui }
 
     /** Le prochain anniversaire, ou tous ceux du même jour, puis le suivant. */

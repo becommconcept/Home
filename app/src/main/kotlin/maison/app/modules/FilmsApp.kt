@@ -57,6 +57,7 @@ object FilmsApp : ModuleApp {
     override val icone = R.drawable.ic_film
 
     override fun accueil(x: Contexte) = Films.aVoir(x.docs).isNotEmpty()
+    override fun nouveautes(x: Contexte) = Films.aVoir(x.docs).map { it.doc.id }.toSet()
 
     private fun envies(n: Int) = when (n) { 0 -> "Personne ne l’a demandé"; 1 -> "1 envie"; else -> "$n envies" }
 

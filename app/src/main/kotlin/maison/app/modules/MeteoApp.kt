@@ -74,6 +74,8 @@ object MeteoApp : ModuleApp {
     private fun heure(ms: Long) = "%d:00".format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).hour)
 
     override fun accueil(x: Contexte) = etat(x) != null
+    /** Une nouvelle journée, ou de la pluie ou de la neige qui s'annonce ; pas chaque degré. */
+    override fun nouveautes(x: Contexte) = etat(x)?.let { e -> setOfNotNull("${x.aujourdhui}", "eau ou neige".takeIf { e.ciel.mouille || e.ciel == Ciel.NEIGE || annonce(e) != null }) }.orEmpty()
 
     /** La prochaine pluie ou neige de la journée, si le ciel est sec pour l'instant. */
     fun annonce(e: Meteos.Etat): String? {

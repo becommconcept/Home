@@ -118,6 +118,7 @@ object AgendaApp : ModuleApp {
     }
 
     override fun accueil(x: Contexte) = prochains(x) != null
+    override fun nouveautes(x: Contexte) = prochains(x)?.let { (date, l) -> l.map { "$date ${it.id ?: it.titre} ${it.debut}" }.toSet() }.orEmpty()
 
     override fun resume(x: Contexte): Pair<String, String> {
         val (date, liste) = prochains(x) ?: return "Rien de prévu" to "Ajouter un rendez-vous"

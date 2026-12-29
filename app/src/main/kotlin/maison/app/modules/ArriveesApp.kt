@@ -47,6 +47,7 @@ object ArriveesApp : ModuleApp {
     private fun prevues(x: Contexte) = x.profils.filter { Presences.present(x.docs, it, x.aujourdhui) }.mapNotNull { p -> Arrivees.du(x.docs, p.id, x.aujourdhui).heure?.let { p.texte("nom") to it } }.sortedBy { it.second }
     private fun attendues(x: Contexte): List<Pair<String, Int>> { val t = Instant.ofEpochMilli(x.maintenant).atZone(ZoneId.systemDefault()); return prevues(x).filter { it.second >= t.hour * 60 + t.minute - 5 } }
     override fun accueil(x: Contexte) = attendues(x).isNotEmpty()
+    override fun nouveautes(x: Contexte) = attendues(x).map { (nom, h) -> "${x.aujourdhui} $nom $h" }.toSet()
 
     override fun resume(x: Contexte): Pair<String, String> {
         val prevues = attendues(x).ifEmpty { prevues(x) }

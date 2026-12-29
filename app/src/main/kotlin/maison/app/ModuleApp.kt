@@ -91,6 +91,13 @@ interface ModuleApp {
      * Règle demandée pour tous les modules, d'où l'absence de réponse par défaut.
      */
     fun accueil(x: Contexte): Boolean
+    /**
+     * Ce que montre la tuile, élément par élément. Écartée d'un glissement, elle ne revient sur l'accueil que si un élément s'y ajoute.
+     * Sans précision, tout changement de texte compte ; un module dont le texte change sans rien annoncer de neuf doit répondre lui-même.
+     */
+    fun nouveautes(x: Contexte): Set<String> = setOf(resume(x).toString())
+    /** Faux quand la tuile annonce un danger : elle ne peut pas être écartée. */
+    fun ecartable(x: Contexte): Boolean = true
     @Composable fun Ecran(x: Contexte)
 }
 

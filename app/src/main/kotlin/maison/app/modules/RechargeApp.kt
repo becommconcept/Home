@@ -52,6 +52,7 @@ object RechargeApp : ModuleApp {
 
     private fun etat(x: Contexte) = Service.etat(x.docs, ServiceOhme.ID)
     override fun accueil(x: Contexte) = etat(x)?.let { it.oui("horsligne") || it.texte("etat") != Ohme.DEBRANCHEE } == true
+    override fun nouveautes(x: Contexte) = etat(x)?.let { setOf(if (it.oui("horsligne")) "hors ligne" else it.texte("etat")) }.orEmpty()
 
     private fun puissance(e: Doc) = String.format(Locale.FRENCH, "%.1f kW", e.nombre("watts") / 1000f)
 

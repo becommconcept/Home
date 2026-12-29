@@ -83,6 +83,7 @@ abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sou
     /** Parties qui concernent cet appareil : toutes sur l'écran central ; sur un téléphone, les siennes et celles qu'il peut rejoindre. */
     private fun vives(x: Contexte) = jeu.parties(x.docs).filter { p -> p.etape != Etape.FINIE && (x.role == Role.CENTRAL || x.moi in p.inscrits || p.etape == Etape.SALON) }
     override fun accueil(x: Contexte) = vives(x).isNotEmpty()
+    override fun nouveautes(x: Contexte) = vives(x).map { p -> "${p.id} ${p.version} ${x.moi?.let { appel(x, p, it) }?.first ?: p.etape}" }.toSet()
     override fun resume(x: Contexte): Pair<String, String> {
         val p = vives(x).let { l -> l.find { p -> x.moi?.let { appel(x, p, it) } != null } ?: l.firstOrNull() } ?: return invitation to "De 2 à 6 joueurs, chacun sur son téléphone"
         return etat(x, p) to "Partie ${p.code} : ${p.inscrits.joinToString { x.nom(it) }.ifEmpty { "en attente de joueurs" }}"

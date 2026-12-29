@@ -62,6 +62,7 @@ object TableauApp : ModuleApp {
     private val EPAISSEURS = listOf("Trait fin" to 5, "Trait moyen" to 11, "Trait épais" to 24)
 
     override fun accueil(x: Contexte) = Tableau.traits(x.docs).isNotEmpty()
+    override fun nouveautes(x: Contexte) = Tableau.traits(x.docs).filter { x.moi == null || it.texte("auteur") != x.moi }.takeLast(50).map { it.id }.toSet()
 
     override fun resume(x: Contexte): Pair<String, String> {
         val dernier = Tableau.traits(x.docs).lastOrNull() ?: return "Tableau vide" to "Dessiner ensemble"

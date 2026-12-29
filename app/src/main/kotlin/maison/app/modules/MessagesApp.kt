@@ -136,6 +136,8 @@ object MessagesApp : ModuleApp {
     }
 
     override fun accueil(x: Contexte) = liste(x).isNotEmpty()
+    /** Ses propres messages ne sont pas des nouveautés. */
+    override fun nouveautes(x: Contexte) = liste(x).filter { x.moi == null || it.texte("auteur") != x.moi }.takeLast(50).map { it.id }.toSet()
 
     override fun resume(x: Contexte): Pair<String, String> {
         val m = liste(x).lastOrNull() ?: return "Aucun message" to "Écrivez à la famille"

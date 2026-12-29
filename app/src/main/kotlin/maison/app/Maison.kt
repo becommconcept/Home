@@ -54,6 +54,8 @@ class Maison : Application() {
     private val _geste = MutableStateFlow(0L)
     /** Dernier toucher de l'écran, pour la mise en veille de l'écran central. */
     val geste: StateFlow<Long> = _geste.asStateFlow()
+    /** Pavés que la personne a écartés de l'accueil de cet appareil. */
+    val ecartes by lazy { Ecartes(prefs) }
     /** Vrai quand l'application est affichée. */
     var devant = false
     fun toucher() { _geste.value = System.nanoTime() }
@@ -114,6 +116,7 @@ class Maison : Application() {
         avis.oublier()
         // L'agenda de ce téléphone suit la personne qui l'utilise : il quitte l'ancien profil.
         _moi.value?.takeIf { it != id }?.let { ancien -> _noeud.value?.let { Agendas.partager(it, ancien, emptyList(), false) } }
+        if (_moi.value != id) ecartes.oublier()
         prefs.edit().putString("moi", id).apply()
         _moi.value = id
         (_noeud.value as? Telephone)?.utiliser(id)
@@ -134,6 +137,7 @@ class Maison : Application() {
         minuterie.arreter()
         telephonie.arreter()
         avis.oublier()
+        ecartes.oublier()
         agenda.oublier()
         sauvegarde.oublier()
         internet.desactiver()

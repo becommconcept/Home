@@ -61,6 +61,7 @@ object MusiqueApp : ModuleApp {
     override val icone = R.drawable.ic_musique
 
     override fun accueil(x: Contexte) = Musique.etat(x.docs)?.let { !it.rien && it.lecture } == true
+    override fun nouveautes(x: Contexte) = setOf("lecture ${x.aujourdhui}")
 
     override fun resume(x: Contexte): Pair<String, String> {
         val e = Musique.etat(x.docs)

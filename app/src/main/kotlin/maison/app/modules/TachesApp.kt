@@ -83,6 +83,7 @@ object TachesApp : ModuleApp {
     private fun autres(x: Contexte) = annoncees(x).map { it.tache.id }.toSet().let { a -> Taches.aFaire(x.docs, x.aujourdhui, x.minutes, null).map { it.tache }.filter { it.id !in a } }
 
     override fun accueil(x: Contexte) = autres(x).isNotEmpty()
+    override fun nouveautes(x: Contexte) = autres(x).map { it.id }.toSet().let { a -> Taches.aFaire(x.docs, x.aujourdhui, x.minutes, null).filter { it.tache.id in a }.map { "${it.tache.id} ${it.date}" }.toSet() }
 
     override fun resume(x: Contexte): Pair<String, String> {
         val reste = autres(x)

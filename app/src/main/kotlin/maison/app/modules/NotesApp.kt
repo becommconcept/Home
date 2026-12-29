@@ -60,6 +60,7 @@ object NotesApp : ModuleApp {
     }
 
     override fun accueil(x: Contexte) = Notes.visibles(x.docs, x.moi).isNotEmpty()
+    override fun nouveautes(x: Contexte) = Notes.visibles(x.docs, x.moi).map { "${it.id} ${it.nombre("quand")}" }.toSet()
 
     override fun resume(x: Contexte): Pair<String, String> {
         val n = Notes.visibles(x.docs, x.moi)

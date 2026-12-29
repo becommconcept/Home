@@ -34,6 +34,7 @@ object RobotsApp : ModuleApp {
 
     /** Sur leur base et sans souci, les robots n'ont rien à dire. */
     override fun accueil(x: Contexte) = ServiceRobot.tous(x.docs).any { it.a("panne") || it.texte("etat").let { e -> e.isNotEmpty() && e != Irobot.BASE } }
+    override fun nouveautes(x: Contexte) = ServiceRobot.tous(x.docs).mapNotNull { e -> if (e.a("panne") || e.texte("etat") == Irobot.BLOQUE) "${e.id} souci ${e.texte("panne")}" else if (e.texte("etat").let { it.isNotEmpty() && it != Irobot.BASE }) "${e.id} sortie ${x.aujourdhui}" else null }.toSet()
 
     private val EN_MARCHE = setOf(Irobot.TRAVAIL, Irobot.RETOUR, Irobot.VIDANGE)
     private val DEHORS = setOf(Irobot.TRAVAIL, Irobot.RETOUR, Irobot.PAUSE, Irobot.ARRET, Irobot.BLOQUE)

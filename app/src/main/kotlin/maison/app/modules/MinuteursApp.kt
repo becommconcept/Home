@@ -47,6 +47,7 @@ object MinuteursApp : ModuleApp {
     override val icone = R.drawable.ic_minuteur
 
     override fun accueil(x: Contexte) = Minuteurs.tous(x.docs).isNotEmpty()
+    override fun nouveautes(x: Contexte) = Minuteurs.tous(x.docs).map { it.id }.toSet()
 
     /** L'accueil donne l'heure de fin : elle reste juste sans rafraîchir l'écran à chaque seconde. */
     override fun resume(x: Contexte): Pair<String, String> {

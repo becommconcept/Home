@@ -118,7 +118,7 @@ fun Racine(app: Maison, noeud: Noeud) {
         LaunchedEffect(geste, minutes) { veille = 0; if (minutes > 0) { delay(minutes * 60_000L); veille = System.currentTimeMillis() } }
         if (veille > 0) return CompositionLocalProvider(LocalTemps provides temps(x)) { Veille(x, veille, TachesApp.module.id !in coupes) { app.toucher() } }
     }
-    Navigation(x, modulesPour(role, coupes), lien, demande = demande, vue = app.avis::voir) { retour -> Reglages(app, x, coupes, retour) }
+    CompositionLocalProvider(LocalEcartes provides app.ecartes) { Navigation(x, modulesPour(role, coupes), lien, demande = demande, vue = app.avis::voir) { retour -> Reglages(app, x, coupes, retour) } }
 }
 
 @Composable
@@ -276,6 +276,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     val m = LocalMaintenant.current
     val date = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH).format(m).replaceFirstChar { it.uppercase() }
     val heure = DateTimeFormatter.ofPattern("HH:mm").format(m)
+    val ecartes = LocalEcartes.current
+    var annulable by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    fun ecarter(nom: String, paves: Map<String, Set<String>>) { annulable = nom to ecartes.ecarter(paves) }
     if (grand) {
         val temps = Meteos.etat(x.docs, x.maintenant)
         Entete(heure, date, maison = true, coin = Saints.du(x.aujourdhui), reperes = modules.flatMap { it.reperes(x, ouvrir) }, pieces = x.docs, dessous = { if (temps != null) Texte("${degres(temps.temperature)}, ${temps.ciel.nom.lowercase()}", t(34, 16), graisse = 600, couleur = if (LocalNuit.current) Color.White else Color(0xFF122033)) }) { BoutonRond(R.drawable.ic_reglages, "Réglages") { ouvrir(REGLAGES) } }
@@ -289,11 +292,25 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
         if (!grand) { Bouton("Voir la maison en 3D", Modifier.fillMaxWidth(), icone = R.drawable.ic_tourner) { ouvrir(VUE3D) }; Espace(20, 14) }
         val moment = Moment.de(m.hour)
         val carte = duMoment(x, modules, moment)
-        carte?.second?.let { it(ouvrir); Espace(24, 12) }
-        val (pleins, vides) = modules.filter { it.module.id !in carte?.first.orEmpty() }.partition { it.accueil(x) }
-        if (pleins.isNotEmpty() || modules.isEmpty()) Tuiles(x, moment.ordonner(pleins).sortedByDescending { it.prioritaire(x) }, ouvrir)
-        if (vides.isNotEmpty()) { if (pleins.isNotEmpty() || carte != null) Espace(30, 16); Raccourcis(vides, ouvrir) }
+        val montres = modules.associate { it.module.id to if (it.accueil(x)) it.nouveautes(x) else null }
+        LaunchedEffect(montres, carte?.nouveautes) { ecartes.ranger(montres + listOfNotNull(carte?.let { it.id to it.nouveautes })) }
+        val carteVisible = carte?.takeIf { !ecartes.cache(it.id, it.nouveautes) }
+        // Les modules de la carte partent avec elle : ils ne reviennent pas en tuiles quand le moment change.
+        if (carteVisible != null) key(carteVisible.id) { carteVisible.dessin(Modifier.ecartable { ecarter(carteVisible.nom, mapOf(carteVisible.id to carteVisible.nouveautes) + montres.filterKeys { it in carteVisible.modules }.mapNotNull { (id, l) -> l?.let { id to it } }) }, ouvrir); Espace(24, 12) }
+        val (pleins, vides) = modules.filter { it.module.id !in carteVisible?.modules.orEmpty() }.partition { m ->
+            val l = montres[m.module.id]
+            l != null && m.module.id !in carte?.modules.orEmpty() && !(m.ecartable(x) && ecartes.cache(m.module.id, l))
+        }
+        if (pleins.isNotEmpty() || modules.isEmpty()) Tuiles(x, moment.ordonner(pleins).sortedByDescending { it.prioritaire(x) }, ouvrir) { m -> ecarter(m.module.nom, mapOf(m.module.id to m.nouveautes(x))) }
+        if (vides.isNotEmpty()) { if (pleins.isNotEmpty() || carteVisible != null) Espace(30, 16); Raccourcis(vides, ouvrir) }
         Espace(24, 14)
+    }
+    annulable?.let { (nom, annuler) ->
+        LaunchedEffect(annuler) { delay(6_000); annulable = null }
+        Row(Modifier.fillMaxWidth().padding(horizontal = d(48, 20)).padding(top = d(12, 8)).clip(RoundedCornerShape(d(30, 16))).background(c.doux).padding(d(24, 12)), Arrangement.spacedBy(d(20, 10)), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Corps(nom, graisse = 700); Note("De retour à la prochaine nouveauté", couleur = c.encre) }
+            Bouton("Annuler", fort = true) { annuler(); annulable = null }
+        }
     }
 }
 
@@ -318,14 +335,14 @@ private fun Raccourcis(modules: List<ModuleApp>, ouvrir: (String) -> Unit) {
 
 /** Deux colonnes sur l'écran central, une seule sur un téléphone. */
 @Composable
-private fun Tuiles(x: Contexte, modules: List<ModuleApp>, ouvrir: (String) -> Unit, colonnes: Int = if (grand) 2 else 1) =
+private fun Tuiles(x: Contexte, modules: List<ModuleApp>, ouvrir: (String) -> Unit, colonnes: Int = if (grand) 2 else 1, ecarter: ((ModuleApp) -> Unit)? = null) =
     Column(verticalArrangement = Arrangement.spacedBy(d(24, 12))) {
         if (modules.isEmpty()) Vide("Aucun module actif. Activez-les dans les réglages.")
         modules.chunked(colonnes).forEach { rang ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(d(24, 12))) {
-                rang.forEach { m ->
+                rang.forEach { m -> key(m.module.id) {
                     val (titre, note) = m.resume(x)
-                    Carte(Modifier.weight(1f).fillMaxHeight().heightIn(min = if (colonnes > 1) d(250, 0) else 0.dp), { ouvrir(m.module.id) }) {
+                    Carte((if (ecarter != null && m.ecartable(x)) Modifier.ecartable { ecarter(m) } else Modifier).weight(1f).fillMaxHeight().heightIn(min = if (colonnes > 1) d(250, 0) else 0.dp), { ouvrir(m.module.id) }) {
                         Row(horizontalArrangement = Arrangement.spacedBy(d(14, 8)), verticalAlignment = Alignment.CenterVertically) {
                             Icone(m.icone, d(38, 21), couleur = c.discret)
                             Note(m.module.nom)
@@ -334,7 +351,7 @@ private fun Tuiles(x: Contexte, modules: List<ModuleApp>, ouvrir: (String) -> Un
                         Texte(titre, t(42, 20), graisse = 800, lignes = 2)
                         Texte(note, t(28, 14), couleur = c.discret, lignes = 2)
                     }
-                }
+                } }
                 if (rang.size < colonnes) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             }
         }

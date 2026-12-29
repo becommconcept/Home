@@ -38,15 +38,18 @@ private fun departs(x: Contexte): List<Depart> {
     return x.profils.filter { Presences.present(x.docs, it, x.aujourdhui) }.mapNotNull { p -> jour.firstOrNull { p.id in it.qui }?.let { it.debut to Depart(p.id, Agendas.horaire(it, x.aujourdhui, zone).substringBefore(" –"), it.titre) } }.sortedBy { it.first }.map { it.second }
 }
 
-/** Carte du moment et identifiants des modules qu'elle remplace. Nulle s'il n'y a rien à en dire. */
-fun duMoment(x: Contexte, modules: List<ModuleApp>, moment: Moment): Pair<Set<String>, @Composable (ouvrir: (String) -> Unit) -> Unit>? {
+/** Carte du moment. `modules` : ceux qu'elle remplace. `nouveautes` : ce qu'elle montre, comme pour une tuile. */
+class CarteDuMoment(val nom: String, val modules: Set<String>, val nouveautes: Set<String>, val dessin: @Composable (modifier: Modifier, ouvrir: (String) -> Unit) -> Unit) { val id get() = "moment $nom" }
+
+/** Nulle s'il n'y a rien à en dire. */
+fun duMoment(x: Contexte, modules: List<ModuleApp>, moment: Moment): CarteDuMoment? {
     val ids = modules.map { it.module.id }.toSet()
     val meteo = if ("meteo" in ids) Meteos.etat(x.docs, x.maintenant) else null
     return when (moment) {
         Moment.MATIN -> {
             val d = if ("agenda" in ids) departs(x) else emptyList()
             if (d.isEmpty() && meteo == null) null
-            else setOfNotNull("meteo".takeIf { meteo != null }) to @Composable { ouvrir -> CarteMoment("Ce matin") { if (meteo != null) TempsDuJour(x, meteo, ouvrir); d.forEach { Ligne(x, it.qui, "${x.nom(it.qui)} : ${it.quoi}", it.heure) } } }
+            else CarteDuMoment("Ce matin", setOfNotNull("meteo".takeIf { meteo != null }), d.map { "${x.aujourdhui} $it" }.toSet() + if (meteo != null) MeteoApp.nouveautes(x) else emptySet()) { modifier, ouvrir -> CarteMoment("Ce matin", modifier) { if (meteo != null) TempsDuJour(x, meteo, ouvrir); d.forEach { Ligne(x, it.qui, "${x.nom(it.qui)} : ${it.quoi}", it.heure) } } }
         }
         Moment.SOIR -> {
             val menu = if ("menu" in ids) Repas.du(x.docs, x.aujourdhui, "soir") else ""
@@ -54,8 +57,8 @@ fun duMoment(x: Contexte, modules: List<ModuleApp>, moment: Moment): Pair<Set<St
             val arrivees = if ("arrivees" !in ids) emptyList() else x.profils.filter { Presences.present(x.docs, it, x.aujourdhui) }
                 .mapNotNull { p -> Arrivees.du(x.docs, p.id, x.aujourdhui).heure?.takeIf { it >= maintenant - 5 }?.let { p.id to it } }.sortedBy { it.second }
             if (menu.isEmpty() && arrivees.isEmpty()) null
-            else setOfNotNull("menu".takeIf { menu.isNotEmpty() }, "arrivees".takeIf { arrivees.isNotEmpty() }) to @Composable { ouvrir ->
-                CarteMoment("Ce soir") {
+            else CarteDuMoment("Ce soir", setOfNotNull("menu".takeIf { menu.isNotEmpty() }, "arrivees".takeIf { arrivees.isNotEmpty() }), arrivees.map { (qui, h) -> "${x.aujourdhui} $qui $h" }.toSet() + setOfNotNull("${x.aujourdhui} $menu".takeIf { menu.isNotEmpty() })) { modifier, ouvrir ->
+                CarteMoment("Ce soir", modifier) {
                     if (menu.isNotEmpty()) Column(Modifier.toucher("Voir le menu") { ouvrir("menu") }.fillMaxWidth()) { Note("Au menu"); Texte(menu, t(46, 22), graisse = 800) }
                     arrivees.forEach { (qui, h) -> Ligne(x, qui, x.nom(qui), Arrivees.texte(h), Modifier.toucher("Voir les arrivées") { ouvrir("arrivees") }) }
                 }
@@ -68,7 +71,7 @@ fun duMoment(x: Contexte, modules: List<ModuleApp>, moment: Moment): Pair<Set<St
 private object LocalHeures { fun minutes(x: Contexte) = java.time.Instant.ofEpochMilli(x.maintenant).atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute } }
 
 @Composable
-private fun CarteMoment(titre: String, contenu: @Composable () -> Unit) = Carte(Modifier.fillMaxWidth()) {
+private fun CarteMoment(titre: String, modifier: Modifier, contenu: @Composable () -> Unit) = Carte(modifier.fillMaxWidth()) {
     Titre(titre)
     Column(Modifier.padding(top = d(18, 10)), Arrangement.spacedBy(d(20, 12))) { contenu() }
 }

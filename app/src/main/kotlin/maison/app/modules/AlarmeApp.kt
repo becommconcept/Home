@@ -94,6 +94,8 @@ object AlarmeApp : ModuleApp {
     private const val JOURNAL = "journal"
 
     override fun accueil(x: Contexte) = Alarme.etat(x.docs).run { active || aProposer } || Alarme.incidents(x.docs).any { x.maintenant - it.nombre("quand") < 86_400_000L }
+    override fun nouveautes(x: Contexte) = Alarme.etat(x.docs).let { e -> setOf("${e.phase} ${e.depuis}", "${e.aProposer}") } + Alarme.incidents(x.docs).map { it.id }
+    override fun ecartable(x: Contexte) = !prioritaire(x)
     override fun prioritaire(x: Contexte) = Alarme.etat(x.docs).phase in setOf(PhaseAlarme.ALERTE, PhaseAlarme.SIRENE)
     override fun titre(x: Contexte, interieure: String?) = when (interieure) { null -> module.nom; REGLAGES -> "Réglages de l’alarme"; JOURNAL -> "Journal de l’alarme"; DIRECT -> "Caméra en direct"; else -> "Enregistrement" }
 

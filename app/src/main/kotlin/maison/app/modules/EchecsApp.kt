@@ -73,6 +73,7 @@ object EchecsApp : ModuleApp {
 
     private fun enCours(x: Contexte) = Echecs.parties(x.docs).filter { it.fin == null && (x.role == Role.CENTRAL || x.moi in listOf(it.blancs, it.noirs)) }
     override fun accueil(x: Contexte) = enCours(x).isNotEmpty()
+    override fun nouveautes(x: Contexte) = enCours(x).map { p -> if (x.moi != null && p.trait == x.moi) "${p.doc.id} ${p.coups.size}" else p.doc.id }.toSet()
 
     private fun joueur(x: Contexte, p: Partie, blanc: Boolean) = (if (blanc) p.blancs else p.noirs).let { if (it.isEmpty()) if (blanc) "Blancs" else "Noirs" else x.nom(it) }
     private fun affiche(x: Contexte, p: Partie) = "${joueur(x, p, true)} contre ${joueur(x, p, false)}"

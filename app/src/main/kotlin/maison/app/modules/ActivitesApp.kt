@@ -58,6 +58,7 @@ object ActivitesApp : ModuleApp {
     private fun horaire(a: Doc) = "${Arrivees.texte(a.nombre("debut").toInt())} – ${Arrivees.texte(a.nombre("fin").toInt())}"
 
     override fun accueil(x: Contexte) = duJour(x).isNotEmpty()
+    override fun nouveautes(x: Contexte) = duJour(x).map { "${x.aujourdhui} ${it.id} ${it.nombre("debut")}" }.toSet()
 
     override fun resume(x: Contexte): Pair<String, String> {
         val jour = duJour(x)

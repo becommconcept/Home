@@ -38,6 +38,7 @@ object VoitureApp : ModuleApp {
 
     private fun etat(x: Contexte) = Service.etat(x.docs, ServiceBmw.ID)
     override fun accueil(x: Contexte) = etat(x) != null
+    override fun nouveautes(x: Contexte) = etat(x)?.let { e -> setOfNotNull("voiture", "charge".takeIf { e.oui("charge") }, "branchée".takeIf { e.oui("branchee") }, "ouverte".takeIf { e.a("verrouillee") && !e.oui("verrouillee") }) }.orEmpty()
 
     private fun titre(e: Doc) = if (e.a("batterie")) "Batterie à ${e.nombre("batterie")} %" else "Voiture BMW"
 
