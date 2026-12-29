@@ -104,7 +104,7 @@ fun EnDirect(x: Contexte) {
             if (texte != null) Corps(texte, Modifier.padding(d(40, 24)), couleur = Color.White)
         }
         if (fini) Bouton("Reprendre", Modifier.fillMaxWidth(), fort = true) { fini = false }
-        Note("Sans le son, et rien n’est enregistré. Chaque consultation est notée au journal de l’alarme.")
+        Note("Sans le son, et rien n’est enregistré.")
         Espace(20, 12)
     }
 }

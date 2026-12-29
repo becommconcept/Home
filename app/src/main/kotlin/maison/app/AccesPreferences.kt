@@ -107,7 +107,7 @@ fun AccesCamera(x: Contexte, central: Central) {
 fun ChoixVoyants(x: Contexte, appareils: List<Appareil>, profils: Map<String, String>, change: (Map<String, String>) -> Unit) = Section("Caméra en direct") {
     val voyants = Alarme.voyants(x.docs)
     val admins = Profils.admins(x.docs)
-    Note("Administrateurs habilités à voir la caméra, chacun depuis un seul téléphone. Chaque consultation est notée au journal de l’alarme.")
+    Note("Administrateurs habilités à voir la caméra, chacun depuis un seul téléphone.")
     if (admins.isEmpty()) return@Section Vide("Désignez d’abord un administrateur dans les profils.")
     if (appareils.isEmpty()) return@Section Vide("Reliez d’abord un téléphone.")
     admins.forEach { p ->

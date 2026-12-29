@@ -229,8 +229,8 @@ class ArbitreAlarme(private val horloge: () -> Long = System::currentTimeMillis)
                 Alarme.regards(n.docs.value, maintenant).filter { !Alarme.peutRegarder(n.docs.value, it.texte("qui"), it.id) }.forEach { n.ecrire(Alarme.REGARD, it.id, "fin" to 0) }
                 noter(n, "Accès à la caméra en direct changé", qui)
             }
+            // Une consultation de la caméra en direct n'est pas inscrite au journal.
             is OrdreAlarme.Regarder -> if (!central && Alarme.peutRegarder(n.docs.value, profil, o.appareil)) {
-                if (Alarme.regards(n.docs.value, maintenant).none { it.id == o.appareil }) noter(n, "Caméra regardée en direct", qui)
                 n.ecrire(Alarme.REGARD, o.appareil, "qui" to qui, "fin" to maintenant + Alarme.DUREE_REGARD)
             }
             is OrdreAlarme.NePlusRegarder -> if ((n.docs.value[Cle(Alarme.REGARD, o.appareil)]?.nombre("fin") ?: 0) > 0) n.ecrire(Alarme.REGARD, o.appareil, "fin" to 0)

@@ -114,7 +114,7 @@ class AlarmeTest {
         tel(OrdreAlarme.Couper()) { !etat.active }; central.dire(OrdreAlarme.Habiliter(mapOf("1" to "autre", "2" to "t"))); tel.dire(OrdreAlarme.Regarder("t")); tel(OrdreAlarme.Activer(ModeAlarme.NUIT)) { etat.active }; assertTrue(regards().isEmpty())
         tel(OrdreAlarme.Couper()) { !etat.active }; central.dire(OrdreAlarme.Habiliter(mapOf("1" to "t"))); central.ecrire("profil", "1", "admin" to false); assertFalse(Alarme.peutRegarder(central.docs.value, "1", "t")); central.ecrire("profil", "1", "admin" to true)
         tel(OrdreAlarme.Activer(ModeAlarme.NUIT)) { etat.active }; tel(OrdreAlarme.Regarder("t")) { regards() == listOf("1") }
-        maintenant += 60_000; tel.dire(OrdreAlarme.Regarder("t")); tel(OrdreAlarme.Couper()) { !etat.active }; assertEquals(1, journal.count { it == "Caméra regardée en direct" })
+        maintenant += 60_000; tel.dire(OrdreAlarme.Regarder("t")); tel(OrdreAlarme.Couper()) { !etat.active }; assertTrue(journal.none { it.contains("regardée") }, "La consultation n’est pas inscrite au journal")
         maintenant += Alarme.DUREE_REGARD; assertTrue(regards().isEmpty()); tel(OrdreAlarme.Regarder("t")) { regards().isNotEmpty() }; tel(OrdreAlarme.NePlusRegarder("t")) { regards().isEmpty() }
         tel(OrdreAlarme.Regarder("t")) { regards().isNotEmpty() }; central.dire(OrdreAlarme.Habiliter(emptyMap())); assertTrue(regards().isEmpty())
     }
