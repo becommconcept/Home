@@ -53,6 +53,7 @@ class Direct(private val garde: () -> Garde?) {
             contenu.startsWith(IMAGE) -> runCatching { Base64.getDecoder().decode(contenu.substring(IMAGE.length)) }.getOrNull()?.let { recus.tryEmit(it to null) }
             contenu == PANNE -> recus.tryEmit(null to "La caméra ne s’ouvre pas. Ouvrez l’application sur l’écran central et vérifiez l’autorisation dans la page Alarme.")
             contenu == APPEL -> recus.tryEmit(null to "L’écran central est en appel : la caméra est occupée.")
+            contenu == MIROIR -> recus.tryEmit(null to "Quelqu’un se sert du miroir sur l’écran central : la caméra est occupée.")
             else -> return false
         }
         return true
@@ -63,6 +64,7 @@ class Direct(private val garde: () -> Garde?) {
         const val IMAGE = "camera:"
         const val PANNE = "camera!panne"
         const val APPEL = "camera!appel"
+        const val MIROIR = "camera!miroir"
     }
 }
 

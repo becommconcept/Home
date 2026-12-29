@@ -32,6 +32,10 @@ L'écran central est le seul à parler aux appareils et aux services (`socle/...
 
 L'écran central décide de tout (`ArbitreAlarme` dans `socle/.../regles/Alarme.kt`) : un indice prévient les téléphones, deux indices différents font sonner la sirène. `Garde.kt` ouvre caméra, micro et capteur de position seulement pendant que l'alarme est active ; les images sont analysées sur l'appareil et ne sont enregistrées qu'après un indice. Le bruit de verre brisé est reconnu par le modèle YAMNet de Google (`app/src/main/assets/yamnet.tflite`, licence Apache 2.0).
 
+## Miroir
+
+Le reflet va droit de la caméra à l'écran de l'appareil (`Miroir.kt`) : rien n'est gardé ni envoyé. Appels, alarme et miroir se partagent la caméra : un appel passe avant le miroir, et le miroir avant la caméra vue en direct.
+
 ## Sauvegarde des anniversaires
 
 Un administrateur choisit une fois un fichier de Google Drive dans le sélecteur d'Android ; l'appareil y copie ensuite les anniversaires chaque mois et garde les 12 dernières copies (`SauvegardeDrive.kt`). L'application Drive se charge de l'envoi : aucun compte développeur Google n'est nécessaire.

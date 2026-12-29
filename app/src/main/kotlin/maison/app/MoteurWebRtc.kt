@@ -277,7 +277,8 @@ fun ImageAppel(m: MoteurWebRtc, appareil: String, modifier: Modifier) {
     AndroidView({ vue }, modifier)
 }
 
-private class VueAppel(c: Context, egl: EglBase.Context) : TextureView(c), TextureView.SurfaceTextureListener {
+/** Surface où WebRTC dessine une image, recadrée pour la remplir. */
+internal class VueAppel(c: Context, egl: EglBase.Context) : TextureView(c), TextureView.SurfaceTextureListener {
     val rendu = EglRenderer("appel").apply { init(egl, EglBase.CONFIG_PLAIN, GlRectDrawer()) }
 
     init { surfaceTextureListener = this }

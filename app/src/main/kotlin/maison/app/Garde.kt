@@ -68,13 +68,14 @@ class Garde(private val app: Maison, private val central: Central, private val h
     private val demandes = ConcurrentHashMap<String, Long>()
     @Volatile private var regards = emptySet<String>()
     @Volatile private var enAppel = false
+    @Volatile private var enMiroir = false
     @Volatile private var filmer = false
 
     /** Demande d'image d'un téléphone. Il n'en réclame une autre qu'après avoir reçu la précédente : une liaison lente en reçoit moins, sans retard. */
     fun montrer(appareil: String) {
         if (appareil !in regards) return
         demandes[appareil] = horloge()
-        val souci = if (enAppel) Direct.APPEL else if (CAMERA in pannes.value) Direct.PANNE else null
+        val souci = if (enAppel) Direct.APPEL else if (enMiroir) Direct.MIROIR else if (CAMERA in pannes.value) Direct.PANNE else null
         if (souci != null) central.direct(appareil, souci) else attendent += appareil
     }
 
@@ -98,8 +99,8 @@ class Garde(private val app: Maison, private val central: Central, private val h
     fun demarrer() {
         portee.launch { central.docs.map { d -> Alarme.regards(d, horloge()).map { it.id }.toSet() }.distinctUntilChanged().collectLatest { regards = it; attendent.retainAll(it); essai.value++; suivreRegards(it) } }
         portee.launch {
-            combine(central.docs.map { Alarme.etat(it) to Alarme.reglage(it) }.distinctUntilChanged(), app.telephonie.etat.map { it?.actif == true }.distinctUntilChanged(), essai) { (e, r), appel, _ -> Triple(e, r, appel) }
-                .collect { (e, r, appel) -> appliquer(e, r, appel) }
+            combine(central.docs.map { Alarme.etat(it) to Alarme.reglage(it) }.distinctUntilChanged(), app.telephonie.etat.map { it?.actif == true }.distinctUntilChanged(), app.miroir.map { it != null }.distinctUntilChanged(), essai) { (e, r), appel, miroir, _ -> { appliquer(e, r, appel, miroir) } }
+                .collect { it() }
         }
         portee.launch {
             central.docs.map { Alarme.etat(it).echeance }.distinctUntilChanged().collectLatest { fin ->
@@ -132,12 +133,13 @@ class Garde(private val app: Maison, private val central: Central, private val h
         if (avant && !branche.value) dire(OrdreAlarme.Relever(Indice.DEBRANCHE))
     }
 
-    private fun appliquer(e: EtatAlarme, r: ReglageAlarme, appel: Boolean) {
-        reglage = r; enAppel = appel
+    private fun appliquer(e: EtatAlarme, r: ReglageAlarme, appel: Boolean, miroir: Boolean) {
+        reglage = r; enAppel = appel; enMiroir = miroir
         filmer = e.active && e.mode == ModeAlarme.ABSENCE && r.camera
         if (!filmer) images.prendre()
         regards = Alarme.regards(central.docs.value, horloge()).map { it.id }.toSet()
-        voir((filmer || regards.isNotEmpty()) && !appel)
+        // Une seule image à la fois sort de la caméra : la personne devant le miroir passe avant celle qui regarde de loin.
+        voir((filmer || regards.isNotEmpty()) && !appel && !miroir)
         entendre(e.active && r.micro && !appel)
         if (e.veille && aplomb == null) {
             val d = DetecteurDeplacement()

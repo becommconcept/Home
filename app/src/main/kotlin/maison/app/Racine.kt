@@ -150,7 +150,8 @@ private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: Str
             module?.pleinEcran == true -> entree(rubrique!!).takeIf { it != page } ?: ACCUEIL
             else -> ACCUEIL
         }
-        ancre = page
+        // Un module en plein écran se referme sur sa tuile, pas sur le module voisin.
+        ancre = if (module?.pleinEcran == true) module.module.id else page
     }
     BackHandler(page != ACCUEIL) { retour() }
     if (page == REGLAGES) return reglages { page = ACCUEIL }

@@ -108,6 +108,10 @@ class AlarmeAppTest {
             vrai.direct(Central.ID, Direct.DEMANDE); foyer.ecrire("profil", "1", "admin" to true); dire(OrdreAlarme.Habiliter(mapOf("1" to vrai.appareil))); Alarme.demander(vrai, OrdreAlarme.Regarder(vrai.appareil), maintenant); attendre { Alarme.regards(foyer.docs.value, maintenant).isNotEmpty() }; suite(); assertTrue(recus.isEmpty())
             // Caméra non autorisée dans cet essai : la raison arrive au téléphone.
             vrai.direct(Central.ID, Direct.DEMANDE); attendre { recus.size == 1 }; assertTrue(recus[0].second!!.startsWith("La caméra ne s’ouvre pas"))
+            // Quelqu'un se regarde dans l'écran central : la caméra lui est laissée, puis rendue.
+            val reflet = Reflet(app, {}, { app.miroir.compareAndSet(it, null) }); app.miroir.value = reflet; suite()
+            assertFalse("caméra" in garde.pannes.value); vrai.direct(Central.ID, Direct.DEMANDE); attendre { recus.size == 2 }; assertTrue(recus[1].second!!.startsWith("Quelqu’un se sert du miroir"))
+            reflet.fermer(); attendre { app.miroir.value == null && "caméra" in garde.pannes.value }; recus.removeAt(1)
             garde.pannes.value = emptySet(); vrai.direct(Central.ID, Direct.DEMANDE); suite(); Thread.sleep(200)
             val jpeg = ByteArray(40_000) { (it % 251).toByte() }; garde.diffuser(jpeg); garde.diffuser(jpeg); attendre { recus.size == 2 }; assertArrayEquals(jpeg, recus[1].first); Thread.sleep(200); assertEquals("Une image par demande", 2, recus.size)
             // Le téléphone ne demande plus rien : la caméra se ferme.

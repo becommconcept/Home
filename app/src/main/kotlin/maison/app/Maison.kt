@@ -73,6 +73,8 @@ class Maison : Application() {
     /** Images de la caméra en direct. */
     val direct by lazy { Direct { garde } }
     val avisAlarme by lazy { AvisAlarme(this) }
+    /** Miroir qui tient la caméra de cet appareil. */
+    val miroir = MutableStateFlow<Reflet?>(null)
     private var platine: Platine? = null
     val telephonie by lazy { Telephonie(this) }
     val minuterie by lazy { Minuterie(this) }

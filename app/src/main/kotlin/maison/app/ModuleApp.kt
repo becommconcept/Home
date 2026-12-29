@@ -19,6 +19,7 @@ import maison.app.modules.FilmsApp
 import maison.app.modules.MenuApp
 import maison.app.modules.MessagesApp
 import maison.app.modules.MeteoApp
+import maison.app.modules.MiroirApp
 import maison.app.modules.MinuteursApp
 import maison.app.modules.MusiqueApp
 import maison.app.modules.NavalApp
@@ -93,7 +94,7 @@ interface ModuleApp {
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(AlarmeApp, MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, TableauApp, PhotosApp, NavalApp, TerritoiresApp, BombeApp, EchecsApp)
+val MODULES: List<ModuleApp> = listOf(AlarmeApp, MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, MiroirApp, TableauApp, PhotosApp, NavalApp, TerritoiresApp, BombeApp, EchecsApp)
 /** Sous-section d'un onglet : tous ses modules sont sur une même page. */
 class Rubrique(val nom: String, val onglet: Onglet, vararg val modules: ModuleApp)
 
@@ -112,7 +113,7 @@ val RUBRIQUES = listOf(
     Rubrique("Activités", Onglet.LOISIRS, ActivitesApp),
     Rubrique("Jeux", Onglet.LOISIRS, NavalApp, TerritoiresApp, BombeApp, EchecsApp),
     Rubrique("Musique, films", Onglet.LOISIRS, MusiqueApp, FilmsApp),
-    Rubrique("Images", Onglet.LOISIRS, TableauApp, PhotosApp),
+    Rubrique("Images", Onglet.LOISIRS, MiroirApp, TableauApp, PhotosApp),
 )
 
 private val registre = Modules(MODULES.map { it.module })
