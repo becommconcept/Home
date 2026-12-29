@@ -67,6 +67,8 @@ class Maison : Application() {
     /** Surveillance de la maison, sur l'écran central seulement. */
     var garde: Garde? = null
         private set
+    /** Images de la caméra en direct. */
+    val direct by lazy { Direct { garde } }
     val avisAlarme by lazy { AvisAlarme(this) }
     private var platine: Platine? = null
     val telephonie by lazy { Telephonie(this) }

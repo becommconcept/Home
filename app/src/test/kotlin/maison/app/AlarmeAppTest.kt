@@ -18,7 +18,13 @@ import maison.regles.OrdreAlarme
 import maison.regles.PhaseAlarme
 import maison.regles.ReglageAlarme
 import maison.services.Film
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import maison.socle.Adresse
 import maison.socle.Central
+import maison.socle.Telephone
 import maison.socle.Lien
 import maison.socle.Modif
 import maison.socle.Noeud
@@ -86,6 +92,28 @@ class AlarmeAppTest {
         // Ni caméra ni micro autorisés dans cet essai : la famille le voit.
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4)); assertEquals(listOf("caméra", "micro", "prise de courant"), etat.manque)
         avis.repondre(AvisAlarme.COUPER); suite(); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4)); assertEquals(emptyList<String>(), etat.manque)
+    }
+
+    @Test fun `la camera en direct envoie une image par demande et se ferme seule`() {
+        val garde = Garde(app, foyer) { maintenant }; garde.demarrer(); suite()
+        val d = File(dossier, "tel").apply { mkdirs() }; val adresse = Adresse("127.0.0.1", foyer.port)
+        Telephone.inscrire(d, adresse, "tel", foyer.inviter().affiche); val vrai = Telephone(d) { listOf(adresse) }
+        fun attendre(ok: () -> Boolean) { val fin = System.currentTimeMillis() + 8_000; while (!ok()) { check(System.currentTimeMillis() < fin) { "Trop long" }; suite(); Thread.sleep(10) } }
+        try {
+            val central = Direct { garde }; val telephone = Direct { null }; val recus = CopyOnWriteArrayList<Pair<ByteArray?, String?>>()
+            val ecoute = CoroutineScope(Dispatchers.Unconfined).launch { telephone.recus.collect { recus += it } }
+            foyer.ecouter { de, m -> central.recevoir(de, m) }; vrai.ecouter { de, m -> telephone.recevoir(de, m) }; vrai.utiliser("1"); attendre { vrai.lien.value == Lien.CONNECTE }
+            assertFalse(telephone.recevoir("autre", Direct.IMAGE)); assertFalse(central.recevoir("x", "{}"))
+            // Sans accord d'un administrateur, la demande reste sans réponse.
+            vrai.direct(Central.ID, Direct.DEMANDE); Alarme.demander(vrai, OrdreAlarme.Regarder(vrai.appareil), maintenant); attendre { Alarme.regards(foyer.docs.value, maintenant).isNotEmpty() }; suite(); assertTrue(recus.isEmpty())
+            // Caméra non autorisée dans cet essai : la raison arrive au téléphone.
+            vrai.direct(Central.ID, Direct.DEMANDE); attendre { recus.size == 1 }; assertTrue(recus[0].second!!.startsWith("La caméra ne s’ouvre pas"))
+            garde.pannes.value = emptySet(); vrai.direct(Central.ID, Direct.DEMANDE); suite(); Thread.sleep(200)
+            val jpeg = ByteArray(40_000) { (it % 251).toByte() }; garde.diffuser(jpeg); garde.diffuser(jpeg); attendre { recus.size == 2 }; assertArrayEquals(jpeg, recus[1].first); Thread.sleep(200); assertEquals("Une image par demande", 2, recus.size)
+            // Le téléphone ne demande plus rien : la caméra se ferme.
+            maintenant += 16_000; shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3)); assertTrue(Alarme.regards(foyer.docs.value, maintenant).isEmpty())
+            ecoute.cancel()
+        } finally { vrai.fermer() }
     }
 
     @Test fun `l activation proposee s accepte de la notification`() {

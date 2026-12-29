@@ -104,6 +104,15 @@ class AlarmeTest {
         central.dire(OrdreAlarme.Taire); assertEquals(PhaseAlarme.SIRENE, etat.phase); tel(OrdreAlarme.Taire) { etat.phase == PhaseAlarme.ACTIVE }
     }
 
+    @Test fun `la camera en direct est reservee aux administrateurs notee et limitee`() {
+        fun regards() = Alarme.regards(central.docs.value, maintenant).map { it.texte("qui") }
+        central.ecrire("profil", "1", "nom" to "A"); central.ecrire("profil", "2", "nom" to "B", "admin" to true); attendre("liaison") { tel.lien.value == Lien.CONNECTE }
+        tel.dire(OrdreAlarme.Regarder("t")); central.dire(OrdreAlarme.Regarder("t")); tel(OrdreAlarme.Activer(ModeAlarme.NUIT)) { etat.active }; assertTrue(regards().isEmpty())
+        central.ecrire("profil", "1", "admin" to true); tel(OrdreAlarme.Regarder("t")) { regards() == listOf("1") }
+        maintenant += 60_000; tel.dire(OrdreAlarme.Regarder("t")); tel(OrdreAlarme.Couper()) { !etat.active }; assertEquals(1, journal.count { it == "Caméra regardée en direct" })
+        maintenant += Alarme.DUREE_REGARD; assertTrue(regards().isEmpty()); tel(OrdreAlarme.Regarder("t")) { regards().isNotEmpty() }; tel(OrdreAlarme.NePlusRegarder("t")) { regards().isEmpty() }
+    }
+
     @Test fun `l activation est proposee une fois par absence`() {
         central.dire(OrdreAlarme.Dehors(true)); val quand = etat.proposee; assertTrue(quand > 0); maintenant += 1_000; central.dire(OrdreAlarme.Dehors(true)); assertEquals(quand, etat.proposee)
         garder(); tel(OrdreAlarme.Couper()) { !etat.active }; val apres = etat; central.dire(OrdreAlarme.Dehors(true)); assertEquals(apres, etat)

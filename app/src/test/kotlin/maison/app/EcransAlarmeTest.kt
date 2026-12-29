@@ -58,6 +58,21 @@ class EcransAlarmeTest : Ecrans() {
         regle.onNodeWithText("Toucher encore pour la lancer").performClick(); regle.waitForIdle(); assertEquals(PhaseAlarme.SIRENE, etat.phase); regle.onNodeWithText("Arrêter la sirène, garder l’alarme").assertExists()
     }
 
+    @Test fun telDirect() {
+        exemple(); afficher(Role.TELEPHONE, depart = "alarme"); regle.onNodeWithText("Voir la caméra en direct").performClick(); regle.waitForIdle()
+        regle.onNodeWithText("Ouverture de la caméra…").assertExists(); photo("tel-alarme-direct")
+        // Un membre de la famille qui n'est pas administrateur ne voit plus le bouton.
+        regle.onNodeWithContentDescription("Retour").performClick(); central.ecrire("profil", "2", "admin" to true); regle.waitForIdle(); regle.onNodeWithText("Voir la caméra en direct").assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabSignalDirect() {
+        exemple(); val t = poste("1"); Alarme.demander(t, OrdreAlarme.Regarder("t"), System.currentTimeMillis())
+        regle.mainClock.autoAdvance = false
+        regle.setContent { Theme(true, false, heure) { androidx.compose.foundation.layout.Box { EcranGarde(Contexte(central, central.docs.value, Role.CENTRAL, null, samedi)); SignalDirect(central, androidx.compose.ui.Modifier) } } }
+        regle.mainClock.advanceTimeBy(100); regle.onNodeWithText("Prénom 1 regarde la caméra").assertExists()
+        garder(); regle.mainClock.advanceTimeBy(100); regle.onNodeWithText("Prénom 1 regarde la caméra").assertDoesNotExist()
+    }
+
     @Test fun telReglages() {
         exemple(); afficher(Role.TELEPHONE, depart = "alarme/reglages"); photo("tel-alarme-reglages")
         regle.onNodeWithText("Mode silencieux").performClick(); regle.waitForIdle(); assertEquals(ReglageAlarme(essai = false), Alarme.reglage(central.docs.value))

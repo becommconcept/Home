@@ -55,6 +55,7 @@ import maison.app.Champ
 import maison.app.Coche
 import maison.app.Contexte
 import maison.app.Corps
+import maison.app.EnDirect
 import maison.app.Espace
 import maison.app.LocalInterieure
 import maison.app.ModuleApp
@@ -90,11 +91,12 @@ object AlarmeApp : ModuleApp {
     override val module = Module("alarme", "Alarme", Onglet.MAISON, Alarme.TYPES)
     override val icone = R.drawable.ic_alarme
     private const val REGLAGES = "reglages"
+    private const val DIRECT = "direct"
     private const val JOURNAL = "journal"
 
     override fun accueil(x: Contexte) = Alarme.etat(x.docs).run { active || aProposer } || Alarme.incidents(x.docs).any { x.maintenant - it.nombre("quand") < 86_400_000L }
     override fun prioritaire(x: Contexte) = Alarme.etat(x.docs).phase in setOf(PhaseAlarme.ALERTE, PhaseAlarme.SIRENE)
-    override fun titre(x: Contexte, interieure: String?) = when (interieure) { null -> module.nom; REGLAGES -> "Réglages de l’alarme"; JOURNAL -> "Journal de l’alarme"; else -> "Enregistrement" }
+    override fun titre(x: Contexte, interieure: String?) = when (interieure) { null -> module.nom; REGLAGES -> "Réglages de l’alarme"; JOURNAL -> "Journal de l’alarme"; DIRECT -> "Caméra en direct"; else -> "Enregistrement" }
 
     override fun resume(x: Contexte): Pair<String, String> {
         val e = Alarme.etat(x.docs)
@@ -129,6 +131,7 @@ object AlarmeApp : ModuleApp {
             null -> Accueil(x)
             REGLAGES -> Reglages(x)
             JOURNAL -> Journal(x)
+            DIRECT -> EnDirect(x)
             else -> Alarme.incidents(x.docs).find { it.id == page }?.let { Enregistrement(x, it) } ?: Vide("Cet enregistrement a été effacé.")
         }
     }
@@ -161,6 +164,7 @@ object AlarmeApp : ModuleApp {
             }
             if (!relie) { Espace(14, 8); Note("Écran central injoignable : l’alarme ne peut pas être commandée d’ici pour le moment.") }
         }
+        if (telephone && Alarme.peutRegarder(x.docs, x.moi)) Bouton("Voir la caméra en direct", Modifier.fillMaxWidth(), actif = relie, icone = R.drawable.ic_oeil) { lieu.ouvrir(DIRECT) }
         if (x.role == Role.CENTRAL) Autorisations(r)
         val incidents = Alarme.incidents(x.docs)
         if (incidents.isNotEmpty()) {
@@ -193,7 +197,7 @@ object AlarmeApp : ModuleApp {
         if (aDemander.isEmpty()) return
         Carte(Modifier.fillMaxWidth()) {
             Corps("L’alarme a besoin de la caméra et du micro de cet écran.")
-            Note(if (refuse) "Android ne les a pas accordés. Ils s’autorisent dans les paramètres de l’appareil, Applications, Maison, Autorisations." else "Ils ne s’ouvrent que pendant que l’alarme est active.")
+            Note(if (refuse) "Android ne les a pas accordés. Ils s’autorisent dans les paramètres de l’appareil, Applications, Maison, Autorisations." else "Ils ne s’ouvrent que pendant que l’alarme est active, ou la caméra seule quand un administrateur demande à voir.")
             Espace(16, 10)
             Bouton("Autoriser", Modifier.fillMaxWidth(), fort = true) { accord.launch(aDemander.toTypedArray()) }
         }
@@ -230,6 +234,8 @@ object AlarmeApp : ModuleApp {
         Note(listOfNotNull(indices(i), verdict(i)).joinToString(". "))
         if (films.isNotEmpty()) Projection(films)
         else image(x.noeud, i.texte("image"), 1280)?.let { Image(it, "Image prise par la caméra", Modifier.fillMaxWidth().aspectRatio(it.width / it.height.toFloat()).clip(RoundedCornerShape(d(30, 16)))) }
+        val lieu = LocalInterieure.current
+        if (!i.oui("fini") && x.role == Role.TELEPHONE && Alarme.peutRegarder(x.docs, x.moi)) Bouton("Voir la caméra en direct", Modifier.fillMaxWidth(), actif = lieu.relie, icone = R.drawable.ic_oeil) { lieu.ouvrir(DIRECT) }
         when {
             ids.isEmpty() && !i.oui("fini") -> Note("Film en cours d’enregistrement…")
             ids.isEmpty() -> Note("Pas de film : la caméra était coupée ou indisponible.")

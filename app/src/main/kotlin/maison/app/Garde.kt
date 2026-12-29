@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,8 +42,8 @@ import maison.services.Film
 import maison.services.Tampon
 import maison.socle.Central
 
-/** Surveillance de la maison par l'écran central. Caméra et micro ne s'ouvrent que pendant que l'alarme est active, et la caméra jamais quand la famille est là. */
-class Garde(private val app: Maison, private val central: Central) {
+/** Surveillance de la maison par l'écran central. Caméra et micro ne s'ouvrent que pendant que l'alarme est active, et la caméra jamais quand la famille est là, sauf pour un administrateur qui demande à voir. */
+class Garde(private val app: Maison, private val central: Central, private val horloge: () -> Long = System::currentTimeMillis) {
     private val portee = CoroutineScope(Dispatchers.Main)
     private var yeux: Yeux? = null
     private var oreilles: Oreilles? = null
@@ -49,7 +51,7 @@ class Garde(private val app: Maison, private val central: Central) {
     private val sirene by lazy { Sirene(app) }
     private val images = Tampon<Vue>(AVANT)
     private val sons = Tampon<ByteArray>(AVANT)
-    private val pannes = MutableStateFlow(emptySet<String>())
+    internal val pannes = MutableStateFlow(emptySet<String>())
     private val branche = MutableStateFlow(true)
     /** Augmente quand il faut réessayer d'ouvrir les capteurs. */
     private val essai = MutableStateFlow(0)
@@ -59,16 +61,49 @@ class Garde(private val app: Maison, private val central: Central) {
     private var enEssai: Job? = null
 
     private val etat get() = Alarme.etat(central.docs.value)
-    private fun dire(o: OrdreAlarme) = Alarme.demander(central, o, System.currentTimeMillis())
+    private fun dire(o: OrdreAlarme) = Alarme.demander(central, o, horloge())
+
+    /** Téléphones qui attendent une image en direct, et heure de la dernière demande de chacun. */
+    private val attendent = ConcurrentHashMap.newKeySet<String>()
+    private val demandes = ConcurrentHashMap<String, Long>()
+    @Volatile private var regards = emptySet<String>()
+    @Volatile private var enAppel = false
+    @Volatile private var filmer = false
+
+    /** Demande d'image d'un téléphone. Il n'en réclame une autre qu'après avoir reçu la précédente : une liaison lente en reçoit moins, sans retard. */
+    fun montrer(appareil: String) {
+        if (appareil !in regards) return
+        demandes[appareil] = horloge()
+        val souci = if (enAppel) Direct.APPEL else if (CAMERA in pannes.value) Direct.PANNE else null
+        if (souci != null) central.direct(appareil, souci) else attendent += appareil
+    }
+
+    internal fun diffuser(jpeg: ByteArray) {
+        if (attendent.isEmpty()) return
+        val image = Direct.IMAGE + Base64.getEncoder().encodeToString(jpeg)
+        attendent.toList().forEach { if (attendent.remove(it) && it in regards) central.direct(it, image) }
+    }
+
+    private suspend fun suivreRegards(ids: Set<String>) {
+        ids.forEach { demandes[it] = horloge() }
+        while (ids.isNotEmpty()) {
+            delay(2_000)
+            val maintenant = horloge()
+            val ouverts = Alarme.regards(central.docs.value, maintenant).map { it.id }
+            // Un téléphone parti sans prévenir ne laisse pas la caméra ouverte.
+            ids.filter { it !in ouverts || maintenant - (demandes[it] ?: 0) > ABANDON }.forEach { dire(OrdreAlarme.NePlusRegarder(it)) }
+        }
+    }
 
     fun demarrer() {
+        portee.launch { central.docs.map { d -> Alarme.regards(d, horloge()).map { it.id }.toSet() }.distinctUntilChanged().collectLatest { regards = it; attendent.retainAll(it); essai.value++; suivreRegards(it) } }
         portee.launch {
             combine(central.docs.map { Alarme.etat(it) to Alarme.reglage(it) }.distinctUntilChanged(), app.telephonie.etat.map { it?.actif == true }.distinctUntilChanged(), essai) { (e, r), appel, _ -> Triple(e, r, appel) }
                 .collect { (e, r, appel) -> appliquer(e, r, appel) }
         }
         portee.launch {
             central.docs.map { Alarme.etat(it).echeance }.distinctUntilChanged().collectLatest { fin ->
-                while (fin != null) { delay((fin - System.currentTimeMillis()).coerceAtLeast(0) + 50); dire(OrdreAlarme.Tic); delay(1_000) }
+                while (fin != null) { delay((fin - horloge()).coerceAtLeast(0) + 50); dire(OrdreAlarme.Tic); delay(1_000) }
             }
         }
         // Un manque passager, comme une caméra qui met une seconde à s'ouvrir, n'alarme personne.
@@ -98,12 +133,15 @@ class Garde(private val app: Maison, private val central: Central) {
     }
 
     private fun appliquer(e: EtatAlarme, r: ReglageAlarme, appel: Boolean) {
-        reglage = r
-        voir(e.active && e.mode == ModeAlarme.ABSENCE && r.camera && !appel)
+        reglage = r; enAppel = appel
+        filmer = e.active && e.mode == ModeAlarme.ABSENCE && r.camera
+        if (!filmer) images.prendre()
+        regards = Alarme.regards(central.docs.value, horloge()).map { it.id }.toSet()
+        voir((filmer || regards.isNotEmpty()) && !appel)
         entendre(e.active && r.micro && !appel)
         if (e.veille && aplomb == null) {
             val d = DetecteurDeplacement()
-            aplomb = Aplomb(app) { x, y, z -> if (d.voir(x, y, z, System.currentTimeMillis())) dire(OrdreAlarme.Relever(Indice.DEPLACE)) }.also { it.ouvrir() }
+            aplomb = Aplomb(app) { x, y, z -> if (d.voir(x, y, z, horloge())) dire(OrdreAlarme.Relever(Indice.DEPLACE)) }.also { it.ouvrir() }
         } else if (!e.veille) { aplomb?.fermer(); aplomb = null }
         if (e.phase == PhaseAlarme.SIRENE) { enEssai?.cancel(); enEssai = null; sirene.sonner() } else if (enEssai == null) sirene.taire()
         if (e.incident != filme) {
@@ -126,11 +164,13 @@ class Garde(private val app: Maison, private val central: Central) {
         var y: Yeux? = null
         y = Yeux(app, { v ->
             manque(CAMERA, false)
-            images.ajouter(v.quand, v)
+            diffuser(v.jpeg)
+            // Une image regardée en direct n'est pas gardée.
+            if (filmer) images.ajouter(v.quand, v)
             val bouge = d.voir(v.cases)
             sombre = if (!d.noir) 0 else if (sombre == 0L) v.quand else sombre
             manque(NOIR, sombre > 0 && v.quand - sombre > 60_000)
-            if (bouge) dire(OrdreAlarme.Relever(Indice.MOUVEMENT))
+            if (bouge && filmer) dire(OrdreAlarme.Relever(Indice.MOUVEMENT))
         }) { portee.launch { if (yeux === y) { yeux = null; manque(CAMERA, true); reprendre() } } }
         yeux = y; y.ouvrir()
     }
@@ -153,7 +193,7 @@ class Garde(private val app: Maison, private val central: Central) {
         while (faits < Alarme.MORCEAUX) {
             val e = etat
             // Trente secondes après le dernier indice, on attend qu'il se passe de nouveau quelque chose. La fin de l'incident arrête le tournage.
-            if (faits > 0 && e.phase == PhaseAlarme.ALERTE && System.currentTimeMillis() > e.fin - Alarme.CALME + APRES) { delay(1_000); continue }
+            if (faits > 0 && e.phase == PhaseAlarme.ALERTE && horloge() > e.fin - Alarme.CALME + APRES) { delay(1_000); continue }
             withContext(Dispatchers.IO) { monter(images.prendre(), sons.prendre())?.let { dire(OrdreAlarme.Joindre(incident, film = central.joindre(it))) } }
             faits++
             delay(MORCEAU)
@@ -170,6 +210,7 @@ class Garde(private val app: Maison, private val central: Central) {
         const val AVANT = 10_000L
         const val MORCEAU = 9_000L
         const val APRES = 30_000L
+        const val ABANDON = 15_000L
         const val DEHORS = 5 * 60_000L
         const val CAMERA = "caméra"
         const val MICRO = "micro"
@@ -199,7 +240,7 @@ class ServiceGarde : Service() {
         val canal = NotificationChannel("garde", "Alarme de la maison", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(canal)
         val avis = Notification.Builder(this, canal.id).setSmallIcon(R.drawable.ic_alarme).setContentTitle("Alarme prête")
-            .setContentText("La caméra et le micro ne servent que lorsque l’alarme est active.")
+            .setContentText("La caméra et le micro servent quand l’alarme est active ou qu’un administrateur regarde.")
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, Principale::class.java), PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).build()
         var types = 0
         if (Build.VERSION.SDK_INT >= 30) {

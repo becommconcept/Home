@@ -88,6 +88,13 @@ private fun Onglet.entree() = when (this) {
 
 @Composable
 fun Racine(app: Maison, noeud: Noeud) {
+    if (noeud !is Central) return Contenu(app, noeud)
+    // Le signal reste visible sur toutes les pages, veille comprise.
+    Box(Modifier.fillMaxSize()) { Contenu(app, noeud); SignalDirect(noeud, Modifier.align(Alignment.TopCenter)) }
+}
+
+@Composable
+private fun Contenu(app: Maison, noeud: Noeud) {
     val docs by noeud.docs.collectAsState()
     val moi by app.moi.collectAsState()
     val coupes by app.modulesCoupes.collectAsState()

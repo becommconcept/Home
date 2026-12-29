@@ -89,6 +89,10 @@ sealed interface OrdreAlarme {
     /** Nul pour retirer le code. */
     @Serializable @SerialName("code") data class Code(val code: String?) : OrdreAlarme
 
+    /** Voir la caméra en direct sur ce téléphone, `appareil`. À renouveler avant la fin pour continuer. */
+    @Serializable @SerialName("regarder") data class Regarder(val appareil: String) : OrdreAlarme
+    @Serializable @SerialName("quitter") data class NePlusRegarder(val appareil: String) : OrdreAlarme
+
     /** Demandes de l'écran central à lui-même. Elles passent par le même chemin que les autres : un indice ne peut pas croiser un arrêt et relancer l'alarme. */
     sealed interface Interne : OrdreAlarme
     @Serializable @SerialName("relever") data class Relever(val indice: Indice) : Interne
@@ -111,7 +115,9 @@ object Alarme {
     /** Empreinte du code. Ne quitte jamais l'écran central : quelques chiffres se retrouvent vite à partir de leur empreinte. */
     const val SECRET = "alarme_secret"
     const val ORDRE = "alarme$ORDRE_ARBITRE"
-    val TYPES = setOf(TYPE, REGLAGE, INCIDENT, JOURNAL, SECRET, ORDRE)
+    /** Téléphone qui regarde la caméra en direct. Connu de tous : personne n'est filmé sans que la maison le sache. */
+    const val REGARD = "alarme_regard"
+    val TYPES = setOf(TYPE, REGLAGE, INCIDENT, JOURNAL, SECRET, REGARD, ORDRE)
     internal const val ID = "maison"
 
     /** Temps pour sortir après l'activation. */
@@ -123,6 +129,8 @@ object Alarme {
     const val DUREE_SIRENE = 3 * 60_000L
     /** Une demande restée bloquée hors ligne ne doit ni couper ni activer l'alarme plus tard. */
     const val VALABLE = 2 * 60_000L
+    /** Une caméra oubliée ouverte se ferme seule. */
+    const val DUREE_REGARD = 5 * 60_000L
     const val GARDE_FILMS = 7 * 86_400_000L
     const val GARDE_JOURNAL = 90 * 86_400_000L
     /** Morceaux de film d'un incident, envoyés un par un. */
@@ -141,6 +149,10 @@ object Alarme {
     internal fun indices(d: Doc, champ: String) = d.liste(champ).mapNotNull { n -> Indice.entries.find { it.name == n } }
 
     fun reglage(docs: Map<Cle, Doc>): ReglageAlarme = docs[Cle(REGLAGE, ID)]?.champs?.get(CONTENU)?.let { runCatching { json.decodeFromJsonElement<ReglageAlarme>(it) }.getOrNull() } ?: ReglageAlarme()
+
+    fun regards(docs: Map<Cle, Doc>, maintenant: Long): List<Doc> = docs.deType(REGARD).filter { it.nombre("fin") > maintenant }.sortedBy { it.id }
+    /** La caméra montre l'intérieur de la maison : réservée aux administrateurs, s'il y en a. */
+    fun peutRegarder(docs: Map<Cle, Doc>, profil: String?) = profil != null && Profils.peutConfigurer(docs, profil)
 
     /** Le plus récent d'abord. */
     fun incidents(docs: Map<Cle, Doc>): List<Doc> = docs.deType(INCIDENT).sortedByDescending { it.nombre("quand") }
@@ -166,7 +178,7 @@ object Alarme {
 /** Autorité de l'alarme, sur l'écran central seulement : elle applique les demandes, reçoit les indices et décide de la sirène. */
 class ArbitreAlarme(private val horloge: () -> Long = System::currentTimeMillis) : Arbitre {
     override val ordres = setOf(Alarme.ORDRE)
-    override val proteges = setOf(Alarme.TYPE, Alarme.REGLAGE, Alarme.INCIDENT, Alarme.JOURNAL, Alarme.SECRET)
+    override val proteges = setOf(Alarme.TYPE, Alarme.REGLAGE, Alarme.INCIDENT, Alarme.JOURNAL, Alarme.SECRET, Alarme.REGARD)
     private var faux = 0
     private var bloque = 0L
 
@@ -207,6 +219,11 @@ class ArbitreAlarme(private val horloge: () -> Long = System::currentTimeMillis)
                 publier(n, e.copy(code = o.code != null))
                 noter(n, if (o.code == null) "Code de l’alarme retiré" else "Code de l’alarme changé", qui)
             }
+            is OrdreAlarme.Regarder -> if (!central && Alarme.peutRegarder(n.docs.value, profil)) {
+                if (Alarme.regards(n.docs.value, maintenant).none { it.id == o.appareil }) noter(n, "Caméra regardée en direct", qui)
+                n.ecrire(Alarme.REGARD, o.appareil, "qui" to qui, "fin" to maintenant + Alarme.DUREE_REGARD)
+            }
+            is OrdreAlarme.NePlusRegarder -> if ((n.docs.value[Cle(Alarme.REGARD, o.appareil)]?.nombre("fin") ?: 0) > 0) n.ecrire(Alarme.REGARD, o.appareil, "fin" to 0)
             is OrdreAlarme.Interne -> Unit
         }
     }
