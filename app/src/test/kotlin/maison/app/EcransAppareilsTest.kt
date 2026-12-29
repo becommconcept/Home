@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 import java.time.ZoneId
 import maison.regles.Invites
+import maison.regles.Passage
 import maison.services.Commandes
 import maison.services.RobotVu
 import maison.services.Service
@@ -92,6 +94,41 @@ class EcransAppareilsTest : Ecrans() {
         val i = android.graphics.BitmapFactory.decodeFile(File("build/photos/tel-wifi.png").path); val px = IntArray(i.width * i.height).also { i.getPixels(it, 0, i.width, 0, 0, i.width, i.height) }
         val lu = com.google.zxing.qrcode.QRCodeReader().decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(com.google.zxing.RGBLuminanceSource(i.width, i.height, px))), mapOf(com.google.zxing.DecodeHintType.TRY_HARDER to true))
         assertEquals("WIFI:T:WPA;S:Maison invités;P:bienvenue-ici;;", lu.text)
+    }
+
+    private fun ms(jour: Int, h: Int, m: Int) = samedi.plusDays(jour.toLong()).atTime(h, m).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun historique(role: Role, nom: String) {
+        exemple()
+        val liste = listOf(
+            Passage("a", "Galaxy S23", "1", ms(-1, 18, 2), ms(0, 9, 14)), Passage("a", "Galaxy S23", "1", ms(0, 12, 30)), Passage("b", "Pixel 8", "2", ms(0, 8, 0), ms(0, 8, 45)),
+            Passage("c", "Tablette", "2", ms(-2, 20, 0), ms(-2, 22, 5)), Passage("d", "Ancien", "parti", ms(0, 7, 0), ms(0, 7, 5)), Passage("b", "Pixel 8", "2", ms(-20, 8, 0), ms(-20, 8, 45)),
+        ) + (3..9).map { Passage("e", "Redmi", "3", ms(-it, 10, 0), ms(-it, 11, 0)) }
+        regle.setContent { Theme(role == Role.CENTRAL, false, heure) { Column(Modifier.fillMaxSize().background(c.fond).verticalScroll(rememberScrollState()).padding(d(48, 20)), Arrangement.spacedBy(d(20, 12))) { ListePassages(Contexte(central, docs, role, "1", samedi, ms(0, 17, 50)), liste) } } }
+        photo(nom)
+    }
+
+    @Test fun telHistorique() {
+        historique(Role.TELEPHONE, "tel-historique")
+        regle.onNodeWithText("Depuis 12:30 · 5 h 20").assertExists(); regle.onNodeWithText("De 18:02 à 09:14 le samedi 26 · 15 h 12").assertExists()
+        regle.onNodeWithText("De 08:00 à 08:45 · 45 min · Pixel 8").assertExists()
+        regle.onNodeWithText("De 07:00 à 07:05", substring = true).assertDoesNotExist(); regle.onNodeWithText("Dimanche 6 décembre").assertDoesNotExist()
+        regle.onNodeWithText("Voir les jours d’avant").performScrollTo().performClick(); regle.onNodeWithText("Dimanche 6 décembre").assertExists()
+        regle.onNodeWithText("Tout le monde").performScrollTo().performClick()
+        regle.onAllNodesWithText("Prénom 2").onLast().performClick(); regle.waitForIdle(); regle.onNodeWithText("Depuis 12:30 · 5 h 20").assertDoesNotExist()
+    }
+    @Test @Config(qualifiers = TAB) fun tabHistorique() = historique(Role.CENTRAL, "tab-historique")
+
+    @Test fun telHistoriqueReserve() {
+        appareils(); afficher(Role.TELEPHONE, depart = "wifi")
+        regle.onNodeWithText("Historique des connexions").assertDoesNotExist()
+        central.ecrire("profil", "2", "admin" to true); regle.waitForIdle()
+        regle.onNodeWithText("Historique des connexions").assertDoesNotExist(); regle.onNodeWithText("visibles par les administrateurs", substring = true).assertExists(); photo("tel-wifi-note")
+        central.ecrire("profil", "1", "admin" to true); regle.waitForIdle(); regle.onNodeWithText("visibles par les administrateurs", substring = true).assertDoesNotExist()
+        regle.onNodeWithText("Historique des connexions").performScrollTo(); photo("tel-wifi-admin")
+        regle.onNodeWithText("Historique des connexions").performClick(); regle.waitForIdle(); regle.onNodeWithText("Connexions au Wi-Fi").assertExists()
+        // Droit retiré pendant la lecture : la page se ferme.
+        central.ecrire("profil", "1", "admin" to false); regle.waitForIdle(); regle.onNodeWithText("Cet historique est réservé aux administrateurs.").assertExists()
     }
 
     @Test fun telWifiSaisie() {

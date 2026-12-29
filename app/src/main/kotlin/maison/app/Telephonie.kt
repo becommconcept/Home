@@ -87,7 +87,7 @@ class Telephonie(private val app: Maison, moteur: Moteur? = null, private val ho
         val a = Appels(n, { app.moi.value }, moteur, horloge) { de, video -> manque(de, video) }
         appels = a
         n.ecouter { de, contenu ->
-            if (app.direct.recevoir(de, contenu)) return@ecouter
+            if (app.direct.recevoir(de, contenu) || app.passages.recevoir(n, de, contenu)) return@ecouter
             // Un téléphone endormi doit rester éveillé le temps de sonner.
             app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "maison:appel").acquire(5_000)
             fil.post { if (appels === a) recevoir(de, contenu) }

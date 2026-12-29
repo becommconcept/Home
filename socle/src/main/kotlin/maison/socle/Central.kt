@@ -38,6 +38,9 @@ interface Arbitre {
     fun trancher(n: Noeud, central: Boolean, profil: String?, modif: Modif)
 }
 
+/** Téléphone relié par le réseau de la maison. `vu` : dernier message reçu de lui. */
+data class Voisin(val appareil: String, val nom: String, val profil: String?, val adresse: String?, val vu: Long)
+
 /** Écran central : garde les données du foyer, les ordonne et les diffuse aux téléphones. */
 class Central(
     dossier: File,
@@ -69,6 +72,7 @@ class Central(
     private val _surPlace = MutableStateFlow(emptySet<String>())
     /** Téléphones reliés par le réseau de la maison. Ceux de l'accès à distance arrivent par le réseau privé ou par un relais interne. */
     val surPlace: StateFlow<Set<String>> = _surPlace.asStateFlow()
+    fun voisins(): List<Voisin> = _appareils.value.associate { it.id to it.nom }.let { noms -> clients.filter { it.local }.map { Voisin(it.appareil, noms[it.appareil].orEmpty(), it.profil, it.adresse, it.vu) } }
     private val _profils = MutableStateFlow(emptyMap<String, String>())
     /** Profil choisi sur chaque téléphone connecté. */
     val profils: StateFlow<Map<String, String>> = _profils.asStateFlow()
@@ -148,7 +152,7 @@ class Central(
         synchronized(verrou) { journal.fermer() }
     }
 
-    private class Client(val appareil: String, val canal: Canal, val version: Int, val profil: String?, val local: Boolean) {
+    private class Client(val appareil: String, val canal: Canal, val version: Int, val profil: String?, val local: Boolean, val adresse: String?, @Volatile var vu: Long) {
         val file = LinkedBlockingQueue<Message>()
         val attendus: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
@@ -179,7 +183,7 @@ class Central(
             }
             canal.envoyer(Message.Accueil(foyer, version))
             val depuis = canal.lire() as? Message.Depuis ?: return
-            client = Client(bonjour.appareil, canal, depuis.version, depuis.profil, prise.inetAddress.run { isSiteLocalAddress || isLinkLocalAddress })
+            client = Client(bonjour.appareil, canal, depuis.version, depuis.profil, prise.inetAddress.run { isSiteLocalAddress || isLinkLocalAddress }, prise.inetAddress.hostAddress, horloge())
             synchronized(verrou) {
                 // Un appareil oublié pendant l'échange ne doit pas s'abonner.
                 if (_appareils.value.none { it.id == client.appareil }) return
@@ -195,7 +199,7 @@ class Central(
                 canal.fermer()
             }
             val reception = Reception(fichiers)
-            while (true) when (val m = canal.lire()) {
+            while (true) when (val m = canal.lire().also { client.vu = horloge() }) {
                 is Message.Envoi -> { if (!arbitrer(m.modif, central = false, client.profil) && etat.value[m.modif.cle]?.visiblePar(client.profil) != false) appliquer(m.modif); client.file.add(Message.Recu(m.modif.op)) }
                 is Message.Piece -> reception.recevoir(m)?.let { client.file.add(Message.FichierRecu(it)); distribuer(it) }
                 // L'écran central inscrit lui-même l'origine : un appareil ne peut pas se faire passer pour un autre.

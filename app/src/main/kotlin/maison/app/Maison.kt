@@ -72,6 +72,8 @@ class Maison : Application() {
     val motDePasse by lazy { MotDePasse(RangementLocal(this)) }
     /** Images de la caméra en direct. */
     val direct by lazy { Direct { garde } }
+    /** Historique des connexions au Wi-Fi, tenu par l'écran central. */
+    val passages = PassagesWifi()
     val avisAlarme by lazy { AvisAlarme(this) }
     /** Miroir qui tient la caméra de cet appareil. */
     val miroir = MutableStateFlow<Reflet?>(null)
@@ -151,6 +153,7 @@ class Maison : Application() {
         telephonie.suivre(n)
         connexions = Connexions(this, n)
         garde = Garde(this, n).also { it.demarrer() }
+        passages.demarrer(n, dossierCentral)
         platine = Platine(this, n)
         decouverte.annoncer(n.port)
         internet.demarrer()

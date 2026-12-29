@@ -35,6 +35,8 @@ import maison.app.Champ
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Espace
+import maison.app.HistoriqueWifi
+import maison.app.LocalInterieure
 import maison.app.ModuleApp
 import maison.app.Note
 import maison.app.R
@@ -44,15 +46,19 @@ import maison.app.Vide
 import maison.app.d
 import maison.app.t
 import maison.regles.Invites
+import maison.regles.Profils
 import maison.socle.Module
 import maison.socle.Onglet
 import maison.socle.Role
 
-/** Wi-Fi des invités : un QR code créé avec le nom et le mot de passe saisis. L'application ne touche pas au réseau. */
+/** Wi-Fi des invités : un QR code créé avec le nom et le mot de passe saisis. L'application ne touche pas au réseau. Les administrateurs y trouvent aussi l'historique des connexions. */
 object WifiApp : ModuleApp {
     override val module = Module("wifi", "Wi-Fi invité", Onglet.MAISON, setOf(Invites.TYPE))
     override val icone = R.drawable.ic_wifi
     override val nomCourt = "Wi-Fi"
+
+    private const val HISTORIQUE = "historique"
+    override fun titre(x: Contexte, interieure: String?) = if (interieure == HISTORIQUE) "Connexions au Wi-Fi" else module.nom
 
     override fun accueil(x: Contexte) = false
 
@@ -60,7 +66,10 @@ object WifiApp : ModuleApp {
 
     @Composable
     override fun Ecran(x: Contexte) {
+        val lieu = LocalInterieure.current
+        if (lieu.id == HISTORIQUE) return HistoriqueWifi(x)
         val reseau = Invites.reseau(x.docs)
+        val admins = Profils.admins(x.docs)
         var modifier by rememberSaveable { mutableStateOf(false) }
         Column(Modifier.imePadding().defile(), Arrangement.spacedBy(d(20, 12)), Alignment.CenterHorizontally) {
             if (reseau == null && x.role == Role.TELEPHONE && !x.configure) Vide("Un administrateur doit indiquer le réseau des invités.")
@@ -76,6 +85,11 @@ object WifiApp : ModuleApp {
                     }
                 }
                 if (x.role == Role.CENTRAL || x.configure) Bouton("Modifier", Modifier.fillMaxWidth(), icone = R.drawable.ic_crayon) { modifier = true }
+            }
+            // Chacun sait que ses heures sont notées ; seuls les administrateurs les lisent.
+            if (admins.isNotEmpty()) {
+                if (x.role == Role.CENTRAL || admins.any { it.id == x.moi }) Bouton("Historique des connexions", Modifier.fillMaxWidth(), icone = R.drawable.ic_famille) { lieu.ouvrir(HISTORIQUE) }
+                else Note("Les heures de connexion de chaque téléphone au Wi-Fi de la maison sont notées et visibles par les administrateurs.")
             }
             Espace(20, 12)
         }
