@@ -23,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import maison.app.modules.ChoixLieu
 import maison.regles.Alarme
-import maison.regles.Profils
 import maison.socle.Appareil
 import maison.socle.Central
 import maison.socle.Invitation
@@ -34,9 +33,12 @@ import maison.socle.supprimer
 fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) {
     // Ajouter un téléphone ici suffirait à couper l'alarme.
     if (x.role == Role.CENTRAL && Alarme.etat(x.docs).active) return Column(Modifier.fillMaxSize().background(c.fond)) { Entete("Réglages", "Écran central", retour); Column(Modifier.padding(d(48, 20))) { Vide("Les réglages s’ouvrent quand l’alarme est coupée.") } }
-    // L'écran central est commun : ses réglages s'ouvrent au nom d'un administrateur, s'il y en a.
-    var ouvert by remember { mutableStateOf(x.role == Role.TELEPHONE || Profils.admins(x.docs).isEmpty()) }
-    if (!ouvert) return ReserveAdmins(x, retour) { ouvert = true }
+    // L'écran central est commun : ses préférences demandent le mot de passe à chaque ouverture.
+    var ouvert by remember { mutableStateOf(x.role == Role.TELEPHONE) }
+    if (!ouvert) return Column(Modifier.fillMaxSize().background(c.fond).imePadding().verticalScroll(rememberScrollState())) {
+        Entete("Réglages", "Écran central", retour) { VersionApp() }
+        Column(Modifier.padding(d(48, 20))) { PorteMotDePasse(x, app.motDePasse) { ouvert = true } }
+    }
     var aConfirmer by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
     Column(Modifier.fillMaxSize().background(c.fond).imePadding().verticalScroll(rememberScrollState())) {
         Entete("Réglages", if (x.role == Role.CENTRAL) "Écran central" else "Ce téléphone", retour) { VersionApp() }
@@ -55,6 +57,7 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
             }
             if (x.role == Role.CENTRAL || x.configure) NomsPieces(x)
             if (x.role == Role.CENTRAL) { ChoixLieu(x); ReglagesVeille(x) }
+            (x.noeud as? Central)?.let { AccesCamera(x, it); ReglageMotDePasse(app.motDePasse) }
             app.connexions?.let { ReglagesComptes(it, app.internet, x) } ?: run {
                 Section("Comptes et appareils") { Note("Les robots, la tondeuse, la borne et la voiture se relient une seule fois, dans les réglages de l’écran central.") }
                 AccesDistance(app.internet, x)

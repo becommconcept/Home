@@ -69,6 +69,9 @@ class Central(
     private val _surPlace = MutableStateFlow(emptySet<String>())
     /** Téléphones reliés par le réseau de la maison. Ceux de l'accès à distance arrivent par le réseau privé ou par un relais interne. */
     val surPlace: StateFlow<Set<String>> = _surPlace.asStateFlow()
+    private val _profils = MutableStateFlow(emptyMap<String, String>())
+    /** Profil choisi sur chaque téléphone connecté. */
+    val profils: StateFlow<Map<String, String>> = _profils.asStateFlow()
     private val _invitation = MutableStateFlow<Invitation?>(null)
     val invitation: StateFlow<Invitation?> = _invitation.asStateFlow()
     private var essais = 0
@@ -210,6 +213,7 @@ class Central(
 
     private fun presents() {
         _connectes.value = clients.map { it.appareil }.toSet()
+        _profils.value = clients.mapNotNull { k -> k.profil?.let { k.appareil to it } }.toMap()
         _surPlace.value = clients.filter { it.local }.map { it.appareil }.toSet()
     }
 

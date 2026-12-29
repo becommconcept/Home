@@ -24,6 +24,7 @@ import maison.regles.Agendas
 import maison.regles.ArbitreAlarme
 import maison.regles.ArbitreNaval
 import maison.regles.Distance
+import maison.regles.MotDePasse
 import maison.regles.Naval
 import maison.socle.Adresse
 import maison.socle.Central
@@ -67,6 +68,8 @@ class Maison : Application() {
     /** Surveillance de la maison, sur l'écran central seulement. */
     var garde: Garde? = null
         private set
+    /** Préférences de l'écran central seulement. */
+    val motDePasse by lazy { MotDePasse(RangementLocal(this)) }
     /** Images de la caméra en direct. */
     val direct by lazy { Direct { garde } }
     val avisAlarme by lazy { AvisAlarme(this) }

@@ -1,8 +1,6 @@
 package maison.regles
 
 import java.security.MessageDigest
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 import kotlin.math.abs
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -89,6 +87,8 @@ sealed interface OrdreAlarme {
     /** Nul pour retirer le code. */
     @Serializable @SerialName("code") data class Code(val code: String?) : OrdreAlarme
 
+    /** Administrateurs qui peuvent voir la caméra, et le téléphone de chacun. Accepté seulement de l'écran central. */
+    @Serializable @SerialName("habiliter") data class Habiliter(val voyants: Map<String, String>) : OrdreAlarme
     /** Voir la caméra en direct sur ce téléphone, `appareil`. À renouveler avant la fin pour continuer. */
     @Serializable @SerialName("regarder") data class Regarder(val appareil: String) : OrdreAlarme
     @Serializable @SerialName("quitter") data class NePlusRegarder(val appareil: String) : OrdreAlarme
@@ -115,9 +115,11 @@ object Alarme {
     /** Empreinte du code. Ne quitte jamais l'écran central : quelques chiffres se retrouvent vite à partir de leur empreinte. */
     const val SECRET = "alarme_secret"
     const val ORDRE = "alarme$ORDRE_ARBITRE"
-    /** Téléphone qui regarde la caméra en direct. Connu de tous : personne n'est filmé sans que la maison le sache. */
+    /** Administrateurs habilités à voir la caméra. */
+    const val VOYANTS = "alarme_voyants"
+    /** Téléphone qui regarde la caméra en direct. */
     const val REGARD = "alarme_regard"
-    val TYPES = setOf(TYPE, REGLAGE, INCIDENT, JOURNAL, SECRET, REGARD, ORDRE)
+    val TYPES = setOf(TYPE, REGLAGE, INCIDENT, JOURNAL, SECRET, VOYANTS, REGARD, ORDRE)
     internal const val ID = "maison"
 
     /** Temps pour sortir après l'activation. */
@@ -151,8 +153,10 @@ object Alarme {
     fun reglage(docs: Map<Cle, Doc>): ReglageAlarme = docs[Cle(REGLAGE, ID)]?.champs?.get(CONTENU)?.let { runCatching { json.decodeFromJsonElement<ReglageAlarme>(it) }.getOrNull() } ?: ReglageAlarme()
 
     fun regards(docs: Map<Cle, Doc>, maintenant: Long): List<Doc> = docs.deType(REGARD).filter { it.nombre("fin") > maintenant }.sortedBy { it.id }
-    /** La caméra montre l'intérieur de la maison : réservée aux administrateurs, s'il y en a. */
-    fun peutRegarder(docs: Map<Cle, Doc>, profil: String?) = profil != null && Profils.peutConfigurer(docs, profil)
+    /** Téléphone habilité de chaque administrateur habilité. */
+    fun voyants(docs: Map<Cle, Doc>): Map<String, String> = docs[Cle(VOYANTS, ID)]?.champs?.get(CONTENU)?.let { runCatching { json.decodeFromJsonElement<Map<String, String>>(it) }.getOrNull() }.orEmpty()
+    /** Le téléphone compte autant que la personne : un profil se choisit librement sur un téléphone, et ne prouve donc rien seul. */
+    fun peutRegarder(docs: Map<Cle, Doc>, profil: String?, appareil: String) = profil != null && voyants(docs)[profil] == appareil && Profils.admins(docs).any { it.id == profil }
 
     /** Le plus récent d'abord. */
     fun incidents(docs: Map<Cle, Doc>): List<Doc> = docs.deType(INCIDENT).sortedByDescending { it.nombre("quand") }
@@ -178,7 +182,7 @@ object Alarme {
 /** Autorité de l'alarme, sur l'écran central seulement : elle applique les demandes, reçoit les indices et décide de la sirène. */
 class ArbitreAlarme(private val horloge: () -> Long = System::currentTimeMillis) : Arbitre {
     override val ordres = setOf(Alarme.ORDRE)
-    override val proteges = setOf(Alarme.TYPE, Alarme.REGLAGE, Alarme.INCIDENT, Alarme.JOURNAL, Alarme.SECRET, Alarme.REGARD)
+    override val proteges = setOf(Alarme.TYPE, Alarme.REGLAGE, Alarme.INCIDENT, Alarme.JOURNAL, Alarme.SECRET, Alarme.VOYANTS, Alarme.REGARD)
     private var faux = 0
     private var bloque = 0L
 
@@ -219,7 +223,13 @@ class ArbitreAlarme(private val horloge: () -> Long = System::currentTimeMillis)
                 publier(n, e.copy(code = o.code != null))
                 noter(n, if (o.code == null) "Code de l’alarme retiré" else "Code de l’alarme changé", qui)
             }
-            is OrdreAlarme.Regarder -> if (!central && Alarme.peutRegarder(n.docs.value, profil)) {
+            is OrdreAlarme.Habiliter -> if (central && !e.active && o.voyants != Alarme.voyants(n.docs.value)) {
+                n.ecrire(Alarme.VOYANTS, Alarme.ID, Alarme.CONTENU to json.encodeToJsonElement(o.voyants))
+                // Une habilitation retirée ferme aussitôt la caméra.
+                Alarme.regards(n.docs.value, maintenant).filter { !Alarme.peutRegarder(n.docs.value, it.texte("qui"), it.id) }.forEach { n.ecrire(Alarme.REGARD, it.id, "fin" to 0) }
+                noter(n, "Accès à la caméra en direct changé", qui)
+            }
+            is OrdreAlarme.Regarder -> if (!central && Alarme.peutRegarder(n.docs.value, profil, o.appareil)) {
                 if (Alarme.regards(n.docs.value, maintenant).none { it.id == o.appareil }) noter(n, "Caméra regardée en direct", qui)
                 n.ecrire(Alarme.REGARD, o.appareil, "qui" to qui, "fin" to maintenant + Alarme.DUREE_REGARD)
             }
@@ -312,9 +322,6 @@ class ArbitreAlarme(private val horloge: () -> Long = System::currentTimeMillis)
             "premier" to e.premier, "vus" to e.vus.map { it.name }, "proposee" to e.proposee, "manque" to e.manque, "code" to e.code,
         )
     }
-
-    private fun empreinte(code: String, sel: ByteArray): ByteArray =
-        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(code.toCharArray(), sel, 120_000, 256)).encoded
 
     private companion object {
         const val SECONDES_NUIT = 10_000L

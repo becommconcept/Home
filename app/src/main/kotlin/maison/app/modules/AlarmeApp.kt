@@ -50,7 +50,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import maison.app.Bouton
 import maison.app.Carte
-import maison.app.ChoixAdmin
 import maison.app.Champ
 import maison.app.Coche
 import maison.app.Contexte
@@ -61,6 +60,7 @@ import maison.app.LocalInterieure
 import maison.app.ModuleApp
 import maison.app.Note
 import maison.app.Pave
+import maison.app.PorteMotDePasse
 import maison.app.R
 import maison.app.ServiceGarde
 import maison.app.Texte
@@ -78,7 +78,6 @@ import maison.regles.EtatAlarme
 import maison.regles.ModeAlarme
 import maison.regles.OrdreAlarme
 import maison.regles.PhaseAlarme
-import maison.regles.Profils
 import maison.regles.ReglageAlarme
 import maison.services.Film
 import maison.socle.Doc
@@ -164,7 +163,7 @@ object AlarmeApp : ModuleApp {
             }
             if (!relie) { Espace(14, 8); Note("Écran central injoignable : l’alarme ne peut pas être commandée d’ici pour le moment.") }
         }
-        if (telephone && Alarme.peutRegarder(x.docs, x.moi)) Bouton("Voir la caméra en direct", Modifier.fillMaxWidth(), actif = relie, icone = R.drawable.ic_oeil) { lieu.ouvrir(DIRECT) }
+        if (telephone && Alarme.peutRegarder(x.docs, x.moi, x.noeud.appareil)) Bouton("Voir la caméra en direct", Modifier.fillMaxWidth(), actif = relie, icone = R.drawable.ic_oeil) { lieu.ouvrir(DIRECT) }
         if (x.role == Role.CENTRAL) Autorisations(r)
         val incidents = Alarme.incidents(x.docs)
         if (incidents.isNotEmpty()) {
@@ -197,7 +196,7 @@ object AlarmeApp : ModuleApp {
         if (aDemander.isEmpty()) return
         Carte(Modifier.fillMaxWidth()) {
             Corps("L’alarme a besoin de la caméra et du micro de cet écran.")
-            Note(if (refuse) "Android ne les a pas accordés. Ils s’autorisent dans les paramètres de l’appareil, Applications, Maison, Autorisations." else "Ils ne s’ouvrent que pendant que l’alarme est active, ou la caméra seule quand un administrateur demande à voir.")
+            Note(if (refuse) "Android ne les a pas accordés. Ils s’autorisent dans les paramètres de l’appareil, Applications, Maison, Autorisations." else "Ils ne s’ouvrent que pendant que l’alarme est active, ou la caméra seule quand une personne habilitée demande à voir.")
             Espace(16, 10)
             Bouton("Autoriser", Modifier.fillMaxWidth(), fort = true) { accord.launch(aDemander.toTypedArray()) }
         }
@@ -235,7 +234,7 @@ object AlarmeApp : ModuleApp {
         if (films.isNotEmpty()) Projection(films)
         else image(x.noeud, i.texte("image"), 1280)?.let { Image(it, "Image prise par la caméra", Modifier.fillMaxWidth().aspectRatio(it.width / it.height.toFloat()).clip(RoundedCornerShape(d(30, 16)))) }
         val lieu = LocalInterieure.current
-        if (!i.oui("fini") && x.role == Role.TELEPHONE && Alarme.peutRegarder(x.docs, x.moi)) Bouton("Voir la caméra en direct", Modifier.fillMaxWidth(), actif = lieu.relie, icone = R.drawable.ic_oeil) { lieu.ouvrir(DIRECT) }
+        if (!i.oui("fini") && x.role == Role.TELEPHONE && Alarme.peutRegarder(x.docs, x.moi, x.noeud.appareil)) Bouton("Voir la caméra en direct", Modifier.fillMaxWidth(), actif = lieu.relie, icone = R.drawable.ic_oeil) { lieu.ouvrir(DIRECT) }
         when {
             ids.isEmpty() && !i.oui("fini") -> Note("Film en cours d’enregistrement…")
             ids.isEmpty() -> Note("Pas de film : la caméra était coupée ou indisponible.")
@@ -312,8 +311,9 @@ object AlarmeApp : ModuleApp {
     private fun Reglages(x: Contexte) = Column(Modifier.imePadding().defile(), Arrangement.spacedBy(d(20, 12))) {
         val e = Alarme.etat(x.docs); val r = Alarme.reglage(x.docs)
         if (x.role == Role.TELEPHONE && !x.configure) return@Column Vide("Un administrateur règle l’alarme.")
-        var ouvert by rememberSaveable { mutableStateOf(x.role == Role.TELEPHONE || Profils.admins(x.docs).isEmpty()) }
-        if (!ouvert) return@Column ChoixAdmin(x) { ouvert = true }
+        var ouvert by remember { mutableStateOf(x.role == Role.TELEPHONE) }
+        val mot = (LocalContext.current.applicationContext as? maison.app.Maison)?.motDePasse
+        if (!ouvert && mot != null) return@Column PorteMotDePasse(x, mot) { ouvert = true }
         if (e.active) return@Column Vide("Les réglages se changent quand l’alarme est coupée.")
         fun change(n: ReglageAlarme) = dire(x, OrdreAlarme.Regler(n))
         Column {

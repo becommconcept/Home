@@ -105,7 +105,7 @@ class AlarmeAppTest {
             foyer.ecouter { de, m -> central.recevoir(de, m) }; vrai.ecouter { de, m -> telephone.recevoir(de, m) }; vrai.utiliser("1"); attendre { vrai.lien.value == Lien.CONNECTE }
             assertFalse(telephone.recevoir("autre", Direct.IMAGE)); assertFalse(central.recevoir("x", "{}"))
             // Sans accord d'un administrateur, la demande reste sans réponse.
-            vrai.direct(Central.ID, Direct.DEMANDE); Alarme.demander(vrai, OrdreAlarme.Regarder(vrai.appareil), maintenant); attendre { Alarme.regards(foyer.docs.value, maintenant).isNotEmpty() }; suite(); assertTrue(recus.isEmpty())
+            vrai.direct(Central.ID, Direct.DEMANDE); foyer.ecrire("profil", "1", "admin" to true); dire(OrdreAlarme.Habiliter(mapOf("1" to vrai.appareil))); Alarme.demander(vrai, OrdreAlarme.Regarder(vrai.appareil), maintenant); attendre { Alarme.regards(foyer.docs.value, maintenant).isNotEmpty() }; suite(); assertTrue(recus.isEmpty())
             // Caméra non autorisée dans cet essai : la raison arrive au téléphone.
             vrai.direct(Central.ID, Direct.DEMANDE); attendre { recus.size == 1 }; assertTrue(recus[0].second!!.startsWith("La caméra ne s’ouvre pas"))
             garde.pannes.value = emptySet(); vrai.direct(Central.ID, Direct.DEMANDE); suite(); Thread.sleep(200)

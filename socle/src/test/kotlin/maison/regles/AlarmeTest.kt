@@ -10,6 +10,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import maison.services.BruitVerre
+import maison.services.Coffre
 import maison.services.DetecteurDeplacement
 import maison.services.DetecteurMouvement
 import maison.services.Film
@@ -107,10 +108,24 @@ class AlarmeTest {
     @Test fun `la camera en direct est reservee aux administrateurs notee et limitee`() {
         fun regards() = Alarme.regards(central.docs.value, maintenant).map { it.texte("qui") }
         central.ecrire("profil", "1", "nom" to "A"); central.ecrire("profil", "2", "nom" to "B", "admin" to true); attendre("liaison") { tel.lien.value == Lien.CONNECTE }
-        tel.dire(OrdreAlarme.Regarder("t")); central.dire(OrdreAlarme.Regarder("t")); tel(OrdreAlarme.Activer(ModeAlarme.NUIT)) { etat.active }; assertTrue(regards().isEmpty())
-        central.ecrire("profil", "1", "admin" to true); tel(OrdreAlarme.Regarder("t")) { regards() == listOf("1") }
+        // Ni un téléphone ni un admin ne s'habilite lui-même ; l'écran central seul le fait, pour un téléphone précis.
+        central.ecrire("profil", "1", "admin" to true); tel.dire(OrdreAlarme.Habiliter(mapOf("1" to "t"))); tel.ecrire(Alarme.VOYANTS, "maison", "contenu" to "x"); tel.dire(OrdreAlarme.Regarder("t"))
+        tel(OrdreAlarme.Activer(ModeAlarme.NUIT)) { etat.active }; assertTrue(regards().isEmpty()); assertTrue(Alarme.voyants(central.docs.value).isEmpty())
+        tel(OrdreAlarme.Couper()) { !etat.active }; central.dire(OrdreAlarme.Habiliter(mapOf("1" to "autre", "2" to "t"))); tel.dire(OrdreAlarme.Regarder("t")); tel(OrdreAlarme.Activer(ModeAlarme.NUIT)) { etat.active }; assertTrue(regards().isEmpty())
+        tel(OrdreAlarme.Couper()) { !etat.active }; central.dire(OrdreAlarme.Habiliter(mapOf("1" to "t"))); central.ecrire("profil", "1", "admin" to false); assertFalse(Alarme.peutRegarder(central.docs.value, "1", "t")); central.ecrire("profil", "1", "admin" to true)
+        tel(OrdreAlarme.Activer(ModeAlarme.NUIT)) { etat.active }; tel(OrdreAlarme.Regarder("t")) { regards() == listOf("1") }
         maintenant += 60_000; tel.dire(OrdreAlarme.Regarder("t")); tel(OrdreAlarme.Couper()) { !etat.active }; assertEquals(1, journal.count { it == "Caméra regardée en direct" })
         maintenant += Alarme.DUREE_REGARD; assertTrue(regards().isEmpty()); tel(OrdreAlarme.Regarder("t")) { regards().isNotEmpty() }; tel(OrdreAlarme.NePlusRegarder("t")) { regards().isEmpty() }
+        tel(OrdreAlarme.Regarder("t")) { regards().isNotEmpty() }; central.dire(OrdreAlarme.Habiliter(emptyMap())); assertTrue(regards().isEmpty())
+    }
+
+    @Test fun `le mot de passe des preferences bloque apres cinq erreurs et se secourt`() {
+        val range = HashMap<String, String>()
+        fun mot() = MotDePasse(object : Coffre { override fun lire(nom: String) = range[nom]; override fun garder(nom: String, valeur: String?) { if (valeur == null) range.remove(nom) else range[nom] = valeur } }) { maintenant }
+        val m = mot(); assertFalse(m.defini); assertFalse(m.ouvrir("")); assertFalse(MotDePasse.valable("court"))
+        val secours = m.choisir("vigne-2026"); assertTrue(m.defini); assertTrue(m.ouvrir("vigne-2026")); assertFalse(m.ouvrir("Vigne-2026")); assertTrue(range.values.none { "vigne" in it || secours in it })
+        repeat(4) { m.ouvrir("faux") }; assertTrue(m.bloque > 0); assertFalse(mot().ouvrir("vigne-2026"), "Bloqué même après un redémarrage"); assertFalse(m.secourir(secours))
+        maintenant += 5 * 60_000; assertEquals(0, m.bloque); assertTrue(m.secourir(secours.lowercase())); m.choisir("nouveau-mot"); assertFalse(m.ouvrir("vigne-2026")); assertTrue(m.ouvrir("nouveau-mot")); assertFalse(m.secourir(secours))
     }
 
     @Test fun `l activation est proposee une fois par absence`() {

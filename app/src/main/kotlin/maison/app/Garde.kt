@@ -42,7 +42,7 @@ import maison.services.Film
 import maison.services.Tampon
 import maison.socle.Central
 
-/** Surveillance de la maison par l'écran central. Caméra et micro ne s'ouvrent que pendant que l'alarme est active, et la caméra jamais quand la famille est là, sauf pour un administrateur qui demande à voir. */
+/** Surveillance de la maison par l'écran central. Caméra et micro ne s'ouvrent que pendant que l'alarme est active, et la caméra jamais quand la famille est là, sauf pour une personne habilitée qui demande à voir. */
 class Garde(private val app: Maison, private val central: Central, private val horloge: () -> Long = System::currentTimeMillis) {
     private val portee = CoroutineScope(Dispatchers.Main)
     private var yeux: Yeux? = null
@@ -240,7 +240,7 @@ class ServiceGarde : Service() {
         val canal = NotificationChannel("garde", "Alarme de la maison", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(canal)
         val avis = Notification.Builder(this, canal.id).setSmallIcon(R.drawable.ic_alarme).setContentTitle("Alarme prête")
-            .setContentText("La caméra et le micro servent quand l’alarme est active ou qu’un administrateur regarde.")
+            .setContentText("La caméra et le micro servent quand l’alarme est active ou qu’une personne habilitée regarde.")
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, Principale::class.java), PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).build()
         var types = 0
         if (Build.VERSION.SDK_INT >= 30) {

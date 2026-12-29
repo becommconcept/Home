@@ -6,21 +6,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,11 +34,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.withTimeoutOrNull
 import maison.regles.Alarme
-import maison.regles.ModeAlarme
 import maison.regles.OrdreAlarme
 import maison.socle.Central
-import maison.socle.Cle
-import maison.socle.Noeud
 
 /**
  * Caméra de l'écran central vue en direct. Les images passent une à une par la liaison chiffrée de la maison, comme les appels ;
@@ -76,7 +68,7 @@ class Direct(private val garde: () -> Garde?) {
 
 @Composable
 fun EnDirect(x: Contexte) {
-    if (!Alarme.peutRegarder(x.docs, x.moi)) return Vide("La caméra est réservée aux administrateurs.")
+    if (!Alarme.peutRegarder(x.docs, x.moi, x.noeud.appareil)) return Vide("Ce téléphone n’est pas habilité à voir la caméra. L’accès se donne dans les préférences de l’écran central.")
     val direct = (LocalContext.current.applicationContext as? Maison)?.direct
     val relie = LocalInterieure.current.relie
     var devant by remember { mutableStateOf(false) }
@@ -110,23 +102,8 @@ fun EnDirect(x: Contexte) {
             if (texte != null) Corps(texte, Modifier.padding(d(40, 24)), couleur = Color.White)
         }
         if (fini) Bouton("Reprendre", Modifier.fillMaxWidth(), fort = true) { fini = false }
-        Note("Sans le son, et rien n’est enregistré. L’écran central affiche votre prénom pendant que vous regardez, sauf si l’alarme surveille une maison vide.")
+        Note("Sans le son, et rien n’est enregistré. Chaque consultation est notée au journal de l’alarme.")
         Espace(20, 12)
-    }
-}
-
-/** Sur l'écran central : qui regarde la caméra en ce moment. Pas pendant une absence surveillée, où il renseignerait un intrus. */
-@Composable
-fun SignalDirect(n: Noeud, modifier: Modifier) {
-    val docs by n.docs.collectAsState()
-    val maintenant by produceState(System.currentTimeMillis(), docs) { while (true) { value = System.currentTimeMillis(); delay(1_000) } }
-    val e = Alarme.etat(docs)
-    val regards = Alarme.regards(docs, maintenant)
-    if (regards.isEmpty() || e.veille && e.mode == ModeAlarme.ABSENCE) return
-    val noms = regards.map { r -> docs[Cle("profil", r.texte("qui"))]?.texte("nom").orEmpty().ifEmpty { "Quelqu’un" } }.distinct()
-    Row(modifier.statusBarsPadding().padding(d(16, 8)).clip(CircleShape).background(Color(0xFFB3261E)).padding(horizontal = d(30, 16), vertical = d(14, 8)), Arrangement.spacedBy(d(14, 8)), Alignment.CenterVertically) {
-        Icone(R.drawable.ic_oeil, d(36, 20), couleur = Color.White)
-        Texte("${noms.joinToString(" et ")} ${if (noms.size > 1) "regardent" else "regarde"} la caméra", t(30, 15), graisse = 700, couleur = Color.White, lignes = 1)
     }
 }
 
