@@ -85,6 +85,13 @@ class Garde(private val app: Maison, private val central: Central, private val h
         attendent.toList().forEach { if (attendent.remove(it) && it in regards) central.direct(it, image) }
     }
 
+    /** Le son part vers toutes les personnes qui regardent en direct, sans attendre leur demande : l'image se réclame, le son coule. */
+    private fun diffuserSon(son: ByteArray) {
+        if (regards.isEmpty()) return
+        val m = Direct.SON + Base64.getEncoder().encodeToString(son)
+        regards.toList().forEach { central.direct(it, m) }
+    }
+
     private suspend fun suivreRegards(ids: Set<String>) {
         ids.forEach { demandes[it] = horloge() }
         while (ids.isNotEmpty()) {
@@ -140,7 +147,8 @@ class Garde(private val app: Maison, private val central: Central, private val h
         regards = Alarme.regards(central.docs.value, horloge()).map { it.id }.toSet()
         // Une seule image à la fois sort de la caméra : la personne devant le miroir passe avant celle qui regarde de loin.
         voir((filmer || regards.isNotEmpty()) && !appel && !miroir)
-        entendre(e.active && r.micro && !appel)
+        // Le micro s'ouvre aussi pour une personne habilitée qui regarde en direct : elle entend, comme elle voit.
+        entendre(!appel && (e.active && r.micro || regards.isNotEmpty() && !miroir))
         if (e.veille && aplomb == null) {
             val d = DetecteurDeplacement()
             aplomb = Aplomb(app) { x, y, z -> if (d.voir(x, y, z, horloge())) dire(OrdreAlarme.Relever(Indice.DEPLACE)) }.also { it.ouvrir() }
@@ -182,7 +190,7 @@ class Garde(private val app: Maison, private val central: Central, private val h
         if (oreilles != null) return
         if (!permis(Manifest.permission.RECORD_AUDIO)) return manque(MICRO, true)
         var o: Oreilles? = null
-        o = Oreilles(app, { quand, son -> manque(MICRO, false); sons.ajouter(quand, son) }, { if (BruitVerre.reconnu(it, reglage.sensibilite)) dire(OrdreAlarme.Relever(Indice.BRIS)) }) { micro ->
+        o = Oreilles(app, { quand, son -> manque(MICRO, false); if (filmer) sons.ajouter(quand, son); diffuserSon(son) }, { if (BruitVerre.reconnu(it, reglage.sensibilite)) dire(OrdreAlarme.Relever(Indice.BRIS)) }) { micro ->
             portee.launch { if (oreilles === o) { if (micro) { oreilles = null; manque(MICRO, true); reprendre() } else manque(BRUITS, true) } }
         }
         oreilles = o; o.ouvrir()
