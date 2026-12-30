@@ -82,7 +82,7 @@ object MinuteursApp : ModuleApp {
                 Minuteurs.lancer(x.noeud, nom.trim().ifEmpty { "Minuteur" }, minutes, x.moi, System.currentTimeMillis())
                 nom = ""
             }
-            Note(if (x.moi == null) "Il sonne sur cet écran." else "Il sonne sur ce téléphone et sur l’écran central.")
+            Note((if (x.moi == null) "Il sonne sur cet écran" else "Il sonne sur ce téléphone et sur l’écran central") + ", même en silencieux, jusqu’à ce qu’on l’arrête.")
             Espace(20, 12)
         }
     }

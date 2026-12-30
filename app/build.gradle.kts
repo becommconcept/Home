@@ -12,7 +12,7 @@ android {
         applicationId = "fr.maison.centre"
         minSdk = 26
         targetSdk = 36
-        versionCode = 50
+        versionCode = 51
         versionName = "0.119 (essai)"
         // Les bibliothèques d'appel et de réseau privé n'existent que pour ces processeurs, ceux des téléphones et tablettes.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

@@ -68,6 +68,14 @@
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
             android:taskAffinity="" />
+        <!-- Même principe pour arrêter un minuteur sans déverrouiller. -->
+        <activity
+            android:name=".EcranMinuteur"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:taskAffinity="" />
         <service
             android:name=".ServiceAppel"
             android:exported="false"

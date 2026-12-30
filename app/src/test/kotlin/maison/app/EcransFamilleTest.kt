@@ -3,6 +3,8 @@ package maison.app
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.geometry.Offset
@@ -168,6 +170,18 @@ class EcransFamilleTest : Ecrans() {
         regle.onNodeWithText("Démarrer").performScrollTo()
         assertFalse(Minuteurs.tous(docs).single().a("reste"))
     }
+
+    private fun finis(role: Role) {
+        famille(); central.ecrire(Minuteurs.TYPE, "m", "nom" to "Pâtes", "fin" to 1, "auteur" to "1"); central.ecrire(Minuteurs.TYPE, "o", "nom" to "Œufs durs", "fin" to 2, "auteur" to "1")
+        regle.setContent { val d by central.docs.collectAsState(); Theme(role == Role.CENTRAL, false, heure) { MinuteursFinis(Minuteurs.tous(d), {}) { Minuteurs.arreter(central, it) } } }
+    }
+
+    @Test fun telMinuteurFini() {
+        finis(Role.TELEPHONE); photo("tel-minuteur-fini")
+        regle.onAllNodesWithText("Arrêter").onFirst().performClick(); regle.onNodeWithText("Pâtes").assertDoesNotExist(); regle.onNodeWithText("Œufs durs").assertExists()
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabMinuteurFini() { finis(Role.CENTRAL); photo("tab-minuteur-fini") }
 
     @Test fun telNotes() {
         famille(); central.ecrire(Notes.TYPE, "n", "titre" to "Codes du Wi-Fi des amis", "texte" to "Demander à Prénom 2", "auteur" to "2", "pour" to listOf("1"), "quand" to 2)
