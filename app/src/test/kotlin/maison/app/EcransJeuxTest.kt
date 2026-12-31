@@ -6,6 +6,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import java.time.ZoneId
 import maison.jeux.bombe.Bombe
+import maison.jeux.commun.Votes
 import maison.regles.Coup
 import maison.regles.Echecs
 import maison.regles.Naval
@@ -73,5 +74,22 @@ class EcransJeuxTest : Ecrans() {
         exemple(); fun p(id: String) = Bombe.partie(central.docs.value, id)!!
         val a = Bombe.creer(poste("1")); Bombe.rejoindre(poste("2"), p(a)); Bombe.lancer(poste("1"), p(a)); val b = Bombe.creer(poste("1")); Bombe.rejoindre(poste("2"), p(b))
         afficher(Role.TELEPHONE, depart = "bombe/$b"); regle.onNodeWithText("Lancer la partie").assertDoesNotExist(); photo("jeux-tel-double"); regle.onNodeWithText("Ouvrir la partie ${p(a).code}").performClick(); regle.waitForIdle(); regle.onNodeWithText("Choisissez une action").assertExists()
+    }
+
+    /** Le créateur recommence une partie en cours : la question se pose par-dessus la partie, puis sur la page des jeux. */
+    @Test fun telVoteDefaite() {
+        exemple(); val id = Bombe.creer(poste("2")); fun p() = Bombe.partie(central.docs.value, id)!!
+        listOf("1", "3").forEach { Bombe.rejoindre(poste(it), p()) }; Bombe.lancer(poste("2"), p()); Bombe.recommencer(poste("2"), p())
+        afficher(Role.TELEPHONE, depart = "bombe/$id", quand = java.time.LocalDateTime.now()); regle.onNodeWithText("Prénom 2 a recommencé la partie ${p().code}").assertExists(); photo("jeux-tel-vote")
+        regle.onNodeWithText("Oui, une défaite").performClick(); regle.waitForIdle(); regle.onNodeWithText("Oui, une défaite").assertDoesNotExist()
+        assertEquals(listOf("1"), central.docs.value.values.single { it.type == "score_vote" }.liste("pour"))
+        repeat(2) { regle.onNodeWithContentDescription("Retour").performClick(); regle.waitForIdle() }; regle.onNodeWithText("Vote en cours, 1 sur 2", substring = true).assertExists()
+        Votes.repondre(poste("3"), Votes.ouverts(central.docs.value, System.currentTimeMillis()).single(), true); regle.waitForIdle(); regle.onNodeWithText("Vote en cours", substring = true).assertDoesNotExist(); regle.onNodeWithText("1 défaite").assertExists()
+    }
+    @Test fun telVotePageJeux() {
+        exemple(); val id = Bombe.creer(poste("2")); fun p() = Bombe.partie(central.docs.value, id)!!
+        Bombe.rejoindre(poste("1"), p()); Bombe.lancer(poste("2"), p()); Bombe.recommencer(poste("2"), p())
+        afficher(Role.TELEPHONE, depart = PAGE_JEUX, quand = java.time.LocalDateTime.now(), seul = false); photo("jeux-tel-vote-page"); regle.onNodeWithText("Non").performScrollTo().performClick(); regle.waitForIdle()
+        regle.onNodeWithText("Oui, une défaite").assertDoesNotExist(); assertTrue(central.docs.value.values.none { it.type == "score" })
     }
 }

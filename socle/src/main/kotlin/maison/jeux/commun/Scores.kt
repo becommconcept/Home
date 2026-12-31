@@ -29,13 +29,17 @@ object Scores {
 
     fun lundi(jour: LocalDate): LocalDate = jour.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
+    /** Partie supprimée en cours : une défaite pour qui la supprime, comme s'il la quittait. */
+    internal fun supprimee(n: Noeud, jeu: String, p: Seance, qui: String, quand: Long) =
+        interrompue(n, "$jeu.${p.id}.${p.version}", jeu, qui, p.presents - qui, p.partis, quand)
+
     /**
-     * Partie supprimée avant la fin : une défaite pour qui la supprime, comme s'il la quittait, et pour ceux déjà partis.
+     * Partie arrêtée avant la fin : une défaite pour qui l'arrête et pour ceux déjà partis.
      * À deux, l'autre gagne. À plus, les autres n'ont pas pu finir : la partie ne compte pas pour eux.
      */
-    internal fun supprimee(n: Noeud, jeu: String, p: Seance, qui: String, quand: Long) {
-        val autre = (p.presents - qui).singleOrNull()
-        ecrire(n, "$jeu.${p.id}.${p.version}", jeu, quand, (p.partis + qui + listOfNotNull(autre)).toList(), autre, emptyList())
+    internal fun interrompue(n: Noeud, id: String, jeu: String, qui: String, autres: List<String>, partis: Collection<String>, quand: Long) {
+        val autre = autres.singleOrNull()
+        ecrire(n, id, jeu, quand, (partis + qui + listOfNotNull(autre)).distinct(), autre, emptyList())
     }
 
     internal fun ecrire(n: Noeud, id: String, jeu: String, quand: Long, joueurs: List<String>, vainqueur: String?, nuls: List<String>) {
@@ -61,9 +65,12 @@ object Scores {
  * Une partie n'est comptée qu'une fois, et seulement entre au moins deux personnes connues.
  */
 class ArbitreScores(private val jeux: List<Jeu<*>>, private val horloge: () -> Long = System::currentTimeMillis) : Arbitre {
-    override val ordres = emptySet<String>()
-    override val proteges = setOf(Scores.TYPE)
-    override fun trancher(n: Noeud, central: Boolean, profil: String?, modif: Modif) = Unit
+    override val ordres = setOf(Votes.ORDRE)
+    override val proteges = setOf(Scores.TYPE, Votes.TYPE)
+    override fun trancher(n: Noeud, central: Boolean, profil: String?, modif: Modif) {
+        val d = Doc(modif.type, modif.id, modif.champs)
+        if (!central && profil != null) Votes.compter(n, d.texte("vote"), profil, d.oui("defaite"), horloge())
+    }
 
     override fun constater(n: Noeud, doc: Doc) {
         if (doc.supprime) return

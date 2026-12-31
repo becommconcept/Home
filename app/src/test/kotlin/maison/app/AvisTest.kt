@@ -103,6 +103,14 @@ class AvisTest {
         systeme.cancel(Avis.ID_NAVAL); ordre("1", OrdreNaval.Tirer("p", 2, p().coup, 0)); assertEquals("1", p().actif); assertNull(avis(Avis.ID_NAVAL))
     }
 
+    @Test fun `un vote est demande une seule fois`() {
+        suite(); foyer.ecrire("score_vote", "bombe.p.2", "jeu" to "bombe", "code" to "ABCD", "auteur" to "2", "quand" to maintenant, "votants" to listOf("1", "3")); suite()
+        assertEquals("Prénom 2 a recommencé la partie ABCD. À vous de voter.", texte(Avis.ID_VOTE)); systeme.cancel(Avis.ID_VOTE); avis.examiner(); assertNull(avis(Avis.ID_VOTE))
+        foyer.ecrire("score_vote", "bombe.p.3", "jeu" to "bombe", "code" to "ABCD", "auteur" to "2", "quand" to maintenant, "votants" to listOf("1", "3")); suite(); assertNotNull(avis(Avis.ID_VOTE))
+        listOf("2", "3").forEach { foyer.ecrire("score_vote", "bombe.p.$it", "pour" to listOf("1")) }; suite(); assertNull(avis(Avis.ID_VOTE))
+        foyer.ecrire("score_vote", "bombe.q.2", "jeu" to "bombe", "code" to "EFGH", "auteur" to "1", "quand" to maintenant, "votants" to listOf("3")); suite(); assertNull(avis(Avis.ID_VOTE))
+    }
+
     @Test fun `la nuit le message est discret et le rappel attend le matin`() {
         foyer.ecrire(Taches.TYPE, "t", "nom" to "Poubelles", "jour" to 7, "qui" to "1")
         maintenant = a(23, 0); ecrire("b", "2", "Bonne nuit")
