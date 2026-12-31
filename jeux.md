@@ -10,6 +10,7 @@ socle/src/main/kotlin/maison/jeux/        règles, sans écran ni réseau
   commun/Jeu.kt               Jeu (accès aux parties), Demande (contrats), JeuEnSalle
   commun/Arbitrage.kt         ArbitreSalle : autorité, masquage, remise des secrets
   commun/Scores.kt            Scores et ArbitreScores : résultats et tableau de la semaine
+  commun/Votes.kt             vote des autres joueurs quand une partie en cours est recommencée
   territoires/Carte.kt        dessin des cartes
   territoires/Territoires.kt  modèles et règles
   bombe/Bombe.kt              modèles et règles
@@ -70,6 +71,8 @@ La règle vaut pour chaque jeu, échecs compris, et pour un même groupe de joue
 ## Tableau des scores
 
 Victoire 3 points, nul ou égalité en tête 1 point, défaite 0, tous jeux confondus, du lundi au dimanche. `ArbitreScores` note chaque résultat sur l'écran central quand la partie finit (type `score`, un seul par partie et par version). Un résultat reste quand sa partie est supprimée ou recommencée. Quitter ou supprimer une partie en cours est une défaite : à deux, l'autre gagne ; à plus, une suppression ne compte pas pour les autres. Ne comptent pas : une partie supprimée sur l'écran central, qui ne sait pas qui le touche, une bataille navale encore au placement, et une partie d'échecs où chacun n'a pas encore joué. Une partie contre un joueur sans nom n'est pas comptée, ni celles finies avant l'arrivée du tableau.
+
+Recommencer une partie en cours n'est une défaite que si plus de la moitié des autres joueurs le votent (`Votes`, type `score_vote`, réponses en `score_ordre`). La partie repart sans attendre le vote. Les effets sont ceux d'une suppression. Un vote reste ouvert un jour ; sans majorité, rien n'est compté. Aucun vote si l'écran central recommence.
 
 ## Guerre de Territoires
 

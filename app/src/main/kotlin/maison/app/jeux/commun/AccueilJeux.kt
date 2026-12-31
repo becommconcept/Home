@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +35,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import maison.app.Bouton
 import maison.app.BoutonRond
 import maison.app.Carte
 import maison.app.Confirmer
@@ -55,6 +57,9 @@ import maison.app.d
 import maison.app.t
 import maison.jeux.commun.LigneScore
 import maison.jeux.commun.Scores
+import maison.jeux.commun.VoteDefaite
+import maison.jeux.commun.Votes
+import maison.socle.Role as RoleAppareil
 
 /** Jeu qui a sa place sur la page « Jeux ». */
 interface JeuMontre { fun enCours(x: Contexte): List<PartieMontree> }
@@ -74,9 +79,37 @@ fun AccueilJeux(x: Contexte, modifier: Modifier, ouvrir: (String) -> Unit) {
         Row(Modifier.fillMaxWidth()) { jeux.forEach { IconeJeu(it, Modifier.weight(1f)) { ouvrir(it.module.id) } } }
         val parties = jeux.flatMap { j -> (j as? JeuMontre)?.enCours(x).orEmpty().map { j to it } }.sortedWith(compareBy({ !it.second.aMoi }, { -it.second.quand }))
         if (parties.isNotEmpty()) { Titre("Parties en cours"); parties.forEach { (j, p) -> LigneEnCours(x, j, p) { ouvrir(p.page) } } }
+        Votes.ouverts(x.docs, x.maintenant).filter { x.role == RoleAppareil.CENTRAL || it.concerne(x.moi) }.forEach { CarteVote(x, it) }
         TableauScores(x)
         Espace(24, 14)
     }
+}
+
+private fun question(x: Contexte, v: VoteDefaite) = "${x.nom(v.auteur)} a recommencé la partie ${v.code}"
+private fun precision(x: Contexte, v: VoteDefaite) = "${JEUX.find { it.module.id == v.jeu }?.nomCourt ?: "Jeu"}. Est-ce une défaite pour ${x.nom(v.auteur)} ?"
+
+/** Pose la question par-dessus la partie, à qui n'a pas encore répondu. Fermée sans réponse, elle reste sur la page « Jeux ». */
+@Composable
+internal fun QuestionVote(x: Contexte) {
+    if (x.role == RoleAppareil.CENTRAL) return
+    var vus by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val v = Votes.ouverts(x.docs, x.maintenant).find { it.attend(x.moi) && it.id !in vus } ?: return
+    AlertDialog(
+        { vus = vus + v.id }, title = { Titre(question(x, v)) }, text = { Corps(precision(x, v), graisse = 500) },
+        confirmButton = { Bouton("Oui, une défaite", fort = true) { Votes.repondre(x.noeud, v, true); vus = vus + v.id } },
+        dismissButton = { Bouton("Non") { Votes.repondre(x.noeud, v, false); vus = vus + v.id } },
+    )
+}
+
+@Composable
+private fun CarteVote(x: Contexte, v: VoteDefaite) = Carte(Modifier.fillMaxWidth()) {
+    Corps(question(x, v), graisse = 800)
+    Note(precision(x, v))
+    Espace(14, 10)
+    if (v.attend(x.moi)) Row(horizontalArrangement = Arrangement.spacedBy(d(14, 8))) {
+        Bouton("Oui, une défaite", fort = true) { Votes.repondre(x.noeud, v, true) }
+        Bouton("Non") { Votes.repondre(x.noeud, v, false) }
+    } else Note("Vote en cours, ${v.pour.size + v.contre.size} sur ${v.votants.size}. Sans majorité, rien n’est compté.", couleur = c.encre)
 }
 
 /** Logo en couleur d'un jeu. */

@@ -110,7 +110,7 @@ abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sou
         val moi = if (x.role == Role.CENTRAL) null else x.moi ?: return@buildList
         val dirige = p.dirige(moi); val n = x.noeud; val finie = p.etape == Etape.FINIE
         if (dirige && p.etape == Etape.EN_COURS) passer(x, p)?.let { add(ActionPartie(it) { jeu.passer(n, p) }) }
-        if (p.peutRecommencer(moi) && jeu.jumelle(x.docs, p) == null) add(ActionPartie("Recommencer", perte.takeIf { !finie }) { jeu.recommencer(n, p) })
+        if (p.peutRecommencer(moi) && jeu.jumelle(x.docs, p) == null) add(ActionPartie("Recommencer", perte.takeIf { !finie }?.let { if (moi != null && p.entamee) "$it Les autres joueurs voteront pour dire si c’est une défaite pour vous." else it }) { jeu.recommencer(n, p) })
         if (dirige && !finie) p.presents.filter { it != moi }.forEach { j -> add(ActionPartie("Retirer ${x.nom(j)}", depart(p, false)) { jeu.quitter(n, p, j) }) }
         if (p.joue(moi) && !finie) add(ActionPartie("Quitter la partie", depart(p, true)) { jeu.quitter(n, p) })
         if (p.peutSupprimer(moi)) add(ActionPartie("Supprimer la partie", avertirSuppression(moi != null && p.entamee)) { jeu.supprimer(n, p) })
@@ -126,6 +126,7 @@ internal class ActionPartie(val nom: String, val avertir: String? = null, val fa
 @Composable
 private fun PageJeux(x: Contexte, depart: JeuApp<*>) = SalleDeJeu {
     IconesClaires()
+    QuestionVote(x)
     val page = LocalInterieure.current; val actifs = LocalModulesActifs.current
     val jeux = JEUX.filter { it == depart || actifs == null || it.module.id in actifs }
     var info by rememberSaveable { mutableStateOf<String?>(null) }

@@ -65,7 +65,10 @@ class ArbitreSalle<P : SeanceEnSalle, C, A, V>(
         if ((d is Demande.Lancer || d is Demande.Recommencer) && jeu.jumelle(n.docs.value, p) != null) return
         // Une action impossible est sans effet : les écrans ne la proposent pas.
         val suite = try { appliquer(p, d, qui) } catch (_: RegleJeu) { return }
-        if (suite == null) effacer(n, p, qui, horloge()) else if (suite != p) publier(n, p, suite)
+        if (suite == null) effacer(n, p, qui, horloge()) else if (suite != p) {
+            if (d is Demande.Recommencer) Votes.ouvrir(n, jeu.type, p, qui, horloge())
+            publier(n, p, suite)
+        }
     }
 
     /** Rend la partie inchangée pour une demande tardive ou non permise, nul pour la supprimer. */

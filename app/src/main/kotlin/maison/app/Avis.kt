@@ -29,6 +29,7 @@ import maison.app.modules.TachesApp
 import maison.app.modules.minutes
 import maison.jeux.commun.Etape
 import maison.jeux.commun.Seance
+import maison.jeux.commun.Votes
 import maison.regles.Alertes
 import maison.regles.Arrivees
 import maison.regles.Conversation
@@ -141,6 +142,8 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         if (EchecsApp in modules) inviterAJouer(x, r, maintenant, zone)
         JEUX.forEachIndexed { i, j -> if (j in modules) appelerAuJeu(x, j, ID_NAVAL + i, r, maintenant, zone) }
 
+        demanderVote(x, modules, r, maintenant, zone)
+
         val rappels = TachesApp in modules && r.rappel > 0
         val attente = if (rappels) Taches.aFaire(x.docs, x.aujourdhui, x.minutes, moi) else emptyList()
         rappeler(x, attente, r, maintenant, zone)
@@ -208,6 +211,18 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         // La liste des parties est commune : un jeu peut être ouvert depuis la page d'un autre.
         if (!r.messages || devant && JEUX.any { it.module.id == page?.substringBefore('/') }) return
         notifier(avis, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, "${j.module.id}/${p.id}", "${j.module.nom} ${p.code}", listOf(texte))
+    }
+
+    /** Une partie en cours a été recommencée : une seule notification par vote, qui part une fois le vote clos ou la réponse donnée. */
+    private fun demanderVote(x: Contexte, modules: List<ModuleApp>, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        val attendus = Votes.ouverts(x.docs, maintenant).filter { v -> v.attend(x.moi) && modules.any { it.module.id == v.jeu } }
+        val cles = attendus.map { it.id }.toSet(); val connus = prefs.getStringSet("votes", emptySet()).orEmpty()
+        if (cles == connus) return
+        prefs.edit().putStringSet("votes", cles).apply()
+        if (cles.isEmpty()) systeme.cancel(ID_VOTE)
+        val v = attendus.firstOrNull { it.id !in connus } ?: return
+        if (!r.messages || devant && (page == PAGE_JEUX || JEUX.any { it.module.id == page?.substringBefore('/') })) return
+        notifier(ID_VOTE, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, v.jeu, "Une défaite pour ${x.nom(v.auteur)} ?", listOf("${x.nom(v.auteur)} a recommencé la partie ${v.code}. À vous de voter."))
     }
 
     fun repondre(action: String) {
@@ -310,6 +325,8 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         internal const val ID_ECHECS = 14
         /** Premier d'une suite : un numéro par jeu, dans l'ordre de `JEUX`. */
         internal const val ID_NAVAL = 15
+        /** Laisse de la place à d'autres jeux après `ID_NAVAL`. */
+        internal const val ID_VOTE = 30
         internal const val ACCEPTER = "accepter"
         internal const val REFUSER = "refuser"
         internal const val FAIT = "fait/"

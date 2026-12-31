@@ -19,6 +19,7 @@ import maison.jeux.commun.Etape
 import maison.jeux.commun.Jeu
 import maison.jeux.commun.Scores
 import maison.jeux.commun.Seance
+import maison.jeux.commun.Votes
 import maison.jeux.territoires.Territoires
 import maison.regles.ArbitreNaval
 import maison.regles.Coup
@@ -38,7 +39,7 @@ class ScoresTest {
     private val zone = ZoneId.of("Europe/Paris")
     private val lundi = LocalDate.of(2026, 12, 28)
     private var maintenant = ms(lundi.plusDays(3))
-    private val arbitres = listOf(ArbitreNaval(Random(1)), ArbitreSalle(Territoires, Random(1)), ArbitreSalle(Bombe, Random(1)), ArbitreScores(listOf(Naval, Territoires, Bombe)) { maintenant })
+    private val arbitres = listOf(ArbitreNaval(Random(1)) { maintenant }, ArbitreSalle(Territoires, Random(1)) { maintenant }, ArbitreSalle(Bombe, Random(1)) { maintenant }, ArbitreScores(listOf(Naval, Territoires, Bombe)) { maintenant })
     private val c = Central(base, 0, arbitres = arbitres)
     @AfterTest fun ranger() { c.fermer(); base.deleteRecursively() }
 
@@ -130,5 +131,26 @@ class ScoresTest {
         Bombe.supprimer(poste("1"), Bombe.p(autre)!!); Bombe.recommencer(poste("1"), Bombe.p(id)!!); assertEquals(v + 1, Bombe.p(id)!!.version)
     }
 
-    @Test fun `un telephone ne change pas les scores`() = assertEquals(setOf(Scores.TYPE), arbitres.last().proteges)
+    @Test fun `recommencer n est une defaite que si les autres le votent`() {
+        profils(4); fun votes() = Votes.ouverts(c.docs.value, maintenant)
+        listOf(Naval, Territoires, Bombe).forEach { j -> @Suppress("UNCHECKED_CAST") val jeu = j as Jeu<Seance>; val id = lancer(jeu, "1", "2"); val v = jeu.p(id)!!.version
+            jeu.recommencer(poste("1"), jeu.p(id)!!); assertEquals(v + 1, jeu.p(id)!!.version); assertEquals(listOf("2"), votes().single().votants)
+            // Ni l'auteur ni un autre ne vote.
+            Votes.repondre(poste("1"), votes()[0], true); Votes.repondre(poste("3"), votes()[0], true); Votes.repondre(c, votes()[0], true); assertTrue(votes()[0].attend("2") && votes()[0].pour.isEmpty())
+            Votes.repondre(poste("2"), votes()[0], true); assertTrue(votes().isEmpty()); jeu.supprimer(c, jeu.p(id)!!) }
+        assertEquals(listOf(listOf(1, "2", 9, 3, 0, 0), listOf(2, "1", 0, 0, 0, 3)), table())
+        // À quatre, il faut plus de la moitié des trois autres ; ceux-ci ne gagnent rien.
+        val q = lancer(Bombe, "1", "2", "3", "4"); Bombe.recommencer(poste("1"), Bombe.p(q)!!); val v = votes()[0]
+        Votes.repondre(poste("2"), v, true); Votes.repondre(poste("2"), v, true); assertEquals(listOf("2"), votes()[0].pour); Votes.repondre(poste("3"), v, false); assertEquals(1, votes().size); Votes.repondre(poste("4"), v, true)
+        assertEquals(listOf(listOf(1, "2", 9, 3, 0, 0), listOf(2, "1", 0, 0, 0, 4)), table())
+        // Refusé, ou laissé un jour sans réponse : rien n'est compté.
+        Bombe.recommencer(poste("1"), Bombe.p(q)!!); listOf("2", "3").forEach { Votes.repondre(poste(it), votes()[0], false) }; assertTrue(votes().isEmpty())
+        Bombe.recommencer(poste("1"), Bombe.p(q)!!); val tard = votes().single(); maintenant += Votes.DUREE; assertTrue(votes().isEmpty()); listOf("2", "3", "4").forEach { Votes.repondre(poste(it), tard, true) }
+        assertEquals(4, table().last()[5])
+        // Rien à voter depuis l'écran central, ni pour une partie finie.
+        maintenant -= Votes.DUREE; c.docs.value.deType(Votes.TYPE).forEach { c.modifier(Modif("s${it.id}", Votes.TYPE, it.id, supprime = true)) }
+        Bombe.recommencer(c, Bombe.p(q)!!); while (Bombe.p(q)!!.etape != Etape.FINIE) Bombe.passer(c, Bombe.p(q)!!); Bombe.recommencer(poste("2"), Bombe.p(q)!!); assertEquals(Etape.EN_COURS, Bombe.p(q)!!.etape); assertTrue(votes().isEmpty())
+    }
+
+    @Test fun `un telephone ne change pas les scores`() = assertEquals(setOf(Scores.TYPE, Votes.TYPE), arbitres.last().proteges)
 }
