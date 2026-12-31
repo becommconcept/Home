@@ -121,7 +121,7 @@ private fun IconeJeu(m: ModuleApp, modifier: Modifier, ouvrir: () -> Unit) = Col
     modifier.clip(RoundedCornerShape(d(24, 14))).clickable(role = Role.Button, onClickLabel = m.module.nom, onClick = ouvrir).padding(vertical = d(12, 8)), Arrangement.spacedBy(d(12, 7)), Alignment.CenterHorizontally,
 ) {
     Logo(m.logo ?: m.icone, d(120, 60))
-    Texte(m.nomCourt, t(28, 13), graisse = 700, lignes = 1)
+    Texte(m.nomCourt, t(28, 12), graisse = 700, lignes = 1)
 }
 
 @Composable

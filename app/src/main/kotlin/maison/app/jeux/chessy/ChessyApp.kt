@@ -110,7 +110,7 @@ object ChessyApp : ModuleApp {
     }
 
     /** Combat en cours sur cet appareil. Gardé hors de l'écran : tourner le téléphone ne le perd pas. */
-    private var combat by mutableStateOf<Affrontement?>(null)
+    internal var combat by mutableStateOf<Affrontement?>(null)
 
     @Composable
     private fun ColumnScope.SurTelephone(x: Contexte, moi: String) {
