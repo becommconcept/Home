@@ -81,10 +81,12 @@ class ArbitreNaval(private val hasard: Random = Random.Default, private val horl
         val qui = if (central) null else profil
         val p = Naval.complete(n.docs.value, o.partie)
         if (o is OrdreNaval.Creer) {
-            if (!libre(n, o.partie)) return
+            if (!libre(n, o.partie) || jeu.enAttente(n.docs.value, qui) != null) return
             return publier(n, null, MoteurNaval.creer(o.partie, qui, o.config, codes(n), horloge(), hasard))
         }
         if (p == null) return
+        // Une seule partie à la fois entre les mêmes joueurs.
+        if ((o is OrdreNaval.Lancer || o is OrdreNaval.Recommencer) && jeu.jumelle(n.docs.value, p) != null) return
         try {
             val suite = appliquer(p, o, qui, central)
             if (suite == null) effacer(n, p.id) else if (suite != p) publier(n, p, suite)
@@ -114,7 +116,7 @@ class ArbitreNaval(private val hasard: Random = Random.Default, private val horl
             is OrdreNaval.Passer -> if (dirige && a(o.version, o.coup)) MoteurNaval.passer(p) else p
             is OrdreNaval.Signaler -> if (qui != null && a(o.version) && o.manche == p.manche) MoteurNaval.signaler(p, qui, o.case, o.reaction, horloge()) else p
             is OrdreNaval.Recommencer -> if ((central || p.peutRecommencer(qui)) && a(o.version)) MoteurNaval.recommencer(p, hasard) else p
-            is OrdreNaval.Supprimer -> if (dirige) null else p
+            is OrdreNaval.Supprimer -> if (central || p.peutSupprimer(qui)) null else p
             is OrdreNaval.Echeance -> if (central) MoteurNaval.echeance(p, horloge()) else p
             is OrdreNaval.Creer -> p
         }

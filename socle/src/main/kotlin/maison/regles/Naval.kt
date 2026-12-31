@@ -90,7 +90,7 @@ data class PartieNavale(
     override val coup: Int = 0,
     val signaux: List<SignalNaval> = emptyList(),
     val finPrevue: Long? = null,
-    val gagnants: List<String> = emptyList(),
+    override val gagnants: List<String> = emptyList(),
 ) : Seance {
     override val etape get() = when (phase) { PhaseNavale.SALON -> Etape.SALON; PhaseNavale.FINIE -> Etape.FINIE; else -> Etape.EN_COURS }
     override val inscrits get() = joueurs.map { it.id }

@@ -32,6 +32,7 @@ import maison.app.Visage
 import maison.app.c
 import maison.app.d
 import maison.app.grand
+import maison.app.jeux.commun.Rejouer
 import maison.app.jeux.commun.ActionsPartie
 import maison.app.jeux.commun.BarreJeu
 import maison.app.jeux.commun.NomEtat
@@ -104,7 +105,7 @@ private fun Annonce(x: Contexte, p: PartieBombe, noms: Map<String, ProfilJoueur>
             }
         }
         p.finTour?.takeIf { p.phase == PhaseBombe.ACTIONS || p.phase == PhaseBombe.VOTE }?.let { Mono(reste(it), t(56, 24), couleur = Mer.OR) }
-        if (p.phase == PhaseBombe.FINIE) Bouton("Rejouer", fort = true) { Bombe.recommencer(x.noeud, p) }
+        if (p.phase == PhaseBombe.FINIE) Rejouer(x, BombeApp, p)
     }
 }
 

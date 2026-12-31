@@ -84,7 +84,7 @@ class JeuxPartageTest {
         listOf(Bombe, Territoires).forEach { j ->
             @Suppress("UNCHECKED_CAST") val jeu = j as Jeu<Seance>; val id = lancer(jeu, c, a, b); val avant = c.docs.value[Cle(jeu.type, id)]; val p = jeu.chez(b, id)!!
             b.ecrire(jeu.type, id, "contenu" to null); b.ecrire(jeu.prive, "$id.1", "contenu" to null); b.ecrire(jeu.secret, id, "contenu" to null); b.ecrire(jeu.ordre, "x$id", "contenu" to "illisible")
-            jeu.supprimer(b, p); jeu.recommencer(b, p); jeu.quitter(b, p, "1"); jeu.passer(b, p); jeu.sonner(b, id); jeu.rejoindre(t, p); recus(b, t)
+            jeu.supprimer(t, p); jeu.recommencer(b, p); jeu.quitter(b, p, "1"); jeu.passer(b, p); jeu.sonner(b, id); jeu.rejoindre(t, p); recus(b, t)
             assertEquals(avant, c.docs.value[Cle(jeu.type, id)]); assertTrue(c.docs.value.deType(jeu.ordre).isEmpty())
         }
         // Une personne qui n'est pas inscrite, ou une action d'un autre tour, ne compte pas.
@@ -94,7 +94,7 @@ class JeuxPartageTest {
 
     @Test fun `des parties de trois jeux avancent ensemble sans se melanger`() {
         val c = central(); val a = telephone(c, "1"); val b = telephone(c, "2")
-        val b1 = lancer(Bombe, c, a, b); val b2 = lancer(Bombe, c, b, a); val t1 = lancer(Territoires, c, a, b); val n1 = Naval.creer(a); attendre("navale") { Naval.chez(b, n1) != null }
+        val b1 = lancer(Bombe, c, a, b); val d = telephone(c, "3"); val b2 = lancer(Bombe, c, b, a, d); val t1 = lancer(Territoires, c, a, b); val n1 = Naval.creer(a); attendre("navale") { Naval.chez(b, n1) != null }
         assertEquals(2, Bombe.parties(c.docs.value).map { it.code }.toSet().size)
         a.agir(b1, Geste.LEURRE, 1); recus(a); assertEquals(setOf("1"), Bombe.chez(c, b1)!!.prets); assertTrue(Bombe.chez(c, b2)!!.prets.isEmpty()); assertTrue(Territoires.chez(c, t1)!!.prets.isEmpty())
         Bombe.recommencer(c, Bombe.chez(c, b1)!!); attendre("version") { Bombe.chez(a, b1)!!.version == 3 && Bombe.chez(b, b1)!!.version == 3 }

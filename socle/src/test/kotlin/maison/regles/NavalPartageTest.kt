@@ -76,8 +76,8 @@ class NavalPartageTest {
         val c = central(); val a = telephone(c, "1"); val b = telephone(c, "2"); val id = lancer(c, a, b); val avant = c.docs.value[Cle(Naval.TYPE, id)]
         b.ecrire(Naval.TYPE, id, "contenu" to null); b.ecrire(Naval.FLOTTE, "$id.1", "contenu" to null); b.ecrire(Naval.SECRET, id, "contenu" to null)
         b.ecrire(Naval.ORDRE, "x", "contenu" to "illisible")
-        Naval.demander(b, OrdreNaval.Supprimer(id)); Naval.demander(b, OrdreNaval.Recommencer(id, 2)); Naval.demander(b, OrdreNaval.Quitter(id, 2, "1")); Naval.demander(b, OrdreNaval.Echeance(id))
-        attendre("reçus") { b.enAttente == 0 && b.lien.value == Lien.CONNECTE }
+        val t = telephone(c, "3"); Naval.demander(t, OrdreNaval.Supprimer(id)); Naval.demander(b, OrdreNaval.Recommencer(id, 2)); Naval.demander(b, OrdreNaval.Quitter(id, 2, "1")); Naval.demander(b, OrdreNaval.Echeance(id))
+        attendre("reçus") { listOf(b, t).all { it.enAttente == 0 && it.lien.value == Lien.CONNECTE } }
         assertEquals(avant, c.docs.value[Cle(Naval.TYPE, id)]); assertNotNull(b.partie(id)); assertTrue(c.docs.value.deType(Naval.ORDRE).isEmpty())
     }
 
@@ -90,7 +90,7 @@ class NavalPartageTest {
     }
 
     @Test fun `deux parties restent separees et une action tardive est ignoree`() {
-        val c = central(); val a = telephone(c, "1"); val b = telephone(c, "2"); val un = lancer(c, a, b); val deux = lancer(c, b, a)
+        val c = central(); val a = telephone(c, "1"); val b = telephone(c, "2"); val un = lancer(c, a, b); val deux = lancer(c, b, a, telephone(c, "3"))
         a.placer(un, listOf(0, 1), listOf(12, 13)); attendre("placé") { b.partie(un)!!.joueur("1")!!.pret }
         assertFalse(c.partie(deux)!!.joueur("1")!!.pret); assertTrue(c.partie(un)!!.code != c.partie(deux)!!.code)
         Naval.demander(c, OrdreNaval.Recommencer(un, 2)); attendre("manche 3") { a.partie(un)!!.version == 3 }

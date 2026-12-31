@@ -36,6 +36,8 @@ interface Arbitre {
     val proteges: Set<String>
     /** `profil` : personne qui utilise le téléphone d'origine, d'après la liaison. */
     fun trancher(n: Noeud, central: Boolean, profil: String?, modif: Modif)
+    /** Appelé après chaque changement d'une donnée, quelle qu'en soit l'origine. */
+    fun constater(n: Noeud, doc: Doc) = Unit
 }
 
 /** Téléphone relié par le réseau de la maison. `vu` : dernier message reçu de lui. */
@@ -125,6 +127,7 @@ class Central(
         journal.ajouter(listOf(doc))
         etat.value = etat.value + (doc.cle to doc)
         clients.filter { doc.visiblePar(it.profil) }.forEach { it.file.add(Message.Lot(listOf(doc), rev)) }
+        arbitres.forEach { runCatching { it.constater(this, doc) } }
     }
 
     override fun joindre(octets: ByteArray) = fichiers.ajouter(octets).also(::distribuer)

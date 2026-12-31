@@ -53,11 +53,13 @@ class ArbitreSalle<P : SeanceEnSalle, C, A, V>(
         val qui = if (central) null else profil
         if (d is Demande.Creer) {
             val config = regles.lireConfig(d.config)
-            if (!libre(n, d.partie) || !regles.reglagesValables(config)) return
+            if (!libre(n, d.partie) || jeu.enAttente(n.docs.value, qui) != null || !regles.reglagesValables(config)) return
             val salle = Salle(d.partie, Seance.nouveauCode(codes(n), hasard), qui, horloge(), joueurs = listOfNotNull(qui))
             return publier(n, null, regles.nouvelle(salle, config))
         }
         val p = regles.complete(n.docs.value, d.partie) ?: return
+        // Une seule partie à la fois entre les mêmes joueurs.
+        if ((d is Demande.Lancer || d is Demande.Recommencer) && jeu.jumelle(n.docs.value, p) != null) return
         // Une action impossible est sans effet : les écrans ne la proposent pas.
         val suite = try { appliquer(p, d, qui) } catch (_: RegleJeu) { return }
         if (suite == null) effacer(n, p.id) else if (suite != p) publier(n, p, suite)
@@ -73,7 +75,7 @@ class ArbitreSalle<P : SeanceEnSalle, C, A, V>(
             is Demande.Rejoindre -> if (qui != null && salon) regles.nouvelle(p.salle.rejoindre(qui), regles.reglages(p)) else p
             is Demande.Lancer -> if (p.peutLancer(qui) && salon && d.version == p.version && p.inscrits.size >= Seance.MIN) relancer(p, quand) else p
             is Demande.Recommencer -> if (d.version == p.version && p.peutRecommencer(qui)) relancer(p, quand) else p
-            is Demande.Supprimer -> if (dirige) null else p
+            is Demande.Supprimer -> if (p.peutSupprimer(qui)) null else p
             is Demande.Quitter -> {
                 val partant = d.qui ?: qui
                 if (d.version != p.version || !p.joue(partant) || partant != qui && !dirige) p else quitter(p, partant!!, quand)

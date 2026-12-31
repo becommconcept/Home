@@ -107,8 +107,10 @@ internal fun ColumnScope.Page(x: Contexte, bas: @Composable ColumnScope.() -> Un
 internal fun <P : Seance> ColumnScope.Salon(x: Contexte, j: JeuApp<P>, p: P, reglages: @Composable () -> Unit) {
     val central = x.role == Role.CENTRAL; val moi = if (central) null else x.moi.orEmpty(); val attente = j.jeu.enRoute(x.docs, p.id); val large = Modifier.fillMaxWidth()
     Page(x, {
+        val jumelle = j.jeu.jumelle(x.docs, p)
         when {
             !central && moi !in p.inscrits -> Bouton(if (p.inscrits.size >= Seance.MAX) "Partie complète" else "Rejoindre", large, fort = true, actif = !attente && p.inscrits.size < Seance.MAX) { j.jeu.rejoindre(x.noeud, p) }
+            jumelle != null -> DejaEnCours(jumelle)
             p.peutLancer(moi) -> Bouton(if (p.inscrits.size < Seance.MIN && !central) "En attente d’un autre joueur" else "Lancer la partie", large, fort = true, actif = !attente && p.inscrits.size >= Seance.MIN) { j.jeu.lancer(x.noeud, p) }
             else -> Note("${x.nom(p.createur.orEmpty())} lancera la partie.")
         }
@@ -119,6 +121,22 @@ internal fun <P : Seance> ColumnScope.Salon(x: Contexte, j: JeuApp<P>, p: P, reg
         Titre("Réglages")
         reglages()
     }
+}
+
+/** Une seule partie à la fois avec les mêmes joueurs : celle en cours est proposée à la place. */
+@Composable
+private fun DejaEnCours(p: Seance) {
+    val page = LocalInterieure.current
+    Note("La partie ${p.code} est déjà en cours avec les mêmes joueurs. Finissez-la ou supprimez-la d’abord.")
+    Bouton("Ouvrir la partie ${p.code}", Modifier.fillMaxWidth(), fort = true) { page.ouvrir(p.id) }
+}
+
+/** Relance une partie finie, ou ouvre celle que ces joueurs ont déjà en cours. */
+@Composable
+internal fun <P : Seance> Rejouer(x: Contexte, j: JeuApp<P>, p: P, modifier: Modifier = Modifier) {
+    val jumelle = j.jeu.jumelle(x.docs, p); val page = LocalInterieure.current
+    if (jumelle != null) Bouton("Partie ${jumelle.code} en cours", modifier, fort = true) { page.ouvrir(jumelle.id) }
+    else Bouton("Rejouer", modifier, fort = true, actif = !j.jeu.enRoute(x.docs, p.id)) { j.jeu.recommencer(x.noeud, p) }
 }
 
 /** Personnes inscrites, avec leur couleur. `statut` : quelques mots, et une couleur pour les faire ressortir. */

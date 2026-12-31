@@ -62,7 +62,7 @@ val LocalModulesActifs = compositionLocalOf<Set<String>?> { null }
  * Un jeu dans l'application. La liste des parties, le salon et les actions communes sont ici ; chaque jeu apporte ses deux écrans :
  * `EcranCentral` (HostScreen, sans aucun secret) et `EcranTelephone` (PlayerScreen).
  */
-abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sousTitre: String, @DrawableRes override val icone: Int, @DrawableRes override val logo: Int) : ModuleApp {
+abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sousTitre: String, @DrawableRes override val icone: Int, @DrawableRes override val logo: Int) : ModuleApp, JeuMontre {
     override val module = Module(jeu.type, nom, Onglet.LOISIRS, jeu.types)
     override val pleinEcran = true
     protected abstract val invitation: String
@@ -89,6 +89,11 @@ abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sou
         return etat(x, p) to "Partie ${p.code} : ${p.inscrits.joinToString { x.nom(it) }.ifEmpty { "en attente de joueurs" }}"
     }
 
+    override fun enCours(x: Contexte) = vives(x).map { p ->
+        val moi = if (x.role == Role.CENTRAL) null else x.moi
+        PartieMontree("${module.id}/${p.id}", p.quand, etat(x, p), p.inscrits, moi != null && appel(x, p, moi) != null, if (p.peutSupprimer(moi)) ({ jeu.supprimer(x.noeud, p) }) else null)
+    }
+
     @Composable override fun Ecran(x: Contexte) = PageJeux(x, this)
 
     /** Lignes de la liste commune, quel que soit le jeu. */
@@ -105,10 +110,10 @@ abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sou
         val moi = if (x.role == Role.CENTRAL) null else x.moi ?: return@buildList
         val dirige = p.dirige(moi); val n = x.noeud; val finie = p.etape == Etape.FINIE
         if (dirige && p.etape == Etape.EN_COURS) passer(x, p)?.let { add(ActionPartie(it) { jeu.passer(n, p) }) }
-        if (p.peutRecommencer(moi)) add(ActionPartie("Recommencer", perte.takeIf { !finie }) { jeu.recommencer(n, p) })
+        if (p.peutRecommencer(moi) && jeu.jumelle(x.docs, p) == null) add(ActionPartie("Recommencer", perte.takeIf { !finie }) { jeu.recommencer(n, p) })
         if (dirige && !finie) p.presents.filter { it != moi }.forEach { j -> add(ActionPartie("Retirer ${x.nom(j)}", depart(p, false)) { jeu.quitter(n, p, j) }) }
         if (p.joue(moi) && !finie) add(ActionPartie("Quitter la partie", depart(p, true)) { jeu.quitter(n, p) })
-        if (dirige) add(ActionPartie("Supprimer la partie", "La partie ${p.code} disparaîtra de tous les appareils.") { jeu.supprimer(n, p) })
+        if (p.peutSupprimer(moi)) add(ActionPartie("Supprimer la partie", "La partie ${p.code} disparaîtra de tous les appareils.") { jeu.supprimer(n, p) })
     }
 }
 
@@ -157,7 +162,10 @@ private fun ColumnScope.Liste(x: Contexte, depart: JeuApp<*>, jeux: List<JeuApp<
         }
         Espace(12, 8)
     }
-    Bouton("Nouvelle partie", Modifier.fillMaxWidth().padding(d(48, 20), d(24, 12)), fort = true, icone = R.drawable.ic_plus) { ouvrir(jeu.jeu.creer(x.noeud)) }
+    Bouton("Nouvelle partie", Modifier.fillMaxWidth().padding(d(48, 20), d(24, 12)), fort = true, icone = R.drawable.ic_plus) {
+        // Une partie qui attend encore des joueurs sert au lieu d'en ouvrir une seconde.
+        ouvrir(jeu.jeu.enAttente(x.docs, if (x.role == Role.CENTRAL) null else x.moi)?.id ?: jeu.jeu.creer(x.noeud))
+    }
 }
 
 @Composable

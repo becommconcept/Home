@@ -31,6 +31,7 @@ import maison.app.Note
 import maison.app.R
 import maison.app.Texte
 import maison.app.d
+import maison.app.jeux.commun.Rejouer
 import maison.app.jeux.commun.ActionsPartie
 import maison.app.jeux.commun.Bandeau
 import maison.app.jeux.commun.BarreJeu
@@ -67,7 +68,7 @@ internal fun ColumnScope.PosteDeCommandement(x: Contexte, p: PartieTerritoires) 
     val a = marche(p); val enMarche = enMarche(p, a)
     when {
         p.phase != PhaseTerritoires.ORDRES || !p.joue(moi) -> Page(x, {
-            if (p.phase == PhaseTerritoires.FINIE && moi in p.inscrits) Bouton("Rejouer", Modifier.fillMaxWidth(), fort = true, actif = !attente) { Territoires.recommencer(x.noeud, p) }
+            if (p.phase == PhaseTerritoires.FINIE && moi in p.inscrits) Rejouer(x, TerritoiresApp, p, Modifier.fillMaxWidth())
             else if (p.phase == PhaseTerritoires.RESOLUTION && p.dirige(moi)) Bouton("Tour suivant", Modifier.fillMaxWidth(), actif = !attente) { Territoires.passer(x.noeud, p) }
             else Note(if (p.joue(moi)) "Le tour suivant va commencer." else "Vous regardez cette partie.")
         }) {

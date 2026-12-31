@@ -34,6 +34,10 @@ abstract class Jeu<P : Seance>(val type: String, val prive: String, private val 
 
     fun parties(docs: Map<Cle, Doc>): List<P> = docs.deType(type).mapNotNull { it.contenu(format) }.sortedByDescending { it.quand }
     fun partie(docs: Map<Cle, Doc>, id: String): P? = docs.vif(type, id)?.contenu(format)
+    /** Autre partie en cours de ce jeu entre les mêmes joueurs : tant qu'elle dure, celle-ci ne peut pas commencer. */
+    fun jumelle(docs: Map<Cle, Doc>, p: Seance): P? = p.presents.toSet().let { js -> parties(docs).find { it.id != p.id && it.etape == Etape.EN_COURS && it.presents.toSet() == js } }
+    /** Salon où cette personne, ou l'écran central si `qui` est nul, attend déjà des joueurs : il sert au lieu d'en ouvrir un second. */
+    fun enAttente(docs: Map<Cle, Doc>, qui: String?): P? = parties(docs).find { it.etape == Etape.SALON && it.createur == qui && it.inscrits == listOfNotNull(qui) }
     /** Partie sans masque, lisible sur l'écran central seulement. Les écrans ne doivent pas s'en servir. */
     fun complete(docs: Map<Cle, Doc>, id: String): P? = docs.vif(secret, id)?.contenu(format)
     protected fun <T> privee(docs: Map<Cle, Doc>, partie: String, joueur: String, f: KSerializer<T>): T? = docs.vif(prive, clePrivee(partie, joueur))?.contenu(f)

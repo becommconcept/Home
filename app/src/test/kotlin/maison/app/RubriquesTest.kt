@@ -45,7 +45,7 @@ class RubriquesTest : Ecrans() {
         onglet("Repas").performClick(); regle.onNodeWithText("Lait").assertExists(); photo("rub-tel-repas")
         onglet("Présences").performClick(); photo("rub-tel-presences")
         onglet("Loisirs").performClick(); photo("rub-tel-activites"); onglet("Jeux").performClick(); photo("rub-tel-jeux")
-        regle.onNodeWithText("Bataille navale").performClick(); regle.onNodeWithText("Mer commune, de 2 à 6 joueurs").assertExists()
+        regle.onNodeWithText("Bataille").performClick(); regle.onNodeWithText("Mer commune, de 2 à 6 joueurs").assertExists()
         regle.onNodeWithContentDescription("Retour").performClick(); onglet("Jeux").assertIsSelected()
         onglet("Musique, films").performClick(); photo("rub-tel-films"); onglet("Images").performClick(); photo("rub-tel-images")
         onglet("Maison").performClick(); photo("rub-tel-appareils"); onglet("Voiture").performClick(); photo("rub-tel-voiture"); onglet("Météo").performClick(); regle.onNodeWithText("Wi-Fi invité").assertDoesNotExist(); photo("rub-tel-meteo"); onglet("Alarme, Wi-Fi").performClick(); onglet("Alarme, Wi-Fi").assertIsSelected(); photo("rub-tel-wifi")

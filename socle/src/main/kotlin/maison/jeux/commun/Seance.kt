@@ -25,6 +25,8 @@ interface Seance {
     val partis: Set<String>
     /** Instant où l'écran central doit faire avancer la partie de lui-même. */
     val echeance: Long?
+    /** Une fois la partie finie : un seul nom pour une victoire, plusieurs pour une égalité, aucun pour une partie nulle. */
+    val gagnants: List<String>
 
     val presents get() = inscrits.filter { it !in partis }
     /** Joue encore dans cette partie. */
@@ -33,6 +35,8 @@ interface Seance {
     fun dirige(qui: String?) = qui == null || qui == createur
     /** Une partie ouverte sur l'écran central n'a pas de créateur connu : tout inscrit peut la lancer depuis son téléphone. */
     fun peutLancer(qui: String?) = dirige(qui) || createur == null && joue(qui)
+    /** Une fois la partie lancée, chacun de ses joueurs peut la supprimer : sinon, l'absence du créateur empêcherait d'en ouvrir une autre. */
+    fun peutSupprimer(qui: String?) = dirige(qui) || etape == Etape.EN_COURS && joue(qui) || etape == Etape.FINIE && qui in inscrits
     fun peutRecommencer(qui: String?) = when (etape) {
         Etape.SALON -> false
         Etape.FINIE -> qui == null || qui in inscrits

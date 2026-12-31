@@ -38,6 +38,7 @@ import maison.app.Titre
 import maison.app.Visage
 import maison.app.c
 import maison.app.d
+import maison.app.jeux.commun.Rejouer
 import maison.app.jeux.commun.ActionsPartie
 import maison.app.jeux.commun.Bandeau
 import maison.app.jeux.commun.BarreJeu
@@ -78,7 +79,7 @@ internal fun ColumnScope.PosteSecret(x: Contexte, p: PartieBombe) {
         else -> Page(x, {
             when {
                 p.phase == PhaseBombe.ACTIONS && moi in p.prets -> Bouton("Changer d’action", Modifier.fillMaxWidth(), actif = !attente) { Bombe.agir(x.noeud, p, ActionBombe.Reprendre) }
-                p.phase == PhaseBombe.FINIE && moi in p.inscrits -> Bouton("Rejouer", Modifier.fillMaxWidth(), fort = true, actif = !attente) { Bombe.recommencer(x.noeud, p) }
+                p.phase == PhaseBombe.FINIE && moi in p.inscrits -> Rejouer(x, BombeApp, p, Modifier.fillMaxWidth())
                 (p.phase == PhaseBombe.RESOLUTION || p.phase == PhaseBombe.VERDICT) && p.dirige(moi) -> Bouton("Continuer", Modifier.fillMaxWidth(), actif = !attente) { Bombe.passer(x.noeud, p) }
                 else -> Note(if (p.joue(moi)) "La suite arrive." else "Vous regardez cette partie.")
             }

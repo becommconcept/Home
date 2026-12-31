@@ -55,7 +55,7 @@ L'écran central connaît l'auteur par la liaison : une demande ne dit pas qui l
 | `Signaler` | joueur éliminé | déjà envoyé dans cette manche |
 | `Quitter` | soi-même ; créateur et écran central pour un autre | en combat, la flotte est coulée |
 | `Recommencer(version)` | créateur, écran central ; tout joueur une fois la partie finie | version passée |
-| `Supprimer` | créateur, écran central | |
+| `Supprimer` | créateur, écran central ; tout joueur une fois la partie lancée | |
 | `Echeance` | écran central | l'heure de fin n'est pas atteinte |
 
 `version` et `coup` rendent chaque demande sans effet la seconde fois : un téléphone peut la renvoyer après une coupure.

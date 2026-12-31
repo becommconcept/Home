@@ -97,7 +97,7 @@ data class PartieBombe(
     /** Tous les engins posés, publiés à la fin seulement. */
     val bilan: List<Engin> = emptyList(),
     val finTour: Long? = null,
-    val gagnants: List<String> = emptyList(),
+    override val gagnants: List<String> = emptyList(),
     /** Nul partout ailleurs que sur l'écran central. */
     val secret: SecretBombe? = null,
 ) : SeanceEnSalle {

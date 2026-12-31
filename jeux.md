@@ -9,10 +9,12 @@ socle/src/main/kotlin/maison/jeux/        règles, sans écran ni réseau
   commun/Seance.kt            Seance, Salle, Etape, codes et droits
   commun/Jeu.kt               Jeu (accès aux parties), Demande (contrats), JeuEnSalle
   commun/Arbitrage.kt         ArbitreSalle : autorité, masquage, remise des secrets
+  commun/Scores.kt            Scores et ArbitreScores : résultats et tableau de la semaine
   territoires/Carte.kt        dessin des cartes
   territoires/Territoires.kt  modèles et règles
   bombe/Bombe.kt              modèles et règles
 app/src/main/kotlin/maison/app/jeux/      écrans
+  commun/AccueilJeux.kt       page « Jeux » : logos, parties en cours, tableau des scores
   commun/JeuApp.kt            liste des parties, salon, réglages, menu Recommencer et Supprimer
   commun/{Ambiance,Elements,Sons}.kt
   territoires/{TerritoiresApp,CarteTerritoires,TerritoiresCentral,TerritoiresTelephone}.kt
@@ -49,7 +51,8 @@ L'auteur vient de la liaison, jamais du message. Une demande interdite, impossib
 | Demande | Permise à |
 | --- | --- |
 | `Creer`, `Rejoindre` | tout téléphone ; `Creer` aussi à l'écran central |
-| `Regler`, `Passer`, `Supprimer` | créateur, écran central |
+| `Regler`, `Passer` | créateur, écran central |
+| `Supprimer` | créateur, écran central ; tout joueur une fois la partie lancée |
 | `Lancer` | créateur, écran central ; tout joueur inscrit si la partie a été ouverte sur l'écran central |
 | `Jouer(version, coup, action)` | joueur de la partie |
 | `Recommencer(version)` | créateur, écran central ; tout joueur une fois la partie finie |
@@ -59,6 +62,14 @@ L'auteur vient de la liaison, jamais du message. Une demande interdite, impossib
 Actions : `ActionTerritoires.Valider(plan)` et `Reprendre` ; `ActionBombe.Agir(choix)`, `Reprendre` et `Voter(accuse)`.
 
 `version` et `coup` rendent une demande sans effet la seconde fois : un téléphone peut la renvoyer après une coupure.
+
+## Une seule partie à la fois
+
+La règle vaut pour chaque jeu, échecs compris, et pour un même groupe de joueurs présents. L'écran central refuse `Lancer` et `Recommencer` tant que ce groupe a une partie en cours (`Jeu.jumelle`), et refuse un second salon à qui en attend déjà un (`Jeu.enAttente`) ; les écrans proposent d'ouvrir la partie existante. Aux échecs, `Echecs.commencer` rend la partie en cours. Deux joueurs sans nom ne sont pas limités. Limite connue : deux téléphones hors ligne au même instant peuvent créer chacun une partie d'échecs.
+
+## Tableau des scores
+
+Victoire 3 points, nul ou égalité en tête 1 point, défaite 0, tous jeux confondus, du lundi au dimanche. `ArbitreScores` note chaque résultat sur l'écran central quand la partie finit (type `score`, un seul par partie et par version). Un résultat reste quand sa partie est supprimée ou recommencée. Quitter une partie en cours compte comme une défaite, la supprimer ne compte pas. Une partie contre un joueur sans nom n'est pas comptée, ni celles finies avant l'arrivée du tableau.
 
 ## Guerre de Territoires
 
@@ -101,7 +112,8 @@ Automatiques : `TerritoiresTest`, `BombeTest` (règles), `JeuxPartageTest` (vrai
 
 **Plusieurs parties**
 - [ ] Créer une partie de chaque jeu ; les codes diffèrent et chaque partie avance seule.
-- [ ] Deux parties du même jeu avec des joueurs communs : aucun ordre ne passe de l'une à l'autre.
+- [ ] Avec les mêmes joueurs, une seconde partie du même jeu ne peut pas être lancée.
+- [ ] Deux parties du même jeu avec des groupes différents : aucun ordre ne passe de l'une à l'autre.
 - [ ] Rejoindre à 2 puis à 6 joueurs ; un septième est refusé.
 - [ ] Partie créée sur un téléphone : son créateur la lance de là. Partie créée sur l'écran central : un inscrit la lance de son téléphone.
 - [ ] La partie lancée s'ouvre sur l'écran central ; une seule notification par invitation et par tour.
@@ -110,7 +122,7 @@ Automatiques : `TerritoiresTest`, `BombeTest` (règles), `JeuxPartageTest` (vrai
 - [ ] Recommencer pendant un tour : même code, mêmes joueurs, plus aucun ordre, engin ni point.
 - [ ] Valider sur un téléphone hors ligne, recommencer, puis le reconnecter : l'ancien ordre est ignoré.
 - [ ] Supprimer demande une confirmation, puis la partie disparaît partout, même sur un téléphone reconnecté plus tard.
-- [ ] Un joueur qui n'est pas le créateur ne peut ni supprimer ni passer le tour.
+- [ ] Un joueur qui n'est pas le créateur peut supprimer la partie lancée, mais pas passer le tour. Une personne qui n'y joue pas ne peut rien.
 
 **Reconnexion Android**
 - [ ] Couper le Wi-Fi 30 secondes pendant un tour : l'écran le dit, puis la partie reprend.

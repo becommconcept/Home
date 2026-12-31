@@ -104,8 +104,11 @@ interface ModuleApp {
 }
 
 val MODULES: List<ModuleApp> = listOf(AlarmeApp, MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, MiroirApp, TableauApp, PhotosApp, NavalApp, TerritoiresApp, BombeApp, EchecsApp)
-/** Sous-section d'un onglet : tous ses modules sont sur une même page. */
-class Rubrique(val nom: String, val onglet: Onglet, vararg val modules: ModuleApp)
+/**
+ * Sous-section d'un onglet : tous ses modules sont sur une même page.
+ * `page` : identifiant d'une page propre à la rubrique, d'où chaque module s'ouvre seul. Aucun module ne doit porter ce nom.
+ */
+class Rubrique(val nom: String, val onglet: Onglet, vararg val modules: ModuleApp, val page: String? = null)
 
 /** Dans l'ordre du sous-menu. Un module coupé disparaît de sa rubrique ; une rubrique vide n'est pas montrée. */
 val RUBRIQUES = listOf(
@@ -120,7 +123,7 @@ val RUBRIQUES = listOf(
     Rubrique("Anniversaires", Onglet.AGENDA, AnniversairesApp),
     Rubrique("Tâches", Onglet.TACHES, TachesApp),
     Rubrique("Activités", Onglet.LOISIRS, ActivitesApp),
-    Rubrique("Jeux", Onglet.LOISIRS, NavalApp, TerritoiresApp, BombeApp, EchecsApp),
+    Rubrique("Jeux", Onglet.LOISIRS, NavalApp, TerritoiresApp, BombeApp, EchecsApp, page = PAGE_JEUX),
     Rubrique("Musique, films", Onglet.LOISIRS, MusiqueApp, FilmsApp),
     Rubrique("Images", Onglet.LOISIRS, MiroirApp, TableauApp, PhotosApp),
 )

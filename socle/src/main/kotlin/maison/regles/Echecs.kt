@@ -192,9 +192,13 @@ object Echecs {
 
     fun parties(docs: Map<Cle, Doc>) = docs.deType(TYPE).sortedByDescending { it.nombre("quand") }.map(::Partie)
 
-    /** Un joueur vide est une personne sans profil, devant l'écran central. */
+    /** Partie en cours entre ces deux personnes. Deux inconnus peuvent être n'importe qui : ils n'en ont pas. */
+    fun enCours(docs: Map<Cle, Doc>, a: String, b: String): Partie? =
+        if (a.isEmpty() || b.isEmpty()) null else parties(docs).find { setOf(it.blancs, it.noirs) == setOf(a, b) && it.fin == null }
+
+    /** Un joueur vide est une personne sans profil, devant l'écran central. Une seule partie à la fois entre deux personnes : celle en cours est rendue. */
     fun commencer(n: Noeud, blancs: String, noirs: String, maintenant: Long): String =
-        n.ecrire(TYPE, nouvelId(), "blancs" to blancs, "noirs" to noirs, "coups" to emptyList<String>(), "quand" to maintenant)
+        enCours(n.docs.value, blancs, noirs)?.doc?.id ?: n.ecrire(TYPE, nouvelId(), "blancs" to blancs, "noirs" to noirs, "coups" to emptyList<String>(), "quand" to maintenant)
 
     /** Faux si le coup n'est pas permis : l'échiquier affiché n'était plus à jour. */
     fun jouer(n: Noeud, id: String, m: Coup, maintenant: Long): Boolean {

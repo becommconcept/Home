@@ -47,7 +47,11 @@ import maison.app.Confirmer
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Espace
+import maison.app.LocalInterieure
 import maison.app.ModuleApp
+import maison.app.jeux.commun.AVERTIR_SUPPRESSION
+import maison.app.jeux.commun.JeuMontre
+import maison.app.jeux.commun.PartieMontree
 import maison.app.Note
 import maison.app.R
 import maison.app.Texte
@@ -67,14 +71,14 @@ import maison.socle.Role
 
 /** Échecs à deux, face à face sur l'écran central ou chacun sur son appareil. */
 @OptIn(ExperimentalLayoutApi::class)
-object EchecsApp : ModuleApp {
+object EchecsApp : ModuleApp, JeuMontre {
     override val module = Module("echecs", "Échecs", Onglet.LOISIRS, setOf(Echecs.TYPE))
     override val icone = R.drawable.ic_echecs
     override val logo = R.drawable.logo_echecs
 
-    private fun enCours(x: Contexte) = Echecs.parties(x.docs).filter { it.fin == null && (x.role == Role.CENTRAL || x.moi in listOf(it.blancs, it.noirs)) }
-    override fun accueil(x: Contexte) = enCours(x).isNotEmpty()
-    override fun nouveautes(x: Contexte) = enCours(x).map { p -> if (x.moi != null && p.trait == x.moi) "${p.doc.id} ${p.coups.size}" else p.doc.id }.toSet()
+    private fun actives(x: Contexte) = Echecs.parties(x.docs).filter { it.fin == null && (x.role == Role.CENTRAL || x.moi in listOf(it.blancs, it.noirs)) }
+    override fun accueil(x: Contexte) = actives(x).isNotEmpty()
+    override fun nouveautes(x: Contexte) = actives(x).map { p -> if (x.moi != null && p.trait == x.moi) "${p.doc.id} ${p.coups.size}" else p.doc.id }.toSet()
 
     private fun joueur(x: Contexte, p: Partie, blanc: Boolean) = (if (blanc) p.blancs else p.noirs).let { if (it.isEmpty()) if (blanc) "Blancs" else "Noirs" else x.nom(it) }
     private fun affiche(x: Contexte, p: Partie) = "${joueur(x, p, true)} contre ${joueur(x, p, false)}"
@@ -85,17 +89,22 @@ object EchecsApp : ModuleApp {
     }
 
     override fun resume(x: Contexte): Pair<String, String> {
-        val p = enCours(x).let { l -> l.find { it.trait == x.moi } ?: l.firstOrNull() } ?: return "Jouer aux échecs" to "Sur l’écran central ou entre deux téléphones"
+        val p = actives(x).let { l -> l.find { it.trait == x.moi } ?: l.firstOrNull() } ?: return "Jouer aux échecs" to "Sur l’écran central ou entre deux téléphones"
         return tour(x, p) to affiche(x, p)
+    }
+
+    override fun enCours(x: Contexte) = actives(x).map { p ->
+        PartieMontree("${module.id}/${p.doc.id}", p.doc.nombre("quand"), tour(x, p), listOf(p.blancs, p.noirs).filter { it.isNotEmpty() }, x.moi != null && p.trait == x.moi) { Echecs.effacer(x.noeud, p.doc.id) }
     }
 
     @Composable
     override fun Ecran(x: Contexte) {
+        val page = LocalInterieure.current
         val parties = remember(x.docs) { Echecs.parties(x.docs) }
-        var ouverte by rememberSaveable { mutableStateOf<String?>(null) }
+        var ouverte by rememberSaveable(page.id) { mutableStateOf(page.id) }
         val p = parties.find { it.doc.id == ouverte }
         Column(Modifier.defile(), Arrangement.spacedBy(d(18, 10))) {
-            if (p != null) { SeulEnPage(); Jeu(x, p, { ouverte = null }) { ouverte = it } } else Choix(x, parties) { ouverte = it }
+            if (p != null) { SeulEnPage(); Jeu(x, p, { if (page.id != null) page.retour() else ouverte = null }) { ouverte = it } } else Choix(x, parties) { ouverte = it }
             Espace(20, 12)
         }
     }
@@ -112,19 +121,22 @@ object EchecsApp : ModuleApp {
         var blancs by rememberSaveable { mutableStateOf("") }
         var noirs by rememberSaveable { mutableStateOf("") }
         var couleur by rememberSaveable { mutableIntStateOf(0) }
+        val deja = Echecs.enCours(x.docs, if (central) blancs else x.moi.orEmpty(), noirs)
         Espace(8, 4)
         Titre("Nouvelle partie")
         if (central) {
             Note("Blancs"); Joueurs(x, blancs, "Sans nom", noirs) { blancs = it }
             Note("Noirs"); Joueurs(x, noirs, "Sans nom", blancs) { noirs = it }
-            Bouton("Commencer", Modifier.fillMaxWidth(), fort = true) { ouvrir(Echecs.commencer(x.noeud, blancs, noirs, System.currentTimeMillis())) }
+            if (deja != null) DejaEnCours(deja, ouvrir)
+            else Bouton("Commencer", Modifier.fillMaxWidth(), fort = true) { ouvrir(Echecs.commencer(x.noeud, blancs, noirs, System.currentTimeMillis())) }
         } else {
             val moi = x.moi.orEmpty()
             Note("Contre qui ?")
             if (x.profils.none { it.id != moi }) Vide("Ajoutez d’abord un autre profil.") else Joueurs(x, noirs, null, moi) { noirs = it }
             Note("Votre couleur")
             Row(horizontalArrangement = espace) { listOf("Blancs", "Noirs").forEachIndexed { i, nom -> Bouton(nom, Modifier.weight(1f), fort = couleur == i) { couleur = i } } }
-            Bouton("Commencer", Modifier.fillMaxWidth(), fort = true, actif = noirs.isNotEmpty()) {
+            if (deja != null) DejaEnCours(deja, ouvrir)
+            else Bouton("Commencer", Modifier.fillMaxWidth(), fort = true, actif = noirs.isNotEmpty()) {
                 ouvrir(Echecs.commencer(x.noeud, if (couleur == 0) moi else noirs, if (couleur == 0) noirs else moi, System.currentTimeMillis()))
             }
         }
@@ -133,6 +145,13 @@ object EchecsApp : ModuleApp {
             Titre("Parties terminées")
             finies.take(10).forEach { p -> LignePartie(x, p) { ouvrir(p.doc.id) } }
         }
+    }
+
+    /** Une seule partie à la fois entre deux personnes. */
+    @Composable
+    private fun DejaEnCours(p: Partie, ouvrir: (String) -> Unit) {
+        Note("Vous avez déjà une partie en cours ensemble. Finissez-la ou supprimez-la pour en commencer une autre.")
+        Bouton("Reprendre la partie", Modifier.fillMaxWidth(), fort = true) { ouvrir(p.doc.id) }
     }
 
     @Composable
@@ -162,6 +181,7 @@ object EchecsApp : ModuleApp {
         var choisie by remember(p.coups.size) { mutableStateOf<Int?>(null) }
         var promotion by remember(p.coups.size) { mutableStateOf<Coup?>(null) }
         var abandon by rememberSaveable { mutableStateOf(false) }
+        var suppression by rememberSaveable { mutableStateOf(false) }
         val coups = remember(p) { p.position.coups() }
         val bas = blanc != false
         val espace = Arrangement.spacedBy(d(12, 8))
@@ -203,6 +223,7 @@ object EchecsApp : ModuleApp {
             val camp = blanc ?: p.position.auxBlancs
             if (offre.isEmpty() && p.coups.isNotEmpty()) Bouton("Proposer la nulle") { Echecs.proposerNulle(x.noeud, p.doc.id, camp) }
             Bouton("Abandonner") { abandon = true }
+            Bouton("Supprimer la partie", icone = R.drawable.ic_corbeille) { suppression = true }
         }
         if (participe && p.fin != null) FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
             Bouton("Revanche", fort = true) { ouvrir(Echecs.commencer(x.noeud, p.noirs, p.blancs, System.currentTimeMillis())) }
@@ -219,6 +240,7 @@ object EchecsApp : ModuleApp {
                 }
             })
         }
+        if (suppression) Confirmer("Supprimer la partie ?", AVERTIR_SUPPRESSION, "Supprimer", { suppression = false }) { Echecs.effacer(x.noeud, p.doc.id); fermer() }
         if (abandon) {
             val camp = blanc ?: p.position.auxBlancs
             Confirmer("Abandonner la partie ?", "La victoire ira à l’adversaire.", "Abandonner", { abandon = false }) { Echecs.abandonner(x.noeud, p.doc.id, camp) }

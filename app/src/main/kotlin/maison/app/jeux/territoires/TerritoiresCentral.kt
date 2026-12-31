@@ -39,6 +39,7 @@ import maison.app.Visage
 import maison.app.c
 import maison.app.d
 import maison.app.grand
+import maison.app.jeux.commun.Rejouer
 import maison.app.jeux.commun.ActionsPartie
 import maison.app.jeux.commun.BarreJeu
 import maison.app.jeux.commun.NomEtat
@@ -125,7 +126,7 @@ private fun Annonce(x: Contexte, p: PartieTerritoires, attente: Boolean) = Row(
         if (p.phase == PhaseTerritoires.ORDRES) Note("Tous les ordres seront joués en même temps")
     }
     p.finTour?.takeIf { p.phase == PhaseTerritoires.ORDRES }?.let { Mono(reste(it), t(56, 24), couleur = Mer.OR) }
-    if (p.phase == PhaseTerritoires.FINIE) Bouton("Rejouer", fort = true) { Territoires.recommencer(x.noeud, p) }
+    if (p.phase == PhaseTerritoires.FINIE) Rejouer(x, TerritoiresApp, p)
 }
 
 @Composable

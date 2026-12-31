@@ -38,6 +38,7 @@ import maison.app.Note
 import maison.app.R
 import maison.app.Texte
 import maison.app.d
+import maison.app.jeux.commun.Rejouer
 import maison.app.jeux.commun.ActionsPartie
 import maison.app.jeux.commun.Bandeau
 import maison.app.jeux.commun.BarreJeu
@@ -169,7 +170,7 @@ private fun ColumnScope.Combat(x: Contexte, p: PartieNavale, miens: List<Navire>
 
     Page(x, {
         when {
-            p.phase == PhaseNavale.FINIE -> if (inscrit != null) Bouton("Rejouer", Modifier.fillMaxWidth(), fort = true, actif = !attente) { Naval.demander(x.noeud, OrdreNaval.Recommencer(p.id, p.version)) }
+            p.phase == PhaseNavale.FINIE -> if (inscrit != null) Rejouer(x, NavalApp, p, Modifier.fillMaxWidth())
             monTour -> {
                 val case = viseur
                 Bouton(if (attente) "Tir en route…" else if (case == null) "Visez une case" else "Tirer en ${p.nom(case)}", Modifier.fillMaxWidth(), fort = true, actif = !attente && case != null) {

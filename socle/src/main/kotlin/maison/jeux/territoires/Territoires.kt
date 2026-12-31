@@ -81,7 +81,7 @@ data class PartieTerritoires(
     val rapport: RapportTerritoires? = null,
     val finTour: Long? = null,
     val finPartie: Long? = null,
-    val gagnants: List<String> = emptyList(),
+    override val gagnants: List<String> = emptyList(),
     /** Nul partout ailleurs que sur l'écran central. */
     val secret: SecretTerritoires? = null,
 ) : SeanceEnSalle {

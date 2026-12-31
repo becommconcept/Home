@@ -57,6 +57,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.delay
+import maison.app.jeux.commun.AccueilJeux
 import maison.app.jeux.commun.JEUX
 import maison.app.jeux.commun.LocalModulesActifs
 import maison.app.modules.TachesApp
@@ -141,13 +142,13 @@ private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: Str
     var tour by rememberSaveable { mutableIntStateOf(0) }
     val module = modules.find { it.module.id == page.substringBefore('/') }
     val interieure = page.substringAfter('/', "").ifEmpty { null }
-    val rubrique = module?.let { m -> RUBRIQUES.first { m in it.modules } }
     fun presents(r: Rubrique) = r.modules.filter { it in modules }
-    fun entree(r: Rubrique) = presents(r).let { l -> l.firstOrNull { !it.pleinEcran } ?: l.first() }.module.id
+    val rubrique = if (module != null) RUBRIQUES.first { module in it.modules } else RUBRIQUES.find { it.page == page && presents(it).isNotEmpty() }
+    fun entree(r: Rubrique) = r.page ?: presents(r).let { l -> l.firstOrNull { !it.pleinEcran } ?: l.first() }.module.id
     val retour = {
         page = when {
             module != null && interieure != null -> module.module.id
-            module?.pleinEcran == true -> entree(rubrique!!).takeIf { it != page } ?: ACCUEIL
+            module != null && (module.pleinEcran || rubrique!!.page != null) -> entree(rubrique!!).takeIf { it != page } ?: ACCUEIL
             else -> ACCUEIL
         }
         // Un module en plein écran se referme sur sa tuile, pas sur le module voisin.
@@ -163,7 +164,17 @@ private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: Str
         val marge = Modifier.weight(1f).fillMaxWidth().padding(horizontal = d(48, 20)).padding(top = d(28, 16))
         val voisines = RUBRIQUES.filter { it.onglet == rubrique?.onglet && presents(it).isNotEmpty() }
         when {
-            module == null || rubrique == null -> Accueil(x, modules, lien) { page = it; ancre = it }
+            rubrique == null -> Accueil(x, modules, lien) { page = it; ancre = it }
+            module == null -> {
+                Entete(rubrique.nom, rubrique.onglet.entree().nom)
+                Hors(lien)
+                key(tour) { AccueilJeux(x, marge) { page = it } }
+            }
+            interieure == null && rubrique.page != null -> {
+                Entete(module.module.nom, retour = retour)
+                Hors(lien)
+                Column(marge) { CompositionLocalProvider(LocalInterieure provides dedans(module, null)) { module.Ecran(x) } }
+            }
             interieure != null -> {
                 Entete(module.titre(x, interieure), retour = retour)
                 Hors(lien)
@@ -428,3 +439,4 @@ private fun LienPerdu(relier: () -> Unit) = Column(Modifier.fillMaxSize().backgr
 const val ACCUEIL = "accueil"
 const val REGLAGES = "reglages"
 const val VUE3D = "maison-3d"
+const val PAGE_JEUX = "jeux"

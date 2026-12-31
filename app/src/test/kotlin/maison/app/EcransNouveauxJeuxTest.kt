@@ -106,7 +106,7 @@ class EcransNouveauxJeuxTest : Ecrans() {
     @Test fun lancerBombe() = lanceDuTelephone(BombeApp, false)
     @Test fun lancerBombeCentral() = lanceDuTelephone(BombeApp, true)
     @Test @Config(qualifiers = TAB) fun tabListeCommune() { bombe(6); guerre(4); afficher(Role.CENTRAL, depart = "territoires", seul = false); photo("jeux-tab-liste") }
-    @Test @Config(qualifiers = PETIT) fun petitOnglet() { exemple(); afficher(Role.TELEPHONE, depart = "echecs", seul = false); photo("jeux-petit-onglet") }
+    @Test @Config(qualifiers = PETIT) fun petitOnglet() { exemple(); afficher(Role.TELEPHONE, depart = PAGE_JEUX, seul = false); photo("jeux-petit-onglet") }
 
     @Test fun telBombe() {
         val id = bombe(4); afficher(Role.TELEPHONE, depart = "bombe/$id"); regle.onNodeWithText("Choisissez une action").assertExists(); photo("bombe-tel-action")

@@ -48,16 +48,16 @@ class EcransNavalTest : Ecrans() {
     }.also { regle.waitForIdle() }
 
     @Test fun telOnglet() {
-        exemple(); afficher(Role.TELEPHONE, depart = "echecs", seul = false); photo("naval-tel-onglet")
-        regle.onNodeWithText("Bataille navale").performClick(); regle.onNodeWithText("Nouvelle partie").performClick(); regle.waitForIdle()
+        exemple(); afficher(Role.TELEPHONE, depart = PAGE_JEUX, seul = false); photo("naval-tel-onglet")
+        regle.onNodeWithText("Bataille").performClick(); regle.onNodeWithText("Nouvelle partie").performClick(); regle.waitForIdle()
         assertEquals("1", p().createur); regle.onNodeWithText("En attente d’un autre joueur").assertExists()
         de("2", OrdreNaval.Rejoindre(p().id)); photo("naval-tel-salon")
         regle.onNodeWithText("Grande").performScrollTo().performClick(); regle.waitForIdle(); assertEquals(5, p().config.flotte.size)
         regle.onNodeWithText("Lancer la partie").performClick(); regle.waitForIdle(); assertEquals(PhaseNavale.PLACEMENT, p().phase)
     }
 
-    @Test @Config(qualifiers = TAB) fun tabOnglet() { exemple(); afficher(Role.CENTRAL, depart = "echecs", seul = false); photo("naval-tab-onglet") }
-    @Test @Config(qualifiers = "w360dp-h740dp-xhdpi") fun petitOnglet() { exemple(); afficher(Role.TELEPHONE, depart = "echecs", seul = false); photo("naval-petit-onglet") }
+    @Test @Config(qualifiers = TAB) fun tabOnglet() { exemple(); afficher(Role.CENTRAL, depart = PAGE_JEUX, seul = false); photo("naval-tab-onglet") }
+    @Test @Config(qualifiers = "w360dp-h740dp-xhdpi") fun petitOnglet() { exemple(); afficher(Role.TELEPHONE, depart = PAGE_JEUX, seul = false); photo("naval-petit-onglet") }
 
     @Test fun telPlacement() {
         val id = partie(2, ConfigNavale(flotte = listOf(3, 2))); afficher(Role.TELEPHONE, depart = "naval/$id"); photo("naval-tel-placement-vide")

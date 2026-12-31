@@ -33,6 +33,7 @@ import maison.app.Texte
 import maison.app.Visage
 import maison.app.c
 import maison.app.d
+import maison.app.jeux.commun.Rejouer
 import maison.app.jeux.commun.ActionsPartie
 import maison.app.jeux.commun.Bandeau
 import maison.app.jeux.commun.BarreJeu
@@ -107,7 +108,7 @@ private fun Tour(x: Contexte, p: PartieNavale, joueurs: Map<String, ProfilJoueur
             Texte(if (p.phase == PhaseNavale.PLACEMENT) "Placez vos flottes sur vos téléphones" else NavalApp.etat(x, p), t(48, 22), graisse = 800, lignes = 1)
             if (p.phase == PhaseNavale.COMBAT) Note(if (p.serie == 0) "Premier tir du tour" else "Touché : un second et dernier tir")
         }
-        if (p.phase == PhaseNavale.FINIE) Bouton("Rejouer", fort = true) { Naval.demander(x.noeud, OrdreNaval.Recommencer(p.id, p.version)) }
+        if (p.phase == PhaseNavale.FINIE) Rejouer(x, NavalApp, p)
     }
     if (p.phase == PhaseNavale.COMBAT) Row(horizontalArrangement = Arrangement.spacedBy(d(12, 6)), verticalAlignment = Alignment.CenterVertically) {
         p.ordre.mapNotNull(joueurs::get).forEach { j ->
