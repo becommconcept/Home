@@ -18,6 +18,7 @@ import kotlinx.serialization.json.putJsonObject
 import maison.regles.Alertes
 import maison.socle.Doc
 import maison.socle.Noeud
+import maison.socle.ecrire
 import maison.socle.json
 
 /** Accès à un robot. Reste dans le coffre de l'écran central. */
@@ -216,60 +217,88 @@ class Irobot(private val coffre: Coffre, private val reseau: Reseau, val cherche
 
         internal fun modele(sku: String?) = when { sku == null -> "iRobot"; sku.startsWith("m") -> "Braava jet"; sku.startsWith("C", true) -> "Roomba Combo"; else -> "Roomba" }
 
-        /** Panne expliquée simplement, ou rien si tout va bien. */
-        fun panne(code: Int): String? = when (code) {
-            0 -> null
-            1, 3, 13 -> "une roue ne touche plus le sol, posez-le à plat"
-            2 -> "les brosses sont bloquées"
-            4, 5, 7, 10, 78, 79 -> "une roue est bloquée"
-            6 -> "il est arrêté près d’un vide, déplacez-le"
+        /** Panne expliquée simplement, ou rien si tout va bien. `elle` : le robot s'appelle au féminin. */
+        fun panne(code: Int, elle: Boolean = false): String? = phrase(code)?.let { accorder(it, elle) } ?: panneBase(code, elle)
+            ?: if (code <= 0 || code in SANS_SOUCI) null else accorder("{il} a un problème que Maison ne connaît pas encore, ouvrez l’application iRobot pour le voir (code $code)", elle)
+
+        /** Déjà sur sa base, ou base qui travaille normalement. */
+        private val SANS_SOUCI = setOf(205, 301, 302, 303, 304, 355) + (401..406) + (601..606)
+
+        /** {il}, {le} et {e} suivent le choix fait dans les réglages pour chaque robot. */
+        private fun accorder(texte: String, elle: Boolean) = texte.replace("{il}", if (elle) "elle" else "il").replace("{le}", if (elle) "la" else "le").replace("{e}", if (elle) "e" else "")
+
+        // De 201 à 278 : le robot refuse de démarrer. Certains modèles donnent ce code à la place d'une panne.
+        private fun phrase(code: Int): String? = when (code) {
+            1, 3, 13, in 202..204 -> "une roue ne touche plus le sol, posez-{le} à plat"
+            2, 206 -> "les brosses sont bloquées, nettoyez-les"
+            4, 5, 7, 10, 78, 79, 253, 254 -> "une roue est bloquée"
+            6, 201 -> "{il} est arrêté{e} près d’un vide, déplacez-{le}"
             12 -> "ses capteurs de vide sont à nettoyer"
             8, 11 -> "le bac a un problème"
-            9 -> "le pare-chocs est coincé"
-            14 -> "le bac n’est pas en place"
-            15, 21 -> "il s’est interrompu, relancez-le"
-            16 -> "il a été heurté ou déplacé au démarrage"
+            9, 233 -> "le pare-chocs est coincé, tapotez-le"
+            14, 207 -> "le bac n’est pas en place"
+            15, 21 -> "{il} s’est interrompu{e}, relancez-{le}"
+            16 -> "{il} a été heurté{e} ou déplacé{e} au démarrage"
             17, 33, 1010 -> "le passage est bloqué"
-            18, 20, 69, 85, 86 -> "il n’arrive pas à rejoindre sa base"
-            19, 99 -> "il n’arrive pas à quitter sa base, dégagez autour d’elle"
-            22, 40, 43, 75, 88, 1009 -> "il est coincé, déplacez-le"
-            23, in 101..123 -> "la batterie ou la charge a un problème"
-            24, 27 -> "il a besoin d’entretien"
-            25, 31, 34, 39, 47, 76 -> "il faut le redémarrer"
-            26, 30 -> "il aspire mal, nettoyez le filtre et le bac"
-            29 -> "il met à jour son logiciel"
-            32, 1004 -> "il ne reconnaît pas la carte de la maison"
-            35 -> "il lui faut une lingette"
-            36 -> "le bac est plein, ou son capteur est à nettoyer"
-            37 -> "le réservoir est à remplir"
-            41, 89 -> "il a mis trop de temps"
-            42, 48 -> "il n’arrive pas à entrer dans une pièce, dégagez le passage"
+            18, 20, 69, 70, 85, 86 -> "{il} n’arrive pas à rejoindre sa base"
+            19, 99 -> "{il} n’arrive pas à quitter sa base, dégagez le passage"
+            22, 40, 43, 58, 75, 88, 1009 -> "{il} est coincé{e}, déplacez-{le}"
+            257 -> "{il} ne sait plus où {il} est, déplacez-{le} un peu et relancez-{le}"
+            210 -> "{il} est trop près d’un mur virtuel, déplacez-{le}"
+            23, 223, 237, 238, in 101..123 -> "la batterie ou la charge a un problème"
+            219 -> "{il} se recharge et ne peut pas encore démarrer"
+            24, 27 -> "{il} a besoin d’entretien"
+            25, 31, 34, 39, 47, 66, 76, 98, 208, 221, in 225..228 -> "il faut {le} redémarrer"
+            26, 30, 211 -> "{il} aspire mal, nettoyez le filtre et le bac"
+            28, 38 -> "{il} a rencontré un problème, relancez-{le}"
+            29, 209, 218 -> "{il} met à jour son logiciel"
+            53, 240 -> "son logiciel est à mettre à jour dans l’application iRobot"
+            32, 224, 268, 1004 -> "{il} ne reconnaît pas la carte de la maison"
+            239 -> "{il} enregistre la carte de la maison, attendez un peu"
+            35, 222, 234, 235 -> "il lui faut une lingette"
+            36, 216 -> "le bac est plein, ou son capteur est à nettoyer"
+            37, 231 -> "le réservoir est à remplir"
+            41, 89 -> "{il} a mis trop de temps"
+            42, 48 -> "{il} n’arrive pas à entrer dans une pièce, dégagez le passage"
             44 -> "la pompe de lavage a un problème"
-            45 -> "le couvercle est ouvert"
-            46 -> "la batterie est trop faible"
+            45, 232 -> "le couvercle est ouvert"
+            46, 215, 8986 -> "la batterie est trop faible, remettez-{le} sur sa base"
             52 -> "la lingette est trop sale"
-            65 -> "il a une panne matérielle, à voir avec iRobot"
-            68, 1003 -> "sa caméra a un problème"
+            59, 60 -> "{il} est penché{e} ou renversé{e}, remettez-{le} à plat"
+            62 -> "{il} a été arrêté{e} avec son bouton"
+            63, 65 -> "{il} a une panne matérielle, à voir avec iRobot"
+            67 -> "{il} a été soulevé{e}, reposez-{le}"
+            68, 251, 267, 1003 -> "sa caméra a un problème, gardez son bouton CLEAN appuyé 10 secondes"
             73 -> "la lingette a été changée, vérifiez-la"
-            74 -> "il s’est arrêté, la surface maximale est atteinte"
+            74 -> "{il} s’est arrêté{e}, la surface maximale est atteinte"
+            214, 217, 229, 252 -> "{il} n’a pas pu démarrer, relancez-{le}"
+            236 -> "le bac ne se vide pas, vérifiez qu’il n’est pas bouché"
+            265 -> "{il} est temporairement désactivé{e}"
+            266, 1002 -> "le ménage n’est pas disponible, vérifiez l’abonnement dans l’application iRobot"
+            270 -> "{il} n’a pas démarré, le mode Ne pas déranger est actif"
             1000, 1001 -> "la brosse latérale est bloquée"
             1007, 1008 -> "le bras de lavage est bloqué"
-            1011 -> "il détecte mal les tapis"
-            1013 -> "le réservoir fuit peut-être"
-            1014, 1015 -> "son capteur d’eau a un problème, remettez le bac en place"
-            else -> "il signale l’erreur $code"
+            1011 -> "{il} détecte mal les tapis"
+            1012 -> "{il} n’arrive pas à rejoindre l’endroit demandé"
+            272, 1013 -> "le réservoir fuit peut-être"
+            273, 274, 1014, 1015 -> "son capteur d’eau a un problème, remettez le bac en place"
+            278, 1019 -> "sa tête de nettoyage ne convient pas à ce modèle"
+            else -> null
         }
 
         /** Souci de la base qui vide le bac. Un sac presque plein ne dérange personne. */
-        fun panneBase(etat: Int?): String? = when (etat) {
+        fun panneBase(etat: Int?, elle: Boolean = false): String? = when (etat) {
             350 -> "sa base n’a pas de sac"
             351 -> "le conduit de sa base est bouché"
             352 -> "sa base est mal fermée"
             353 -> "le sac de sa base est plein"
             354 -> "sa base a une panne"
-            360 -> "il ne communique plus avec sa base"
+            360 -> "{il} ne communique plus avec sa base"
+            365 -> "sa base a une panne, débranchez-la puis rebranchez-la"
+            450 -> "le réservoir de sa base n’est pas en place"
+            451 -> "le réservoir de sa base est à remplir"
             else -> null
-        }
+        }?.let { accorder(it, elle) }
     }
 }
 
@@ -312,7 +341,7 @@ class ServiceRobot(private val n: Noeud, private val irobot: Irobot, private val
     override fun lire(): Map<String, Any?> {
         val e = frais ?: irobot.lire(robot)
         frais = null
-        val panne = Irobot.panne(e.erreur) ?: Irobot.panneBase(e.base) ?: if (e.phase == Irobot.BLOQUE) "il est coincé, déplacez-le" else null
+        val panne = elle(n.docs.value, id).let { f -> Irobot.panne(e.erreur, f) ?: Irobot.panneBase(e.base, f) ?: if (e.phase == Irobot.BLOQUE) Irobot.panne(43, f) else null }
         if (panne != null) Alertes.signaler(n, "$id-panne", "$nom : $panne.", horloge()) else Alertes.resoudre(n, "$id-panne")
         return mapOf(
             "retire" to null, "nom" to nom, "modele" to irobot.robots.find { it.id == robot }?.modele, "etat" to e.phase, "batterie" to e.batterie, "panne" to panne,
@@ -327,6 +356,18 @@ class ServiceRobot(private val n: Noeud, private val irobot: Irobot, private val
         private const val DEBUT = "robot-"
         /** L'identifiant du robot sert à s'y connecter : il n'est pas partagé. */
         fun idDe(robot: String) = DEBUT + robot.hashCode().toUInt().toString(16)
+        private const val GENRE = "robot-genre"
+
+        /** Choisi dans les réglages, pour toute la maison. Sans choix : il. */
+        fun elle(docs: Map<maison.socle.Cle, Doc>, id: String) = docs[maison.socle.Cle(GENRE, id)]?.takeIf { !it.supprime }?.oui("elle") == true
+
+        /** Le robot est relu aussitôt : sa panne et son alerte s'accordent sans attendre. */
+        fun appeler(n: Noeud, id: String, elle: Boolean, maintenant: Long) {
+            if (elle(n.docs.value, id) == elle) return
+            n.ecrire(GENRE, id, "elle" to elle)
+            if (Commandes.enCours(n.docs.value, id).isEmpty()) Commandes.envoyer(n, id, ACTUALISER, null, maintenant)
+        }
+
         fun tous(docs: Map<maison.socle.Cle, Doc>) = docs.values.filter { it.type == TYPE && it.id.startsWith(DEBUT) && !it.supprime && !it.oui("retire") }.sortedBy { it.texte("nom") }
     }
 }

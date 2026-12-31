@@ -12,9 +12,9 @@ object Alertes {
 
     fun actives(docs: Map<Cle, Doc>) = docs.deType(TYPE).filter { !it.oui("fini") }.sortedBy { it.nombre("quand") }
 
-    /** `grave` : sonne même pendant les heures de silence. Sans effet si ce problème est déjà signalé. */
+    /** `grave` : sonne même pendant les heures de silence. Un problème déjà signalé ne sonne pas de nouveau, mais son texte est tenu à jour. */
     fun signaler(n: Noeud, id: String, texte: String, quand: Long, grave: Boolean = false) {
-        if (actives(n.docs.value).any { it.id == id }) return
+        actives(n.docs.value).find { it.id == id }?.let { if (it.texte("texte") != texte) n.ecrire(TYPE, id, "texte" to texte); return }
         n.ecrire(TYPE, id, "texte" to texte, "grave" to grave, "quand" to quand, "fini" to false)
     }
 

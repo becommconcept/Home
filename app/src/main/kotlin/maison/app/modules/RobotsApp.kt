@@ -39,15 +39,17 @@ object RobotsApp : ModuleApp {
     private val EN_MARCHE = setOf(Irobot.TRAVAIL, Irobot.RETOUR, Irobot.VIDANGE)
     private val DEHORS = setOf(Irobot.TRAVAIL, Irobot.RETOUR, Irobot.PAUSE, Irobot.ARRET, Irobot.BLOQUE)
 
-    private fun etat(e: Doc) = when (e.texte("etat")) {
+    private fun accorde(x: Contexte, e: Doc, mot: String) = if (ServiceRobot.elle(x.docs, e.id)) "${mot}e" else mot
+
+    private fun etat(x: Contexte, e: Doc) = when (e.texte("etat")) {
         Irobot.BASE -> "Sur sa base"
         Irobot.RECHARGE -> "Se recharge avant de finir"
         Irobot.TRAVAIL -> "Au travail"
         Irobot.RETOUR -> "Rentre à sa base"
         Irobot.VIDANGE -> "Vide son bac"
-        Irobot.BLOQUE -> "Bloqué"
+        Irobot.BLOQUE -> accorde(x, e, "Bloqué")
         Irobot.PAUSE -> "En pause"
-        else -> "Arrêté"
+        else -> accorde(x, e, "Arrêté")
     }
 
     private fun detail(e: Doc) = listOfNotNull(
@@ -60,14 +62,14 @@ object RobotsApp : ModuleApp {
         val tous = ServiceRobot.tous(x.docs)
         // Le robot qui a besoin d'aide passe avant celui qui travaille.
         val e = tous.find { it.a("panne") } ?: tous.find { it.texte("etat") in DEHORS } ?: return if (tous.isEmpty()) "Robots iRobot" to "À relier dans les réglages" else (if (tous.size == 1) "Robot sur sa base" else "Robots sur leur base") to tous.joinToString { it.texte("nom") }
-        return "${e.texte("nom")} : ${etat(e).lowercase()}" to if (e.a("panne")) e.texte("panne").replaceFirstChar { it.uppercase() } else detail(e)
+        return "${e.texte("nom")} : ${etat(x, e).lowercase()}" to if (e.a("panne")) e.texte("panne").replaceFirstChar { it.uppercase() } else detail(e)
     }
 
     /** Sur le toit, visibles de tous les côtés. */
     override fun reperes(x: Contexte, ouvrir: (String) -> Unit): List<Repere> = ServiceRobot.tous(x.docs).let { tous ->
         tous.mapIndexed { i, e ->
             Repere(e.id, e.texte("nom"), icone, Lieu.toit(i, tous.size), false, e.texte("etat") in EN_MARCHE, e.a("panne") || e.texte("etat") == Irobot.BLOQUE) {
-                FicheRepere(e.texte("nom"), etat(e), listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}"), e.texte("panne")) { ouvrir(module.id) }
+                FicheRepere(e.texte("nom"), etat(x, e), listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}"), e.texte("panne")) { ouvrir(module.id) }
             }
         }
     }
@@ -81,9 +83,9 @@ object RobotsApp : ModuleApp {
             fun demander(action: String) = Commandes.envoyer(x.noeud, e.id, action, null, System.currentTimeMillis())
             val vidange = e.oui("vidange") && e.texte("etat") in setOf(Irobot.BASE, Irobot.RECHARGE)
             TuileAppareil(
-                x, AppliNative.IROBOT, tous.map { it.id }, e.texte("nom"), etat(e),
+                x, AppliNative.IROBOT, tous.map { it.id }, e.texte("nom"), etat(x, e),
                 if (attente) listOf("Demande en cours…") else listOf(e.texte("modele"), detail(e), "Lu à ${heureDe(e.nombre("lu"))}"),
-                e.texte("panne").ifEmpty { null }?.let { "Il a besoin d’aide : $it." } ?: e.texte("erreur").ifEmpty { null },
+                e.texte("panne").ifEmpty { null }?.let { "${if (ServiceRobot.elle(x.docs, e.id)) "Elle" else "Il"} a besoin d’aide : $it." } ?: e.texte("erreur").ifEmpty { null },
                 place, { if (!attente) demander(Service.ACTUALISER) },
                 if (vidange) ({ Bouton("Vider le bac", petit = true, actif = !attente, icone = R.drawable.ic_base) { demander(Irobot.VIDER) } }) else null,
             )

@@ -12,6 +12,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -28,6 +31,7 @@ import maison.services.RobotVu
 import maison.services.Service
 import maison.socle.Role
 import maison.socle.ecrire
+import maison.socle.supprimer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,6 +49,22 @@ class EcransAppareilsTest : Ecrans() {
         robot("3", "Étage", "Roomba", "pause", "panne" to "les brosses sont bloquées", "plein" to true)
         central.ecrire(Service.TYPE, "stiga", "nom" to "Tondeuse du jardin", "etat" to "tonte", "batterie" to 71, "total" to 35, "lu" to lu)
         Invites.regler(central, "Maison invités", "bienvenue-ici")
+    }
+
+    private fun genre(role: Role) {
+        appareils(); central.ecrire(Service.TYPE, "robot-1", "etat" to "bloque")
+        regle.setContent { Theme(role == Role.CENTRAL, false, heure) { androidx.compose.foundation.layout.Column { val d by central.docs.collectAsState(); GenreRobots(Contexte(central, d, role, "1", samedi)) } } }
+        regle.onNodeWithContentDescription("Il, pour Salon").assertIsSelected()
+        regle.onNodeWithContentDescription("Elle, pour Salon").performClick().assertIsSelected()
+        assertTrue(maison.services.ServiceRobot.elle(docs, "robot-1")); assertEquals(Service.ACTUALISER, Commandes.enCours(docs, "robot-1").single().texte("action"))
+    }
+
+    @Test fun telIlOuElle() { genre(Role.TELEPHONE); photo("tel-il-ou-elle") }
+    @Test @Config(qualifiers = TAB) fun tabIlOuElle() { genre(Role.CENTRAL); photo("tab-il-ou-elle") }
+    @Test fun unRobotAuFeminin() {
+        appareils(); central.ecrire(Service.TYPE, "robot-1", "etat" to "bloque", "panne" to "elle est coincée, déplacez-la"); maison.services.ServiceRobot.appeler(central, "robot-1", true, 0)
+        Commandes.enCours(docs, "robot-1").forEach { central.supprimer(Commandes.TYPE, it.id) }
+        afficher(Role.TELEPHONE, depart = "robots"); photo("tel-robot-feminin"); regle.onNodeWithText("Bloquée").assertExists(); regle.onNodeWithText("Elle a besoin d’aide : elle est coincée, déplacez-la.").assertExists()
     }
 
     @Test fun telRobots() {

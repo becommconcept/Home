@@ -55,7 +55,7 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
             if (x.role == Role.CENTRAL || x.configure) Personnes(x) { id, nom ->
                 aConfirmer = Triple("Retirer $nom ?", "La personne disparaît des arrivées et des tâches, sur tous les appareils.") { x.noeud.supprimer("profil", id) }
             }
-            if (x.role == Role.CENTRAL || x.configure) NomsPieces(x)
+            if (x.role == Role.CENTRAL || x.configure) { NomsPieces(x); GenreRobots(x) }
             if (x.role == Role.CENTRAL) { ChoixLieu(x); ReglagesVeille(x) }
             (x.noeud as? Central)?.let { AccesCamera(x, it); ReglageMotDePasse(app.motDePasse) }
             app.connexions?.let { ReglagesComptes(it, app.internet, x) } ?: run {

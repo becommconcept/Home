@@ -93,7 +93,12 @@ class AppareilsTest {
         demander(Irobot.LANCER); assertEquals("travail", doc().texte("etat"))
         demander(Irobot.RENTRER); assertEquals("retour", doc().texte("etat")); assertEquals(listOf("start", "pause", "dock"), ordres.toList())
         phase = "run"; demander(Irobot.ARRETER); assertEquals("arret", doc().texte("etat"))
-        cycle = "clean"; phase = "stop"; erreur = 2; maintenant += 600_000; s.tour(); assertEquals("pause", doc().texte("etat")); assertEquals("Salon : les brosses sont bloquées.", Alertes.actives(n.docs.value).single().texte("texte"))
+        cycle = "clean"; phase = "stop"; erreur = 2; maintenant += 600_000; s.tour(); assertEquals("pause", doc().texte("etat")); assertEquals("Salon : les brosses sont bloquées, nettoyez-les.", Alertes.actives(n.docs.value).single().texte("texte"))
+        // Autre panne sans retour à la normale : l'alerte change de texte, puis s'accorde dès le choix « elle ».
+        val signalee = Alertes.actives(n.docs.value).single().nombre("quand")
+        erreur = 224; maintenant += 600_000; s.tour(); assertEquals("Salon : il ne reconnaît pas la carte de la maison.", Alertes.actives(n.docs.value).single().texte("texte"))
+        ServiceRobot.appeler(n, s.id, true, maintenant); s.tour(); assertEquals("elle ne reconnaît pas la carte de la maison", doc().texte("panne"))
+        Alertes.actives(n.docs.value).single().let { assertEquals("Salon : elle ne reconnaît pas la carte de la maison.", it.texte("texte")); assertEquals(signalee, it.nombre("quand")) }
         erreur = 0; demander(Irobot.LANCER); assertEquals("resume", ordres.last()); assertTrue(Alertes.actives(n.docs.value).isEmpty())
         // La base vide le bac, puis son sac est plein.
         cycle = "none"; phase = "charge"; maintenant += 600_000; s.tour(); assertTrue(doc().oui("vidange"))
@@ -109,7 +114,11 @@ class AppareilsTest {
 
     @Test fun `une erreur de robot se lit en clair`() {
         assertNull(Irobot.panne(0)); assertEquals("il est coincé, déplacez-le", Irobot.panne(43)); assertEquals("il a été heurté ou déplacé au démarrage", Irobot.panne(16))
-        assertEquals("il signale l’erreur 9999", Irobot.panne(9999)); assertNull(Irobot.panneBase(301)); assertNull(Irobot.panneBase(null))
+        assertEquals("elle est coincée, déplacez-la", Irobot.panne(43, true)); assertEquals("elle ne communique plus avec sa base", Irobot.panneBase(360, true)); assertNull(Irobot.panne(205))
+        // Tous les codes des textes de l'application iRobot, y compris les refus de démarrer (201 à 278).
+        val connus = listOf(1..48, 52..52, 65..66, 68..69, 73..76, 78..79, 88..89, 98..99, 101..121, 201..204, 206..211, 214..219, 221..228, 231..240, 251..252, 257..257, 265..268, 270..270, 272..274, 278..278, 350..354, 360..360, 1000..1004, 1007..1015, 1019..1019, 8986..8986).flatten()
+        for (elle in listOf(false, true)) connus.forEach { val t = Irobot.panne(it, elle)!!; assertFalse(t.contains("code") || t.contains('{'), "$it : $t") }
+        assertTrue(Irobot.panne(9999)!!.endsWith("(code 9999)")); assertNull(Irobot.panneBase(301)); assertNull(Irobot.panneBase(null))
     }
 
     private fun json(o: ByteArray) = maison.socle.json.parseToJsonElement(o.decodeToString())
