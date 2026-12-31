@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo en couleur d'un jeu, dans un disque de 48. À afficher sans teinte. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFFF7A2F" android:pathData="M24,0 A24,24 0 1,1 24,48 A24,24 0 1,1 24,0 Z" />
+    <path android:fillColor="#FFFF9A4D" android:pathData="M24,24 L19,1 L29,1 Z M24,24 L47,19 V29 Z M24,24 L29,47 H19 Z M24,24 L1,29 V19 Z" />
+    <path android:fillColor="#FF1F2536" android:pathData="M21,16 a12,12 0 1,0 0.010,0 Z" />
+    <path android:fillColor="#FF39425C" android:pathData="M24.500,13.200 L31.800,20.500 L28.500,23.800 L21.200,16.500 Z" />
+    <path android:strokeColor="#FFFFF1D6" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M28.800,16.300 C31,12.500 34,16 36,11.800" />
+    <path android:fillColor="#FFFFE23D" android:pathData="M37,4 L38.500,8 L42.600,7.200 L40.300,10.800 L43.400,13.600 L39.200,13.800 L38,17.800 L35.700,14.300 L31.700,15.400 L34,11.900 L31.500,8.600 L35.500,8.900 Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M13.500,27.500 C13.700,24.300 15.600,22 18.500,21.200" />
+</vector>

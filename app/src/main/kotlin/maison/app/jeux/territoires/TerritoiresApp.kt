@@ -20,7 +20,7 @@ import maison.jeux.territoires.Territoires
 import maison.socle.Role
 
 /** Guerre de Territoires : la carte et les combats sur l'écran central, les ordres secrets sur les téléphones. */
-object TerritoiresApp : JeuApp<PartieTerritoires>(Territoires, "Guerre de Territoires", "Ordres secrets, combats simultanés", R.drawable.ic_territoires) {
+object TerritoiresApp : JeuApp<PartieTerritoires>(Territoires, "Guerre de Territoires", "Ordres secrets, combats simultanés", R.drawable.ic_territoires, R.drawable.logo_territoires) {
     override val nomCourt = "Territoires"
     override val invitation = "Jouer à la Guerre de Territoires"
     override val perte = "La carte et les troupes seront effacées. Les joueurs restent inscrits."

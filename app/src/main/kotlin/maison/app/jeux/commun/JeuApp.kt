@@ -62,7 +62,7 @@ val LocalModulesActifs = compositionLocalOf<Set<String>?> { null }
  * Un jeu dans l'application. La liste des parties, le salon et les actions communes sont ici ; chaque jeu apporte ses deux écrans :
  * `EcranCentral` (HostScreen, sans aucun secret) et `EcranTelephone` (PlayerScreen).
  */
-abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sousTitre: String, @DrawableRes override val icone: Int) : ModuleApp {
+abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sousTitre: String, @DrawableRes override val icone: Int, @DrawableRes override val logo: Int) : ModuleApp {
     override val module = Module(jeu.type, nom, Onglet.LOISIRS, jeu.types)
     override val pleinEcran = true
     protected abstract val invitation: String

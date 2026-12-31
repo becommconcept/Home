@@ -26,7 +26,7 @@ import maison.jeux.bombe.PhaseBombe
 import maison.socle.Role
 
 /** Qui a posé la Bombe ? Le plan et les indices sur l'écran central, les actions secrètes et le vote sur les téléphones. */
-object BombeApp : JeuApp<PartieBombe>(Bombe, "Qui a posé la Bombe ?", "Déduction et bluff, de 2 à 6 joueurs", R.drawable.ic_bombe) {
+object BombeApp : JeuApp<PartieBombe>(Bombe, "Qui a posé la Bombe ?", "Déduction et bluff, de 2 à 6 joueurs", R.drawable.ic_bombe, R.drawable.logo_bombe) {
     override val nomCourt = "Bombe"
     override val invitation = "Jouer à Qui a posé la Bombe ?"
     override val perte = "Les engins, les indices et les points seront effacés. Les joueurs restent inscrits."

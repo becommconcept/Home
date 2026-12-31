@@ -70,6 +70,8 @@ val LocalInterieure = compositionLocalOf { Interieure() }
 interface ModuleApp {
     val module: Module
     @get:DrawableRes val icone: Int
+    /** Dessin en couleur, à afficher sans teinte, pour les modules qui en ont un : les jeux. */
+    @get:DrawableRes val logo: Int? get() = null
     /** Nom sous une petite icône. */
     val nomCourt: String get() = module.nom.substringBefore(" ")
     /** Le module occupe tout l'écran, sans l'en-tête ni la barre d'onglets. */

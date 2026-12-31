@@ -28,7 +28,7 @@ import maison.regles.Superposition
 import maison.socle.Role
 
 /** Bataille navale « Mer commune » : le plateau sur l'écran central, le poste de tir sur un téléphone. */
-object NavalApp : JeuApp<PartieNavale>(Naval, "Bataille navale", "Mer commune, de 2 à 6 joueurs", R.drawable.ic_naval) {
+object NavalApp : JeuApp<PartieNavale>(Naval, "Bataille navale", "Mer commune, de 2 à 6 joueurs", R.drawable.ic_naval, R.drawable.logo_naval) {
     override val invitation = "Jouer à la bataille navale"
 
     override fun etat(x: Contexte, p: PartieNavale) = when (p.phase) {

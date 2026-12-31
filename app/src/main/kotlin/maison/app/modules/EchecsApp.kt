@@ -70,6 +70,7 @@ import maison.socle.Role
 object EchecsApp : ModuleApp {
     override val module = Module("echecs", "Échecs", Onglet.LOISIRS, setOf(Echecs.TYPE))
     override val icone = R.drawable.ic_echecs
+    override val logo = R.drawable.logo_echecs
 
     private fun enCours(x: Contexte) = Echecs.parties(x.docs).filter { it.fin == null && (x.role == Role.CENTRAL || x.moi in listOf(it.blancs, it.noirs)) }
     override fun accueil(x: Contexte) = enCours(x).isNotEmpty()
