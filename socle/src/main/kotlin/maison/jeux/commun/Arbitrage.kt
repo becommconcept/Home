@@ -35,7 +35,10 @@ abstract class Arbitrage<P : Seance>(protected val jeu: Jeu<P>) : Arbitre {
         n.ecrire(jeu.prive, Jeu.clePrivee(partie, joueur), ENTRE to listOf(joueur), Jeu.CONTENU to contenu)
     }
 
-    protected fun effacer(n: Noeud, id: String) {
+    /** `qui` : personne qui supprime la partie, nul pour l'écran central, qui ne sait pas qui le touche. */
+    protected fun effacer(n: Noeud, p: P, qui: String?, quand: Long) {
+        if (qui != null && p.entamee) Scores.supprimee(n, jeu.type, p, qui, quand)
+        val id = p.id
         n.docs.value.deType(jeu.prive).filter { it.id.startsWith("$id.") }.forEach { n.supprimer(jeu.prive, it.id) }
         n.supprimer(jeu.secret, id)
         n.supprimer(jeu.type, id)
@@ -62,7 +65,7 @@ class ArbitreSalle<P : SeanceEnSalle, C, A, V>(
         if ((d is Demande.Lancer || d is Demande.Recommencer) && jeu.jumelle(n.docs.value, p) != null) return
         // Une action impossible est sans effet : les écrans ne la proposent pas.
         val suite = try { appliquer(p, d, qui) } catch (_: RegleJeu) { return }
-        if (suite == null) effacer(n, p.id) else if (suite != p) publier(n, p, suite)
+        if (suite == null) effacer(n, p, qui, horloge()) else if (suite != p) publier(n, p, suite)
     }
 
     /** Rend la partie inchangée pour une demande tardive ou non permise, nul pour la supprimer. */

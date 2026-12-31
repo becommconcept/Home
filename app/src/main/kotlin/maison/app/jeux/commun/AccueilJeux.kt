@@ -60,9 +60,10 @@ import maison.jeux.commun.Scores
 interface JeuMontre { fun enCours(x: Contexte): List<PartieMontree> }
 
 /** `page` : ce qu'il faut ouvrir pour y jouer. `supprimer` est nul pour qui n'en a pas le droit. */
-class PartieMontree(val page: String, val quand: Long, val etat: String, val joueurs: List<String>, val aMoi: Boolean, val supprimer: (() -> Unit)?)
+class PartieMontree(val page: String, val quand: Long, val etat: String, val joueurs: List<String>, val aMoi: Boolean, val perdue: Boolean, val supprimer: (() -> Unit)?)
 
-const val AVERTIR_SUPPRESSION = "Elle disparaîtra de tous les appareils et ne comptera pas dans les scores."
+/** `perdue` : la suppression compte comme une défaite pour cette personne. */
+fun avertirSuppression(perdue: Boolean) = "Elle disparaîtra de tous les appareils" + if (perdue) ", et ce sera une défaite pour vous." else ". Les scores ne changeront pas."
 
 /** Page « Jeux » : les jeux en icônes, les parties à finir et le tableau des scores de la semaine. */
 @Composable
@@ -103,7 +104,7 @@ private fun LigneEnCours(x: Contexte, j: ModuleApp, p: PartieMontree, ouvrir: ()
             if (p.supprimer != null) BoutonRond(R.drawable.ic_corbeille, "Supprimer la partie de ${j.nomCourt}") { supprimer = true }
         }
     }
-    if (supprimer) Confirmer("Supprimer la partie ?", AVERTIR_SUPPRESSION, "Supprimer", { supprimer = false }) { p.supprimer?.invoke() }
+    if (supprimer) Confirmer("Supprimer la partie ?", avertirSuppression(p.perdue), "Supprimer", { supprimer = false }) { p.supprimer?.invoke() }
 }
 
 /** Points de chacun, du lundi au dimanche, avec les semaines passées. */

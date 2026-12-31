@@ -53,7 +53,7 @@ L'auteur vient de la liaison, jamais du message. Une demande interdite, impossib
 | `Creer`, `Rejoindre` | tout téléphone ; `Creer` aussi à l'écran central |
 | `Regler`, `Passer` | créateur, écran central |
 | `Supprimer` | créateur, écran central ; tout joueur une fois la partie lancée |
-| `Lancer` | créateur, écran central ; tout joueur inscrit si la partie a été ouverte sur l'écran central |
+| `Lancer` | tout joueur inscrit, écran central |
 | `Jouer(version, coup, action)` | joueur de la partie |
 | `Recommencer(version)` | créateur, écran central ; tout joueur une fois la partie finie |
 | `Quitter(version, qui)` | soi-même ; créateur et écran central pour un autre |
@@ -69,7 +69,7 @@ La règle vaut pour chaque jeu, échecs compris, et pour un même groupe de joue
 
 ## Tableau des scores
 
-Victoire 3 points, nul ou égalité en tête 1 point, défaite 0, tous jeux confondus, du lundi au dimanche. `ArbitreScores` note chaque résultat sur l'écran central quand la partie finit (type `score`, un seul par partie et par version). Un résultat reste quand sa partie est supprimée ou recommencée. Quitter une partie en cours compte comme une défaite, la supprimer ne compte pas. Une partie contre un joueur sans nom n'est pas comptée, ni celles finies avant l'arrivée du tableau.
+Victoire 3 points, nul ou égalité en tête 1 point, défaite 0, tous jeux confondus, du lundi au dimanche. `ArbitreScores` note chaque résultat sur l'écran central quand la partie finit (type `score`, un seul par partie et par version). Un résultat reste quand sa partie est supprimée ou recommencée. Quitter ou supprimer une partie en cours est une défaite : à deux, l'autre gagne ; à plus, une suppression ne compte pas pour les autres. Ne comptent pas : une partie supprimée sur l'écran central, qui ne sait pas qui le touche, une bataille navale encore au placement, et une partie d'échecs où chacun n'a pas encore joué. Une partie contre un joueur sans nom n'est pas comptée, ni celles finies avant l'arrivée du tableau.
 
 ## Guerre de Territoires
 
@@ -115,7 +115,7 @@ Automatiques : `TerritoiresTest`, `BombeTest` (règles), `JeuxPartageTest` (vrai
 - [ ] Avec les mêmes joueurs, une seconde partie du même jeu ne peut pas être lancée.
 - [ ] Deux parties du même jeu avec des groupes différents : aucun ordre ne passe de l'une à l'autre.
 - [ ] Rejoindre à 2 puis à 6 joueurs ; un septième est refusé.
-- [ ] Partie créée sur un téléphone : son créateur la lance de là. Partie créée sur l'écran central : un inscrit la lance de son téléphone.
+- [ ] Partie créée sur un téléphone ou sur l'écran central : tout inscrit la lance de son téléphone.
 - [ ] La partie lancée s'ouvre sur l'écran central ; une seule notification par invitation et par tour.
 
 **Recommencer et supprimer**

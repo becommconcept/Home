@@ -85,8 +85,23 @@ class ScoresTest {
         c.modifier(Modif("x", "profil", "1", supprime = true)); assertEquals(listOf("2"), table().map { it[1] })
     }
 
-    @Test fun `une partie supprimee en cours ou contre un inconnu ne compte pas`() {
-        profils(2); val b = lancer(Bombe, "1", "2"); Bombe.supprimer(poste("2"), Bombe.p(b)!!); assertNull(Bombe.p(b))
+    @Test fun `supprimer une partie en cours est une defaite`() {
+        profils(3)
+        // À deux, l'autre gagne, dans les quatre jeux.
+        listOf(Naval, Territoires, Bombe).forEach { j -> @Suppress("UNCHECKED_CAST") val jeu = j as Jeu<Seance>; val id = lancer(jeu, "1", "2"); jeu.supprimer(poste("2"), jeu.p(id)!!); assertNull(jeu.p(id)) }
+        val e = echecs("1", "2"); "e2e4 e7e5".split(' ').forEach { Echecs.jouer(c, e, Coup.lire(it)!!, 1) }; Echecs.supprimer(c, Echecs.enCours(c.docs.value, "1", "2")!!, "2"); assertNull(Echecs.enCours(c.docs.value, "1", "2"))
+        assertEquals(listOf(listOf(1, "1", 12, 4, 0, 0), listOf(2, "2", 0, 0, 0, 4)), table())
+        // À trois, seul celui qui supprime perd.
+        val t = lancer(Bombe, "1", "2", "3"); Bombe.supprimer(poste("3"), Bombe.p(t)!!)
+        assertEquals(listOf(listOf(1, "1", 12, 4, 0, 0), listOf(2, "2", 0, 0, 0, 4), listOf(2, "3", 0, 0, 0, 1)), table())
+        // Une partie finie garde son résultat, que l'un ou l'autre la supprime.
+        val f = lancer(Bombe, "1", "2"); Bombe.quitter(poste("1"), Bombe.p(f)!!); val avant = table(); Bombe.supprimer(poste("2"), Bombe.p(f)!!); assertNull(Bombe.p(f)); assertEquals(avant, table())
+    }
+
+    @Test fun `une partie pas commencee, supprimee par l ecran central ou contre un inconnu ne compte pas`() {
+        profils(2); val b = lancer(Bombe, "1", "2"); Bombe.supprimer(c, Bombe.p(b)!!); assertNull(Bombe.p(b)); val s = salon(Bombe, "1", "2"); Bombe.supprimer(poste("1"), Bombe.p(s)!!)
+        val v = salon(Naval, "1", "2"); Naval.lancer(poste("2"), Naval.p(v)!!); assertEquals(Etape.EN_COURS, Naval.p(v)!!.etape); Naval.supprimer(poste("2"), Naval.p(v)!!); assertNull(Naval.p(v))
+        echecs("1", "2"); Echecs.supprimer(c, Echecs.enCours(c.docs.value, "1", "2")!!, "2")
         Echecs.abandonner(c, echecs("1", ""), blancs = false); Echecs.abandonner(c, echecs("1", "1"), blancs = false); Echecs.effacer(c, echecs("1", "2"))
         assertTrue(c.docs.value.deType(Scores.TYPE).isEmpty())
     }

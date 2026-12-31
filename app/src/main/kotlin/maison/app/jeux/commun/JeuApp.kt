@@ -91,7 +91,7 @@ abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sou
 
     override fun enCours(x: Contexte) = vives(x).map { p ->
         val moi = if (x.role == Role.CENTRAL) null else x.moi
-        PartieMontree("${module.id}/${p.id}", p.quand, etat(x, p), p.inscrits, moi != null && appel(x, p, moi) != null, if (p.peutSupprimer(moi)) ({ jeu.supprimer(x.noeud, p) }) else null)
+        PartieMontree("${module.id}/${p.id}", p.quand, etat(x, p), p.inscrits, moi != null && appel(x, p, moi) != null, moi != null && p.entamee, if (p.peutSupprimer(moi)) ({ jeu.supprimer(x.noeud, p) }) else null)
     }
 
     @Composable override fun Ecran(x: Contexte) = PageJeux(x, this)
@@ -113,7 +113,7 @@ abstract class JeuApp<P : Seance>(val jeu: Jeu<P>, nom: String, internal val sou
         if (p.peutRecommencer(moi) && jeu.jumelle(x.docs, p) == null) add(ActionPartie("Recommencer", perte.takeIf { !finie }) { jeu.recommencer(n, p) })
         if (dirige && !finie) p.presents.filter { it != moi }.forEach { j -> add(ActionPartie("Retirer ${x.nom(j)}", depart(p, false)) { jeu.quitter(n, p, j) }) }
         if (p.joue(moi) && !finie) add(ActionPartie("Quitter la partie", depart(p, true)) { jeu.quitter(n, p) })
-        if (p.peutSupprimer(moi)) add(ActionPartie("Supprimer la partie", "La partie ${p.code} disparaîtra de tous les appareils.") { jeu.supprimer(n, p) })
+        if (p.peutSupprimer(moi)) add(ActionPartie("Supprimer la partie", avertirSuppression(moi != null && p.entamee)) { jeu.supprimer(n, p) })
     }
 }
 

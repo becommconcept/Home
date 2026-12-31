@@ -213,6 +213,13 @@ object Echecs {
     fun proposerNulle(n: Noeud, id: String, blancs: Boolean) = n.ecrire(TYPE, id, "nulle" to if (blancs) "blancs" else "noirs")
     fun repondreNulle(n: Noeud, id: String, oui: Boolean) = n.ecrire(TYPE, id, "nulle" to null, "accord" to if (oui) true else null)
     fun effacer(n: Noeud, id: String) = n.supprimer(TYPE, id)
+    /** Vrai une fois que chacun a joué : avant, refuser une partie proposée ne coûte rien. */
+    fun entamee(p: Partie) = p.fin == null && p.coups.size >= 2
+    /** Suppression par une personne, nulle sur l'écran central. Entamée, la partie est d'abord abandonnée : c'est une défaite pour qui la supprime. */
+    fun supprimer(n: Noeud, p: Partie, qui: String?) {
+        if (qui != null && entamee(p) && qui in listOf(p.blancs, p.noirs)) abandonner(n, p.doc.id, blancs = p.blancs == qui)
+        effacer(n, p.doc.id)
+    }
 
     /** Parties où c'est à cette personne de jouer. */
     fun aJouer(docs: Map<Cle, Doc>, moi: String) = parties(docs).filter { it.fin == null && it.trait == moi && it.blancs != it.noirs }

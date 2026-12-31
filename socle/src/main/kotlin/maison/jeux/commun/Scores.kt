@@ -29,6 +29,19 @@ object Scores {
 
     fun lundi(jour: LocalDate): LocalDate = jour.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
+    /**
+     * Partie supprimée avant la fin : une défaite pour qui la supprime, comme s'il la quittait, et pour ceux déjà partis.
+     * À deux, l'autre gagne. À plus, les autres n'ont pas pu finir : la partie ne compte pas pour eux.
+     */
+    internal fun supprimee(n: Noeud, jeu: String, p: Seance, qui: String, quand: Long) {
+        val autre = (p.presents - qui).singleOrNull()
+        ecrire(n, "$jeu.${p.id}.${p.version}", jeu, quand, (p.partis + qui + listOfNotNull(autre)).toList(), autre, emptyList())
+    }
+
+    internal fun ecrire(n: Noeud, id: String, jeu: String, quand: Long, joueurs: List<String>, vainqueur: String?, nuls: List<String>) {
+        n.ecrire(TYPE, id, "jeu" to jeu, "quand" to quand, "joueurs" to joueurs, "vainqueur" to vainqueur, "nuls" to nuls)
+    }
+
     /** Tableau de la semaine qui commence ce lundi. Seules les personnes de la maison qui ont fini une partie y figurent. */
     fun semaine(docs: Map<Cle, Doc>, lundi: LocalDate, zone: ZoneId): List<LigneScore> {
         val fin = lundi.plusWeeks(1)
@@ -69,6 +82,6 @@ class ArbitreScores(private val jeux: List<Jeu<*>>, private val horloge: () -> L
     private fun noter(n: Noeud, jeu: String, partie: String, joueurs: List<String>, vainqueur: String?, nuls: List<String>) {
         val id = "$jeu.$partie"
         if (joueurs.filter { it.isNotEmpty() }.distinct().size < 2 || Cle(Scores.TYPE, id) in n.docs.value) return
-        n.ecrire(Scores.TYPE, id, "jeu" to jeu, "quand" to horloge(), "joueurs" to joueurs, "vainqueur" to vainqueur, "nuls" to if (vainqueur == null) nuls else emptyList<String>())
+        Scores.ecrire(n, id, jeu, horloge(), joueurs, vainqueur, if (vainqueur == null) nuls else emptyList())
     }
 }

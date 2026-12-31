@@ -93,6 +93,8 @@ data class PartieNavale(
     override val gagnants: List<String> = emptyList(),
 ) : Seance {
     override val etape get() = when (phase) { PhaseNavale.SALON -> Etape.SALON; PhaseNavale.FINIE -> Etape.FINIE; else -> Etape.EN_COURS }
+    /** Comme pour un départ, le placement des flottes ne compte pas encore. */
+    override val entamee get() = phase == PhaseNavale.COMBAT
     override val inscrits get() = joueurs.map { it.id }
     override val partis get() = joueurs.filter { it.parti }.map { it.id }.toSet()
     override val echeance get() = finPrevue?.takeIf { phase == PhaseNavale.COMBAT }

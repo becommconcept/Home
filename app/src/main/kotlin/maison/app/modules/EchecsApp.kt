@@ -49,7 +49,7 @@ import maison.app.Corps
 import maison.app.Espace
 import maison.app.LocalInterieure
 import maison.app.ModuleApp
-import maison.app.jeux.commun.AVERTIR_SUPPRESSION
+import maison.app.jeux.commun.avertirSuppression
 import maison.app.jeux.commun.JeuMontre
 import maison.app.jeux.commun.PartieMontree
 import maison.app.Note
@@ -94,7 +94,7 @@ object EchecsApp : ModuleApp, JeuMontre {
     }
 
     override fun enCours(x: Contexte) = actives(x).map { p ->
-        PartieMontree("${module.id}/${p.doc.id}", p.doc.nombre("quand"), tour(x, p), listOf(p.blancs, p.noirs).filter { it.isNotEmpty() }, x.moi != null && p.trait == x.moi) { Echecs.effacer(x.noeud, p.doc.id) }
+        PartieMontree("${module.id}/${p.doc.id}", p.doc.nombre("quand"), tour(x, p), listOf(p.blancs, p.noirs).filter { it.isNotEmpty() }, x.moi != null && p.trait == x.moi, x.moi != null && Echecs.entamee(p)) { Echecs.supprimer(x.noeud, p, x.moi) }
     }
 
     @Composable
@@ -240,7 +240,7 @@ object EchecsApp : ModuleApp, JeuMontre {
                 }
             })
         }
-        if (suppression) Confirmer("Supprimer la partie ?", AVERTIR_SUPPRESSION, "Supprimer", { suppression = false }) { Echecs.effacer(x.noeud, p.doc.id); fermer() }
+        if (suppression) Confirmer("Supprimer la partie ?", avertirSuppression(!central && Echecs.entamee(p)), "Supprimer", { suppression = false }) { Echecs.supprimer(x.noeud, p, if (central) null else x.moi); fermer() }
         if (abandon) {
             val camp = blanc ?: p.position.auxBlancs
             Confirmer("Abandonner la partie ?", "La victoire ira à l’adversaire.", "Abandonner", { abandon = false }) { Echecs.abandonner(x.noeud, p.doc.id, camp) }

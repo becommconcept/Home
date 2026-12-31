@@ -95,9 +95,14 @@ class EcransNouveauxJeuxTest : Ecrans() {
         afficher(Role.TELEPHONE, depart = "${j.module.id}/$id")
         if (parCentral) { regle.onNodeWithText("Rejoindre").performClick(); regle.waitForIdle() }
         regle.onNodeWithText("En attente d’un autre joueur").assertExists(); j.jeu.rejoindre(poste("2"), p()); regle.waitForIdle()
-        // Le second ne lance que si la partie n'a pas de créateur.
-        assertEquals(parCentral, p().peutLancer("2")); assertFalse(p().peutLancer("3"))
+        // Tout inscrit peut lancer, une personne qui n'a pas rejoint la partie non.
+        assertTrue(p().peutLancer("2")); assertFalse(p().peutLancer("3"))
         regle.onNodeWithText("Lancer la partie").performClick(); regle.waitForIdle(); assertEquals(Etape.EN_COURS, p().etape)
+    }
+    /** Une partie proposée par un autre se lance aussi de ce téléphone. */
+    @Test fun lancerSansEtreCreateur() {
+        exemple(); val id = Bombe.creer(poste("2")); afficher(Role.TELEPHONE, depart = "bombe/$id"); regle.onNodeWithText("Rejoindre").performClick(); regle.waitForIdle()
+        regle.onNodeWithText("Lancer la partie").performClick(); regle.waitForIdle(); assertEquals(Etape.EN_COURS, b().etape)
     }
     @Test fun lancerNaval() = lanceDuTelephone(NavalApp, false)
     @Test fun lancerNavalCentral() = lanceDuTelephone(NavalApp, true)

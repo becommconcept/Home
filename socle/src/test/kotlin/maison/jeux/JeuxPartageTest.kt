@@ -20,6 +20,7 @@ import maison.jeux.commun.ArbitreSalle
 import maison.jeux.commun.Demande
 import maison.jeux.commun.Etape
 import maison.jeux.commun.Jeu
+import maison.jeux.commun.Scores
 import maison.jeux.commun.Seance
 import maison.jeux.territoires.ActionTerritoires
 import maison.jeux.territoires.PhaseTerritoires
@@ -68,7 +69,7 @@ class JeuxPartageTest {
         val c = central(); val a = telephone(c, "1"); val b = telephone(c, "2"); val t = telephone(c, "3")
         val bombe = lancer(Bombe, c, a, b); val terre = lancer(Territoires, c, a, b)
         a.agir(bombe, Geste.BOMBE, 4); val mien = Territoires.chez(a, terre)!!.siens("1")[0]; a.valider(terre, PlanTerritoires(mapOf(mien to 3)))
-        attendre("prêts") { listOf(a, b, t).all { "1" in Bombe.chez(it, bombe)!!.prets && "1" in Territoires.chez(it, terre)!!.prets } }; recus(a, b)
+        attendre("prêts") { listOf(a, b, t).all { Bombe.chez(it, bombe)?.prets?.contains("1") == true && Territoires.chez(it, terre)?.prets?.contains("1") == true } }; recus(a, b)
         assertEquals(Choix(Geste.BOMBE, 4), Bombe.vue(a.docs.value, Bombe.chez(a, bombe)!!, "1")!!.choix); assertEquals(mapOf(mien to 3), Territoires.vue(a.docs.value, Territoires.chez(a, terre)!!, "1")!!.plan!!.renforts)
         b.agir(bombe, Geste.OBSERVER); attendre("résolue") { Bombe.chez(b, bombe)!!.phase == PhaseBombe.RESOLUTION && Bombe.chez(t, bombe)!!.phase == PhaseBombe.RESOLUTION }
         attendre("l'auteur suit son engin") { Bombe.vue(a.docs.value, Bombe.chez(a, bombe)!!, "1")!!.engins.singleOrNull()?.zone == 4 }
@@ -101,7 +102,7 @@ class JeuxPartageTest {
         val neuve = Bombe.chez(a, b1)!!; assertTrue(neuve.prets.isEmpty() && neuve.manche == 1 && neuve.finTour == null); assertEquals(listOf("1", "2"), neuve.inscrits)
         attendre("privé purgé") { Bombe.vue(a.docs.value, neuve, "1")?.let { it.choix == null && it.engins.isEmpty() && it.carnet.isEmpty() } == true }; assertEquals(2, Bombe.chez(c, b2)!!.version)
         Bombe.supprimer(a, neuve); attendre("supprimée") { Bombe.chez(a, b1) == null && Bombe.chez(b, b1) == null }
-        assertNotNull(Bombe.chez(b, b2)); assertNotNull(Territoires.chez(b, t1)); assertNotNull(Naval.chez(b, n1)); assertTrue(c.docs.value.values.filter { b1 in it.id }.all { it.supprime && it.champs.isEmpty() })
+        assertNotNull(Bombe.chez(b, b2)); assertNotNull(Territoires.chez(b, t1)); assertNotNull(Naval.chez(b, n1)); assertTrue(c.docs.value.values.filter { b1 in it.id && it.type != Scores.TYPE }.all { it.supprime && it.champs.isEmpty() })
         // Une demande tardive ne fait pas renaître la partie.
         Bombe.demander(b, Demande.Creer(b1, maison.socle.json.encodeToJsonElement(ConfigBombe.serializer(), ConfigBombe()))); Bombe.rejoindre(b, neuve); recus(b); assertNull(Bombe.chez(c, b1))
     }

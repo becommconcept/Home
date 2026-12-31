@@ -33,8 +33,10 @@ interface Seance {
     fun joue(qui: String?) = qui != null && qui in inscrits && qui !in partis
     /** Peut lancer, régler, passer un tour ou supprimer. `null` : écran central. */
     fun dirige(qui: String?) = qui == null || qui == createur
-    /** Une partie ouverte sur l'écran central n'a pas de créateur connu : tout inscrit peut la lancer depuis son téléphone. */
-    fun peutLancer(qui: String?) = dirige(qui) || createur == null && joue(qui)
+    /** Tout inscrit peut lancer la partie depuis son téléphone, sans attendre son créateur. */
+    fun peutLancer(qui: String?) = dirige(qui) || joue(qui)
+    /** On a vraiment commencé à jouer : supprimer la partie compte alors comme une défaite pour qui la supprime. */
+    val entamee get() = etape == Etape.EN_COURS
     /** Une fois la partie lancée, chacun de ses joueurs peut la supprimer : sinon, l'absence du créateur empêcherait d'en ouvrir une autre. */
     fun peutSupprimer(qui: String?) = dirige(qui) || etape == Etape.EN_COURS && joue(qui) || etape == Etape.FINIE && qui in inscrits
     fun peutRecommencer(qui: String?) = when (etape) {

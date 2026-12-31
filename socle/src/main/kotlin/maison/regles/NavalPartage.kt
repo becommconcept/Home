@@ -89,7 +89,7 @@ class ArbitreNaval(private val hasard: Random = Random.Default, private val horl
         if ((o is OrdreNaval.Lancer || o is OrdreNaval.Recommencer) && jeu.jumelle(n.docs.value, p) != null) return
         try {
             val suite = appliquer(p, o, qui, central)
-            if (suite == null) effacer(n, p.id) else if (suite != p) publier(n, p, suite)
+            if (suite == null) effacer(n, p, qui, horloge()) else if (suite != p) publier(n, p, suite)
         } catch (e: RegleNavale) {
             // Seul le joueur apprend le refus, et jamais qui occupe déjà la case.
             if (o is OrdreNaval.Placer && qui != null && p.joueur(qui) != null) {

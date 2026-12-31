@@ -56,9 +56,9 @@ class EcransJeuxTest : Ecrans() {
     @Test fun telPageJeux() {
         val b = soiree(); afficher(Role.TELEPHONE, depart = PAGE_JEUX, seul = false); photo("jeux-tel-page")
         listOf("Bataille", "Territoires", "Bombe", "Échecs").forEach { regle.onNodeWithText(it).assertExists() }
-        // Partie créée par un autre joueur : elle se supprime quand même, après confirmation, sans toucher aux scores.
-        regle.onNodeWithContentDescription("Supprimer la partie de Bombe").performScrollTo().performClick(); photo("jeux-tel-supprimer"); regle.onNodeWithText("Supprimer").performClick(); regle.waitForIdle(); assertNull(Bombe.partie(central.docs.value, b))
-        regle.onNodeWithText("6 pts").performScrollTo().assertExists(); photo("jeux-tel-scores"); regle.onNodeWithContentDescription("Semaine précédente").performClick(); regle.waitForIdle(); regle.onNodeWithText("3 pts").assertExists(); regle.onNodeWithText("0 pt").assertExists()
+        // Partie créée par un autre joueur : elle se supprime quand même, après confirmation, et cela compte comme une défaite.
+        regle.onNodeWithContentDescription("Supprimer la partie de Bombe").performScrollTo().performClick(); photo("jeux-tel-supprimer"); regle.onNodeWithText("ce sera une défaite pour vous", substring = true).assertExists(); regle.onNodeWithText("Supprimer").performClick(); regle.waitForIdle(); assertNull(Bombe.partie(central.docs.value, b))
+        assertEquals("2", central.docs.value.values.single { it.type == "score" && b in it.id }.texte("vainqueur")); regle.onNodeWithText("6 pts").performScrollTo().assertExists(); photo("jeux-tel-scores"); regle.onNodeWithContentDescription("Semaine précédente").performClick(); regle.waitForIdle(); regle.onNodeWithText("3 pts").assertExists(); regle.onNodeWithText("0 pt").assertExists()
         // Une partie d'échecs s'ouvre directement, et le retour ramène à la page des jeux.
         regle.onNodeWithText("À vous de jouer").performScrollTo().performClick(); regle.waitForIdle(); toucher("e7 pion noir"); toucher("e5"); assertEquals(2, partie().coups.size)
         repeat(2) { regle.onNodeWithContentDescription("Retour").performClick(); regle.waitForIdle() }; regle.onNodeWithText("Tableau des scores").assertExists()
