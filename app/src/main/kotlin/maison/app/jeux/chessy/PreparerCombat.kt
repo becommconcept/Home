@@ -1,0 +1,110 @@
+package maison.app.jeux.chessy
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role as Fonction
+import androidx.compose.ui.unit.dp
+import maison.app.Bouton
+import maison.app.Contexte
+import maison.app.Corps
+import maison.app.LocalInterieure
+import maison.app.Note
+import maison.app.Texte
+import maison.app.Titre
+import maison.app.jeux.commun.BarreJeu
+import maison.app.jeux.commun.Choix
+import maison.app.jeux.commun.Mer
+import maison.app.t
+import maison.jeux.chessy.Action
+import maison.jeux.chessy.Affrontement
+import maison.jeux.chessy.Allie
+import maison.jeux.chessy.Chessy
+import maison.jeux.chessy.Defense
+import maison.jeux.chessy.Duel
+import maison.jeux.chessy.Foyer
+import maison.jeux.chessy.Heros
+import maison.jeux.chessy.OrdreChessy
+import maison.jeux.chessy.RoleChessy
+import maison.jeux.chessy.StatChessy
+import maison.jeux.chessy.competence
+
+private val PRESENTATION = mapOf(
+    RoleChessy.TANK to "Attire les coups et encaisse. Le plus simple pour débuter.", RoleChessy.EPEISTE to "Fait saigner et touche deux ennemis.",
+    RoleChessy.TIREUR to "Rapide et précis, mais fragile.", RoleChessy.SOIGNEUR to "Se soigne, protège l’équipe et tient longtemps.",
+)
+
+/** Premier héros, ou changement d'arme : les stats et l'équipement restent. */
+@Composable
+internal fun ColumnScope.ChoixRole(x: Contexte, h: Heros?, jour: Long) {
+    var choisi by rememberSaveable { mutableStateOf(h?.role ?: RoleChessy.EPEISTE) }; val page = LocalInterieure.current
+    BarreJeu("Chessy Zombies", if (h == null) "Choisissez votre héros" else "Changer de rôle")
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+        AvisChessy(x)
+        Image(painterResource(image(choisi)), choisi.nom, Modifier.size(260.dp))
+        Titre(choisi.nom); Corps(PRESENTATION.getValue(choisi))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { RoleChessy.entries.forEach { r -> Portrait(r, r.nom, r == choisi, Modifier.weight(1f)) { choisi = r } } }
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { listOf(Action.SIGNATURE, Action.AVANCEE, Action.ULTIME).mapNotNull { competence(choisi, it) }.forEach { c -> Note("${c.nom}${if (c.niveau > 0) " (niveau ${c.niveau})" else ""} : ${c.effet}") } }
+    }
+    Bouton(if (h == null) "Commencer" else if (h.role == choisi) "C’est déjà votre rôle" else "Prendre ce rôle", Modifier.fillMaxWidth().padding(14.dp, 10.dp), fort = true, actif = h?.role != choisi) {
+        Chessy.demander(x.noeud, OrdreChessy.Choisir(h?.version ?: 0, jour, choisi)); if (h != null) page.retour()
+    }
+}
+
+@Composable
+internal fun Portrait(r: RoleChessy, nom: String, choisi: Boolean, modifier: Modifier, clic: () -> Unit) = Column(
+    modifier.clip(RoundedCornerShape(14.dp)).background(if (choisi) Mer.CYAN else Mer.COULEURS.carte).selectable(choisi, role = Fonction.RadioButton, onClick = clic).padding(4.dp, 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+) { Image(painterResource(image(r)), null, Modifier.size(62.dp)); Texte(nom, t(24, 13), graisse = 700, couleur = if (choisi) Mer.FOND else Mer.COULEURS.encre, lignes = 1) }
+
+@Composable
+private fun Fenetre(titre: String, action: String, fermer: () -> Unit, faire: () -> Unit, contenu: @Composable ColumnScope.() -> Unit) = AlertDialog(
+    fermer, confirmButton = { Bouton(action, fort = true, clic = faire) }, dismissButton = { Bouton("Annuler", clic = fermer) }, title = { Titre(titre) },
+    text = { Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp), content = contenu) },
+)
+
+@Composable
+internal fun PreparerDefense(x: Contexte, h: Heros, foyer: Foyer, moi: String, fermer: () -> Unit, lancer: (Affrontement) -> Unit) {
+    var equipe by rememberSaveable { mutableIntStateOf(1) }; val amis = allies(x, h, moi, equipe - 1)
+    Fenetre("Défendre la maison", "Au portail", fermer, { lancer(Chessy.defense(h, foyer, x.nom(moi), amis)) }) {
+        Corps("Zombies de niveau ${foyer.niveau}, ${Defense.parHeros(foyer.niveau)} par héros. Chaque vague est plus forte que la précédente.")
+        Choix("Équipe", listOf("Seul" to 1, "À deux" to 2, "À quatre" to 4), equipe) { equipe = it }
+        if (amis.isNotEmpty()) Note("Avec ${amis.joinToString { it.nom }}. L’application joue pour eux.")
+        Note(if (h.defenses > 0) "Vous gardez vos gains, même si vous tombez." else "Vos défenses du jour sont faites : celle-ci ne rapporte rien, sauf un record.")
+    }
+}
+
+@Composable
+internal fun PreparerDuel(x: Contexte, h: Heros, foyer: Foyer, moi: String, fermer: () -> Unit, lancer: (Affrontement) -> Unit) {
+    // Les héros du foyer d'abord. Sans eux, des mannequins d'entraînement de chaque autre rôle.
+    val adversaires = allies(x, h, moi, 3).map { it.copy(nom = it.nom.removeSuffix(" en renfort")) }
+    var rang by rememberSaveable { mutableIntStateOf(0) }; var stat by rememberSaveable { mutableStateOf(StatChessy.PV) }
+    val autre: Allie = adversaires.getOrElse(rang) { adversaires[0] }
+    Fenetre("Arène du boulodrome", "Commencer", fermer, { lancer(Chessy.duel(h, foyer, x.nom(moi), autre, stat)) }) {
+        Corps("Duel équitable : la puissance est égalisée. L’application joue pour l’autre héros.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { adversaires.forEachIndexed { i, a -> Portrait(a.role, a.nom, i == rang, Modifier.weight(1f)) { rang = i } } }
+        Choix("Stat à travailler", listOf(StatChessy.PV, h.arme, StatChessy.CRITIQUE, StatChessy.ESQUIVE, StatChessy.BLOCAGE, StatChessy.VITESSE).map { it.nom to it }, stat) { stat = it }
+        val k = Chessy.rattrapage(h, foyer)
+        Note(if (h.duels > 0) "Victoire : +${entier(Duel.xp(h.niveau, true) * k)} d’expérience. Défaite : +${entier(Duel.xp(h.niveau, false) * k)}." else "Vos duels du jour sont faits : celui-ci ne rapporte rien.")
+    }
+}

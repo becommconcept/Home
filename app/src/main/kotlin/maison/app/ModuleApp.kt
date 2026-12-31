@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import java.time.LocalDate
 import maison.app.jeux.bombe.BombeApp
+import maison.app.jeux.chessy.ChessyApp
 import maison.app.jeux.territoires.TerritoiresApp
 import maison.app.modules.ActivitesApp
 import maison.app.modules.AgendaApp
@@ -103,7 +104,7 @@ interface ModuleApp {
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(AlarmeApp, MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, MiroirApp, TableauApp, PhotosApp, NavalApp, TerritoiresApp, BombeApp, EchecsApp)
+val MODULES: List<ModuleApp> = listOf(AlarmeApp, MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, MiroirApp, TableauApp, PhotosApp, NavalApp, TerritoiresApp, BombeApp, EchecsApp, ChessyApp)
 /**
  * Sous-section d'un onglet : tous ses modules sont sur une même page.
  * `page` : identifiant d'une page propre à la rubrique, d'où chaque module s'ouvre seul. Aucun module ne doit porter ce nom.
@@ -123,7 +124,7 @@ val RUBRIQUES = listOf(
     Rubrique("Anniversaires", Onglet.AGENDA, AnniversairesApp),
     Rubrique("Tâches", Onglet.TACHES, TachesApp),
     Rubrique("Activités", Onglet.LOISIRS, ActivitesApp),
-    Rubrique("Jeux", Onglet.LOISIRS, NavalApp, TerritoiresApp, BombeApp, EchecsApp, page = PAGE_JEUX),
+    Rubrique("Jeux", Onglet.LOISIRS, NavalApp, TerritoiresApp, BombeApp, EchecsApp, ChessyApp, page = PAGE_JEUX),
     Rubrique("Musique, films", Onglet.LOISIRS, MusiqueApp, FilmsApp),
     Rubrique("Images", Onglet.LOISIRS, MiroirApp, TableauApp, PhotosApp),
 )

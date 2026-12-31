@@ -20,7 +20,7 @@ class CadresTest : Ecrans() {
 
     @Test fun rangement() {
         assertEquals(listOf(listOf("Maison"), listOf("Cuisine", "Voiture"), listOf("Famille"), listOf("Loisirs"), listOf("Jeux")), noms(MODULES, 5))
-        assertEquals(listOf(listOf("Maison", "Cuisine"), listOf("Voiture", "Famille"), listOf("Loisirs", "Jeux")), noms(MODULES, 7))
+        assertEquals(listOf(listOf("Maison", "Cuisine"), listOf("Voiture", "Famille"), listOf("Loisirs", "Jeux")), noms(MODULES, 8))
         // Un module coupé perd son icône, un cadre vide disparaît, un module sans cadre n'en crée pas.
         assertEquals(listOf(listOf("Maison")), noms(listOf(TondeuseApp, RobotsApp, AlarmeApp), 5))
         assertEquals(listOf(RobotsApp, TondeuseApp), rangees(listOf(TondeuseApp, RobotsApp), 5)[0][0].second)

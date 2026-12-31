@@ -25,6 +25,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.random.Random
 import maison.jeux.bombe.Bombe
+import maison.jeux.chessy.ArbitreChessy
 import maison.jeux.commun.ArbitreSalle
 import maison.jeux.commun.ArbitreScores
 import maison.jeux.territoires.Territoires
@@ -62,7 +63,7 @@ abstract class Ecrans {
     protected val dossier = Files.createTempDirectory("ecrans").toFile()
     protected val arbitre = ArbitreNaval(Random(5)) { 1_800_000_000_000 }
     /** Heure de l'arbitre des nouveaux jeux : la vraie, pour que les comptes à rebours affichés aient un sens. */
-    private val arbitres = listOf(arbitre, ArbitreSalle(Territoires, Random(5)), ArbitreSalle(Bombe, Random(5)), ArbitreAlarme(), ArbitreScores(listOf(Naval, Territoires, Bombe)) { heureScores })
+    private val arbitres = listOf(arbitre, ArbitreSalle(Territoires, Random(5)), ArbitreSalle(Bombe, Random(5)), ArbitreAlarme(), ArbitreChessy { samedi.toEpochDay() }, ArbitreScores(listOf(Naval, Territoires, Bombe)) { heureScores })
     protected var heureScores = System.currentTimeMillis()
     protected val central = Central(dossier, 0, arbitres = arbitres)
     protected val samedi = LocalDate.of(2026, 12, 26)

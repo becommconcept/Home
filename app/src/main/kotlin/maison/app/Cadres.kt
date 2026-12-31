@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import maison.app.jeux.bombe.BombeApp
+import maison.app.jeux.chessy.ChessyApp
 import maison.app.jeux.territoires.TerritoiresApp
 import maison.app.modules.ActivitesApp
 import maison.app.modules.AppelsApp
@@ -68,7 +69,7 @@ val CADRES = listOf(
     Cadre("Voiture", Color(0xFF4CD08A), VoitureApp, RechargeApp),
     Cadre("Famille", Color(0xFFFFD54A), AppelsApp, ActivitesApp, TachesApp, NotesApp, TableauApp),
     Cadre("Loisirs", Color(0xFFFF7EB6), MusiqueApp, PhotosApp, FilmsApp),
-    Cadre("Jeux", Color(0xFFA78BFA), EchecsApp, NavalApp, TerritoiresApp, BombeApp),
+    Cadre("Jeux", Color(0xFFA78BFA), EchecsApp, NavalApp, TerritoiresApp, BombeApp, ChessyApp),
 )
 
 /** Range les cadres dans l'ordre, plusieurs par rangée tant que leurs icônes tiennent. Un cadre sans module actif n'est pas montré. */
@@ -79,7 +80,7 @@ fun rangees(modules: List<ModuleApp>, parRang: Int): List<List<Pair<Cadre, List<
     }
 
 /** Icônes par rangée, tous cadres confondus : les six cadres tiennent en trois rangées. */
-private const val PAR_RANG = 7
+private const val PAR_RANG = 8
 
 @Composable
 fun Cadres(modules: List<ModuleApp>, ouvrir: (String) -> Unit) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(12, 5))) {

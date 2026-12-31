@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import maison.jeux.bombe.Bombe
+import maison.jeux.chessy.ArbitreChessy
 import maison.jeux.commun.ArbitreSalle
 import maison.jeux.commun.ArbitreScores
 import maison.jeux.territoires.Territoires
@@ -151,7 +152,7 @@ class Maison : Application() {
     }
 
     private fun demarrerCentral() {
-        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval(), ArbitreSalle(Territoires), ArbitreSalle(Bombe), ArbitreAlarme(), ArbitreScores(listOf(Naval, Territoires, Bombe))))
+        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval(), ArbitreSalle(Territoires), ArbitreSalle(Bombe), ArbitreAlarme(), ArbitreChessy(), ArbitreScores(listOf(Naval, Territoires, Bombe))))
         _noeud.value = n
         minuterie.suivre(n)
         chronometrer(n)

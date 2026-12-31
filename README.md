@@ -46,7 +46,7 @@ Un administrateur choisit une fois un fichier de Google Drive dans le sélecteur
 
 ## Jeux
 
-Les échecs partagent la liste des coups. La bataille navale cache les flottes : l'écran central arbitre seul la partie et ne donne à chaque téléphone que ce qu'il a le droit de voir. Guerre de Territoires et Qui a posé la Bombe ? suivent le même principe, sur un socle commun. La page « Jeux » montre les parties en cours et le tableau des scores de la semaine. Voir [jeux.md](jeux.md) et [bataille-navale.md](bataille-navale.md).
+Les échecs partagent la liste des coups. La bataille navale cache les flottes : l'écran central arbitre seul la partie et ne donne à chaque téléphone que ce qu'il a le droit de voir. Guerre de Territoires et Qui a posé la Bombe ? suivent le même principe, sur un socle commun. La page « Jeux » montre les parties en cours et le tableau des scores de la semaine. Dans Chessy Zombies, chacun fait grandir un héros sur son téléphone et l'écran central rejoue ses combats pour en valider les gains. Voir [jeux.md](jeux.md), [bataille-navale.md](bataille-navale.md) et [chessy-zombies.md](chessy-zombies.md).
 
 ## Ajouter un module
 
