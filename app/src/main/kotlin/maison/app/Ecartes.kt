@@ -57,8 +57,7 @@ class Ecartes(private val prefs: SharedPreferences? = null) {
     }
 
     /**
-     * Oublie ce qui n'est plus montré, pour qu'il compte comme nouveau s'il revient. Nul : le module n'a plus rien à montrer ; il reste caché,
-     * sans même son icône. Un pavé revenu avec du nouveau n'est plus écarté.
+     * Oublie ce qui n'est plus montré, pour qu'il compte comme nouveau s'il revient. Nul : le module n'a plus rien à montrer ; il reste caché. Un pavé revenu avec du nouveau n'est plus écarté.
      */
     fun ranger(montres: Map<String, Set<String>?>) = garder(montres.entries.fold(vus) { m, (id, l) ->
         val v = m[id]

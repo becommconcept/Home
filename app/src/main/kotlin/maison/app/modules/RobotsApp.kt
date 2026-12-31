@@ -30,6 +30,7 @@ import maison.socle.Onglet
 /** Robots de ménage. */
 object RobotsApp : ModuleApp {
     override val module = Module("robots", "Robots", Onglet.MAISON, emptySet())
+    override val nomCourt = "Aspirateur"
     override val icone = R.drawable.ic_robot
 
     /** Sur leur base et sans souci, les robots n'ont rien à dire. */

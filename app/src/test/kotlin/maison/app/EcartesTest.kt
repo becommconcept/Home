@@ -76,13 +76,13 @@ class EcartesTest : Ecrans() {
 
     @Test fun telCourses() {
         exemple(); accueil(); texte("2 articles").glisser(); partie("2 articles")
-        central.supprimer("article", "Lait"); partie("1 article"); icone("Courses", 1) // La barre « Annuler » seulement.
-        regle.mainClock.advanceTimeBy(7_000); partie("Annuler"); icone("Courses", 0); photo("tel-ecarte-disparu")
+        central.supprimer("article", "Lait"); partie("1 article"); icone("Courses", 2) // L'icône et la barre « Annuler ».
+        regle.mainClock.advanceTimeBy(7_000); partie("Annuler"); icone("Courses", 1); photo("tel-ecarte-disparu")
         central.ecrire("article", "Sel", "nom" to "Sel"); la("2 articles"); texte("2 articles").glisser(); partie("2 articles")
-        // Liste vidée : rien de neuf, donc rien non plus sur l'accueil.
-        regle.mainClock.advanceTimeBy(7_000); listOf("Œufs", "Sel").forEach { central.supprimer("article", it) }; partie("article"); icone("Courses", 0)
-        // Revenu avec du nouveau, le module retrouve son icône une fois vide.
-        central.ecrire("article", "Riz", "nom" to "Riz"); la("1 article"); central.supprimer("article", "Riz"); regle.waitForIdle(); icone("Courses", 1)
+        // Liste vidée : rien de neuf, il ne reste que l'icône.
+        regle.mainClock.advanceTimeBy(7_000); listOf("Œufs", "Sel").forEach { central.supprimer("article", it) }; partie("article"); icone("Courses", 1)
+        // Avec du nouveau, le pavé revient et l'icône reste.
+        central.ecrire("article", "Riz", "nom" to "Riz"); la("1 article"); icone("Courses", 2); central.supprimer("article", "Riz"); regle.waitForIdle(); icone("Courses", 1)
     }
 
     @Test fun telMessagesEtToucher() {

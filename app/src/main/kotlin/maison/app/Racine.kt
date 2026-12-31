@@ -308,12 +308,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
         val carteVisible = carte?.takeIf { !ecartes.cache(it.id, it.nouveautes) }
         // Les modules de la carte partent avec elle : ils ne reviennent pas en tuiles quand le moment change.
         if (carteVisible != null) key(carteVisible.id) { carteVisible.dessin(Modifier.ecartable { ecarter(carteVisible.nom, mapOf(carteVisible.id to carteVisible.nouveautes) + montres.filterKeys { it in carteVisible.modules }.mapNotNull { (id, l) -> l?.let { id to it } }) }, ouvrir); Espace(24, 12) }
-        // Un module écarté n'a plus ni tuile ni icône jusqu'à la prochaine nouveauté. Il reste dans son onglet.
-        val (pleins, vides) = modules.filter { m ->
-            m.module.id !in carteVisible?.modules.orEmpty() && !(m.ecartable(x) && ecartes.cache(m.module.id, montres[m.module.id].orEmpty()))
-        }.partition { montres[it.module.id] != null }
+        // Un pavé écarté ne revient qu'à la prochaine nouveauté ; l'icône du module, elle, ne bouge pas.
+        val pleins = modules.filter { m ->
+            montres[m.module.id] != null && m.module.id !in carteVisible?.modules.orEmpty() && !(m.ecartable(x) && ecartes.cache(m.module.id, montres[m.module.id].orEmpty()))
+        }
         if (pleins.isNotEmpty() || modules.isEmpty()) Tuiles(x, moment.ordonner(pleins).sortedByDescending { it.prioritaire(x) }, ouvrir) { m -> ecarter(m.module.nom, mapOf(m.module.id to m.nouveautes(x))) }
-        if (vides.isNotEmpty()) { if (pleins.isNotEmpty() || carteVisible != null) Espace(30, 16); Raccourcis(vides, ouvrir) }
+        if (modules.isNotEmpty()) { if (pleins.isNotEmpty() || carteVisible != null) Espace(30, 16); Cadres(modules, ouvrir) }
         Espace(24, 14)
     }
     annulable?.let { (nom, annuler) ->
@@ -321,25 +321,6 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
         Row(Modifier.fillMaxWidth().padding(horizontal = d(48, 20)).padding(top = d(12, 8)).clip(RoundedCornerShape(d(30, 16))).background(c.doux).padding(d(24, 12)), Arrangement.spacedBy(d(20, 10)), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Corps(nom, graisse = 700); Note("De retour à la prochaine nouveauté", couleur = c.encre) }
             Bouton("Annuler", fort = true) { annuler(); annulable = null }
-        }
-    }
-}
-
-/** Modules qui n'ont rien à montrer : une petite icône suffit pour les ouvrir. */
-@Composable
-private fun Raccourcis(modules: List<ModuleApp>, ouvrir: (String) -> Unit) {
-    val parRang = if (grand) 8 else 5
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(d(18, 10))) {
-        modules.chunked(parRang).forEach { rang ->
-            Row(Modifier.fillMaxWidth()) {
-                rang.forEach { m ->
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(d(24, 14))).clickable(role = RoleAcces.Button) { ouvrir(m.module.id) }.padding(vertical = d(8, 5)), Arrangement.spacedBy(d(8, 4)), Alignment.CenterHorizontally) {
-                        Box(Modifier.size(d(76, 44)).clip(CircleShape).background(c.carte.copy(alpha = .7f)), Alignment.Center) { Icone(m.icone, d(34, 20), couleur = c.discret) }
-                        Texte(m.nomCourt, t(22, 11), graisse = 600, couleur = c.discret, lignes = 1)
-                    }
-                }
-                repeat(parRang - rang.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
-            }
         }
     }
 }

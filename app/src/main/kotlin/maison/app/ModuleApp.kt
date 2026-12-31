@@ -89,12 +89,12 @@ interface ModuleApp {
     /** Résumé en une ou deux lignes pour l'accueil. */
     fun resume(x: Contexte): Pair<String, String>
     /**
-     * Vrai seulement s'il y a quelque chose à montrer maintenant. Sinon, pas de tuile sur l'accueil : une petite icône sous les tuiles.
+     * Vrai seulement s'il y a quelque chose à montrer maintenant. Sinon, pas de tuile sur l'accueil ; l'icône du module y reste, dans son cadre (`CADRES`).
      * Règle demandée pour tous les modules, d'où l'absence de réponse par défaut.
      */
     fun accueil(x: Contexte): Boolean
     /**
-     * Ce que montre la tuile, élément par élément. Écartée d'un glissement, elle disparaît de l'accueil, icône comprise, et ne revient que si un élément s'y ajoute.
+     * Ce que montre la tuile, élément par élément. Écartée d'un glissement, elle disparaît de l'accueil et ne revient que si un élément s'y ajoute.
      * Sans précision, tout changement de texte compte ; un module dont le texte change sans rien annoncer de neuf doit répondre lui-même.
      */
     fun nouveautes(x: Contexte): Set<String> = setOf(resume(x).toString())
