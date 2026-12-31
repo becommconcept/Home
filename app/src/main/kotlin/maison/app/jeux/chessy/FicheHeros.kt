@@ -105,12 +105,13 @@ internal fun ColumnScope.Fiche(x: Contexte, h: Heros, jour: Long) {
     BarreJeu("${h.role.nom}, niveau ${h.niveau}", "Record : ${pluriel(h.record, "vague")}") { Pieces(h.pieces) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
         AvisChessy(x)
-        Image(painterResource(image(h.role)), h.role.nom, Modifier.align(Alignment.CenterHorizontally).size(210.dp))
+        Image(painterResource(image(h.role, h.avatar)), h.role.nom, Modifier.align(Alignment.CenterHorizontally).size(210.dp))
         stats(h).chunked(3).forEach { rang -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { rang.forEach { CaseStat(h, c, it, Modifier.weight(1f)) } } }
         Note("Une stat monte quand on s’en sert en défense, ou quand on la travaille à l’arène.")
         Bouton("Changer de rôle", Modifier.fillMaxWidth()) { page.ouvrir(ChessyApp.ROLES) }
+        Bouton(if (h.pointsLibres > 0) "Arbre de talents, ${pluriel(h.pointsLibres, "point")} à placer" else "Arbre de talents", Modifier.fillMaxWidth(), fort = h.pointsLibres > 0) { page.ouvrir(ChessyApp.TALENTS) }
         Titre("Compétences")
-        listOf(Action.SIGNATURE, Action.AVANCEE, Action.ULTIME).mapNotNull { competence(h.role, it) }.forEach { k -> Column { Corps(k.nom + if (h.niveau < k.niveau) " (au niveau ${k.niveau})" else "", graisse = 800); Note(k.effet) } }
+        listOf(Action.SIGNATURE, Action.AVANCEE, Action.ULTIME).mapNotNull { competence(h.role, it) }.zip(listOf(true, c.sait(Action.AVANCEE), c.sait(Action.ULTIME))).forEach { (k, sue) -> Column { Corps(k.nom + if (!sue) " (à apprendre)" else "", graisse = 800); Note(k.effet) } }
         Titre("Équipement porté")
         PlaceObjet.entries.forEach { p -> h.porte[p]?.let { LigneObjet(h, it, false) } }
         Titre("Sac, ${pluriel(h.sac.size, "objet")}")
@@ -121,11 +122,11 @@ internal fun ColumnScope.Fiche(x: Contexte, h: Heros, jour: Long) {
     touche?.let { i -> h.sac.getOrNull(i)?.let { o ->
         AlertDialog({ touche = null }, confirmButton = { Bouton("Porter", fort = true) { touche = null; Chessy.demander(x.noeud, OrdreChessy.Equiper(h.version, jour, i)) } },
             dismissButton = { Bouton("Vendre ${entier(o.reprise.toDouble())} pièces") { touche = null; Chessy.demander(x.noeud, OrdreChessy.Vendre(h.version, jour, i)) } },
-            title = { Titre(o.nom(h.role)) }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Corps("${o.rarete.nom}, niveau ${o.niveau}"); Note(ecart(h, o)); Note("L’objet porté aujourd’hui ira dans votre sac.") } })
+            title = { Titre(o.nom(h.role)) }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Corps("${o.rarete.nom}, niveau ${o.niveau}"); Note(ecart(h, o)); Note("L’objet porté aujourd’hui ira dans votre sac. Pour échanger un objet, passez par le salon.") } })
     } }
 }
 
-/** Six objets, renouvelés chaque jour. Un achat est aussitôt porté. */
+/** Six objets, renouvelés chaque jour. Un achat est porté, ou gardé dans le sac pour l'échanger. */
 @Composable
 internal fun ColumnScope.Boutique(x: Contexte, h: Heros, jour: Long) {
     BarreJeu("Boutique", "Six objets, renouvelés chaque jour") { Pieces(h.pieces) }
@@ -134,9 +135,10 @@ internal fun ColumnScope.Boutique(x: Contexte, h: Heros, jour: Long) {
         if (h.boutique.all { it == null }) Vide("Vous avez tout acheté. Revenez demain.")
         h.boutique.forEachIndexed { i, o -> if (o != null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             LigneObjet(h, o, true)
-            Bouton("Acheter, ${entier(o.prix.toDouble())} pièces", Modifier.fillMaxWidth(), actif = h.pieces >= o.prix) { Chessy.demander(x.noeud, OrdreChessy.Acheter(h.version, jour, i)) }
+            Bouton("Acheter et porter, ${entier(o.prix.toDouble())} pièces", Modifier.fillMaxWidth(), actif = h.pieces >= o.prix) { Chessy.demander(x.noeud, OrdreChessy.Acheter(h.version, jour, i)) }
+            Bouton("Acheter et garder dans le sac", Modifier.fillMaxWidth(), actif = h.pieces >= o.prix && h.sac.size < Chessy.SAC) { Chessy.demander(x.noeud, OrdreChessy.Acheter(h.version, jour, i, porter = false)) }
         } }
-        Note("Un achat est aussitôt porté. L’ancien objet va dans votre sac.")
+        Note("Quand vous portez un achat, l’ancien objet va dans votre sac. Un objet du sac peut s’échanger dans le salon.")
         Espace(16, 12)
     }
 }

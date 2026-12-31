@@ -44,24 +44,36 @@ data class Heros(
     val sac: List<Objet> = emptyList(), val pieces: Int = 40,
     val jour: Long = 0, val defenses: Int = 0, val duels: Int = 0, val boutique: List<Objet?> = emptyList(),
     val record: Int = 0, val victoires: Int = 0, val malchance: Int = 0,
+    /** Garçon ou fille, choisi une fois pour toutes. Nul pour un héros créé avant ce choix. */
+    val avatar: Avatar? = null, val talents: Map<Talent, Int> = emptyMap(),
 ) {
-    /** Stat que fait monter l'arme du rôle. */
-    val arme get() = if (role == RoleChessy.SOIGNEUR) StatChessy.SOIN else StatChessy.DEGATS
+    val arme get() = role.arme
     fun rang(s: StatChessy) = maitrises[s]?.rang ?: 1
     private fun moyenne(vararg p: PlaceObjet) = p.map { porte[it]?.niveau ?: 1 }.average()
     private val solidite get() = moyenne(PlaceObjet.CASQUE, PlaceObjet.PLASTRON, PlaceObjet.BOTTES, PlaceObjet.TALISMAN)
     private val tranchant get() = moyenne(PlaceObjet.ARME, PlaceObjet.GANTS)
     /** Points de critique, esquive, blocage et vitesse : un par rang, et ceux de l'équipement. */
     fun points(s: StatChessy) = rang(s) + porte.values.sumOf { it.bonus[s] ?: 0 }
-    val niveau get() = max(1, ((rang(StatChessy.PV) + rang(arme)) / 2.0 + .75 * (solidite + tranchant) / 2).roundToInt())
+    /** Le même dans tous les rôles : seule compte l'arme la mieux maîtrisée. */
+    val niveau get() = max(1, ((rang(StatChessy.PV) + max(rang(StatChessy.DEGATS), rang(StatChessy.SOIN))) / 2.0 + .75 * (solidite + tranchant) / 2).roundToInt())
     fun porter(o: Objet) = copy(porte = porte + (o.place to o))
+
+    /** Points de talent gagnés, à peu près un par niveau. Ils ne viennent que de l'entraînement : un équipement prêté n'en donne pas. */
+    val pointsGagnes get() = (.875 * (rang(StatChessy.PV) + max(rang(StatChessy.DEGATS), rang(StatChessy.SOIN)))).toInt()
+    val pointsLibres get() = max(0, pointsGagnes - talents.values.sum())
+    fun places(r: RoleChessy) = talents.entries.sumOf { if (it.key.role == r) it.value else 0 }
+    fun ouvert(t: Talent) = places(t.role) >= t.besoin
+    fun peutApprendre(t: Talent) = pointsLibres > 0 && ouvert(t) && talents.rang(t) < t.rangs
 
     /** Le héros prêt à se battre. `foyer` : un héros trop faible est relevé à 80 % de la puissance du foyer. */
     fun combattant(nom: String, foyer: Int): Combattant {
         val aide = max(1.0, .8 * puissance(foyer) / puissance(niveau))
-        val pv = (1 + .04 * rang(StatChessy.PV) + .03 * solidite) * aide; val arme = (1 + .04 * rang(arme) + .03 * tranchant) * aide
-        return combattant(role, nom, false, max(niveau, (foyer * .8).toInt()), pv, arme, ::points, true)
+        val pv = (1 + .04 * rang(StatChessy.PV) + .03 * solidite) * aide; val force = max(niveau, (foyer * .8).toInt())
+        return formes { r -> combattant(r, nom, false, force, pv, (1 + .04 * rang(r.arme) + .03 * tranchant) * aide, ::points, true, talents, true) }
     }
+
+    /** Le héros du joueur, prêt à prendre n'importe quel rôle. */
+    internal fun formes(forme: (RoleChessy) -> Combattant) = forme(role).also { c -> c.avatar = avatar; c.formes = RoleChessy.entries.associateWith(forme) }
 
     fun gagner(s: StatChessy, x: Double) = copy(maitrises = maitrises + (s to (maitrises[s] ?: Maitrise()).gagner(x)))
 
@@ -78,11 +90,14 @@ data class Heros(
         const val DUELS = 2
         fun puissance(niveau: Int) = 1 + .04 * niveau
 
-        internal fun combattant(role: RoleChessy, nom: String, ennemi: Boolean, niveau: Int, pv: Double, arme: Double, points: (StatChessy) -> Int, moi: Boolean = false): Combattant {
+        internal fun combattant(role: RoleChessy, nom: String, ennemi: Boolean, niveau: Int, pv: Double, arme: Double, points: (StatChessy) -> Int, moi: Boolean = false, talents: Talents? = null, passifs: Boolean = false): Combattant {
             // Ces quatre stats montent toujours, mais de moins en moins vite : personne ne devient intouchable.
             fun plus(s: StatChessy, plafond: Double) = points(s).let { plafond * it / (it + 100.0) }
-            return Combattant(nom, role, null, ennemi, niveau, role.pv * pv, role.degats * arme, role.soin * arme, role.critique + plus(StatChessy.CRITIQUE, 45.0),
-                role.esquive + plus(StatChessy.ESQUIVE, 25.0), role.blocage + plus(StatChessy.BLOCAGE, 35.0), role.vitesse * (1 + plus(StatChessy.VITESSE, .4)), moi)
+            fun t(vararg l: Talent) = if (passifs) l.sumOf { if (it.role == role) talents?.rang(it) ?: 0 else 0 } else 0
+            val legende = .005 * t(Talent.TANK_LEGENDE, Talent.EPEISTE_LEGENDE, Talent.TIREUR_LEGENDE, Talent.SOIGNEUR_LEGENDE)
+            return Combattant(nom, role, null, ennemi, niveau, role.pv * pv * (1 + legende + .02 * t(Talent.TANK_PV) + .03 * t(Talent.SOIGNEUR_PV)), role.degats * arme * (1 + legende + .02 * t(Talent.EPEISTE_DEGATS)), role.soin * arme * (1 + legende + .03 * t(Talent.SOIGNEUR_SOIN)),
+                role.critique + plus(StatChessy.CRITIQUE, 45.0) + 2 * t(Talent.EPEISTE_CRITIQUE, Talent.TIREUR_CRITIQUE), role.esquive + plus(StatChessy.ESQUIVE, 25.0) + t(Talent.TIREUR_ESQUIVE),
+                role.blocage + plus(StatChessy.BLOCAGE, 35.0) + t(Talent.TANK_BLOCAGE), role.vitesse * (1 + plus(StatChessy.VITESSE, .4)), moi, talents)
         }
 
         internal fun tirer(h: Random, niveau: Int, place: PlaceObjet, r: Rarete): Objet {

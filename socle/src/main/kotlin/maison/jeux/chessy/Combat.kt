@@ -10,7 +10,10 @@ enum class RoleChessy(val nom: String, val pv: Double, val degats: Double, val s
     TANK("Tank", 213.0, 18.5, 0.0, 5.0, 4.0, 28.0, 90.0),
     EPEISTE("Épéiste", 144.0, 21.0, 0.0, 15.0, 8.0, 10.0, 105.0),
     TIREUR("Tireur", 121.0, 21.5, 0.0, 18.0, 14.0, 3.0, 112.0),
-    SOIGNEUR("Soigneur", 193.0, 19.5, 21.0, 6.0, 8.0, 8.0, 100.0),
+    SOIGNEUR("Soigneur", 193.0, 19.5, 21.0, 6.0, 8.0, 8.0, 100.0);
+
+    /** Stat que fait monter l'arme du rôle. */
+    val arme get() = if (this == SOIGNEUR) StatChessy.SOIN else StatChessy.DEGATS
 }
 
 /** `seuil` : niveau global à partir duquel il apparaît ; chaque vague repoussée l'avance de 5 niveaux. */
@@ -23,9 +26,10 @@ enum class Zombie(val nom: String, val seuil: Int, val pv: Double, val degats: D
     COLOSSE("Colosse", 0, 1.35, 1.05, 85.0, 0.0, 12.0),
 }
 
-/** `energie` : ce que coûte une compétence. Attaque, garde et esquive en rapportent 1, la potion ne coûte rien. */
-enum class Action { ATTAQUE, GARDE, ESQUIVER, POTION, SIGNATURE, AVANCEE, ULTIME }
+/** `energie` : ce que coûte une compétence. Attaque, garde et esquive en rapportent 1, la potion ne coûte rien. Changer de rôle ne prend pas le tour. */
+enum class Action { ATTAQUE, GARDE, ESQUIVER, POTION, SIGNATURE, AVANCEE, ULTIME, CHANGER }
 
+/** `niveau` : celui auquel les héros joués par l'application la connaissent. Le joueur, lui, l'apprend dans son arbre de talents. */
 class Competence(val nom: String, val energie: Int, val niveau: Int, val effet: String)
 
 fun competence(role: RoleChessy, a: Action): Competence? = when (a) {
@@ -50,21 +54,44 @@ fun competence(role: RoleChessy, a: Action): Competence? = when (a) {
     else -> null
 }
 
-/** Ce que le joueur a choisi à son tour. `cible` : place de l'ennemi dans le combat, ou -1 pour le plus faible. */
+/** Ce que le joueur a choisi à son tour. `cible` : place de l'ennemi dans le combat, ou -1 pour le plus faible. `role` : celui à prendre, pour un changement. */
 @Serializable
-data class GesteChessy(val action: Action, val cible: Int = -1)
+data class GesteChessy(val action: Action, val cible: Int = -1, val role: RoleChessy? = null)
 
 /** Un héros ou un zombie pendant un combat. `place` : son rang dans la liste du combat. */
 class Combattant(
-    val nom: String, val role: RoleChessy?, val zombie: Zombie?, val ennemi: Boolean, val niveau: Int,
-    val pvMax: Double, val degats: Double, val soin: Double, val critique: Double, val esquive: Double, val blocage: Double, val vitesse: Double, val moi: Boolean = false,
+    val nom: String, role: RoleChessy?, val zombie: Zombie?, val ennemi: Boolean, val niveau: Int,
+    pvMax: Double, degats: Double, soin: Double, critique: Double, esquive: Double, blocage: Double, vitesse: Double, val moi: Boolean = false,
+    /** Talents du joueur. Nul pour les héros joués par l'application, dont les compétences viennent du niveau. */
+    internal val talents: Talents? = null,
 ) {
+    var role = role; private set
+    var pvMax = pvMax; private set
+    var degats = degats; private set
+    var soin = soin; private set
+    var critique = critique; private set
+    var esquive = esquive; private set
+    var blocage = blocage; private set
+    var vitesse = vitesse; private set
+    var avatar: Avatar? = null; internal set
+    /** Le même héros dans chaque rôle. Vide pour qui ne peut pas en changer. */
+    internal var formes: Map<RoleChessy, Combattant> = emptyMap()
+    /** Tours à attendre avant de pouvoir changer de rôle de nouveau. */
+    var bascule = 0; internal set
+    fun sait(a: Action): Boolean { val c = role?.let { competence(it, a) } ?: return true; return a == Action.SIGNATURE || (talents?.let { it.rang(Talent.pour(role!!, a)!!) > 0 } ?: (niveau >= c.niveau)) }
+    internal fun rang(t: Talent) = if (t.role == role) talents?.rang(t) ?: 0 else 0
+    /** Prend un autre rôle : la même part de PV, et un élan d'une énergie. Les postures de l'ancien rôle tombent. */
+    internal fun devenir(f: Combattant) {
+        val part = pv / this.pvMax; role = f.role; pvMax = f.pvMax; degats = f.degats; soin = f.soin; critique = f.critique; esquive = f.esquive; blocage = f.blocage; vitesse = f.vitesse
+        pv = pvMax * part; provoque = 0; riposte = false; forteresse = false; energie = min(5, energie + 1); bascule = Combat.BASCULE
+    }
     var place = 0; internal set
     var pv = pvMax; internal set
     var energie = 1; internal set
     var potion = true; internal set
     var provoque = 0; internal set
     var marque = 0; internal set
+    internal var parMarque = 1.2
     var rempart = 0; internal set
     var forteresse = false; internal set
     var riposte = false; internal set
@@ -82,7 +109,7 @@ class Combattant(
 
     /** Remis à neuf avant une vague, sauf les PV et la potion. */
     internal fun preparer() {
-        energie = 1; provoque = 0; marque = 0; rempart = 0; forteresse = false; riposte = false; garde = false; pret = false; charge = false; saigne = 0; poison = 0; regenere = 0
+        energie = 1; provoque = 0; marque = 0; rempart = 0; bascule = 0; forteresse = false; riposte = false; garde = false; pret = false; charge = false; saigne = 0; poison = 0; regenere = 0
         souffle = true; soigne = false; critiques = 0; esquives = 0; blocages = 0; gestes = 0
     }
 
@@ -93,8 +120,8 @@ class Combattant(
 /** Ce qui vient de se passer, à montrer dans l'ordre. `de` et `vers` sont des places. */
 data class Fait(
     val genre: Genre, val vers: Int, val de: Int = -1, val valeur: Int = 0, val pv: Double = 0.0,
-    val critique: Boolean = false, val bloque: Boolean = false, val tir: Boolean = false, val mort: Boolean = false, val texte: String = "",
-) { enum class Genre { ACTION, ANNONCE, ETAT, COUP, SAIGNEMENT, POISON, SOIN, ESQUIVE, PARADE, MUR } }
+    val critique: Boolean = false, val bloque: Boolean = false, val tir: Boolean = false, val mort: Boolean = false, val texte: String = "", val role: RoleChessy? = null,
+) { enum class Genre { ROLE, ACTION, ANNONCE, ETAT, COUP, SAIGNEMENT, POISON, SOIN, ESQUIVE, PARADE, MUR } }
 
 /**
  * Combat au tour par tour, sans écran ni réseau. Le même hasard et les mêmes gestes donnent toujours le même résultat :
@@ -135,7 +162,7 @@ class Combat(heros: List<Combattant>, ennemis: List<Combattant>, private val has
             while (file.isEmpty()) { tous.forEach { if (it.vivant) it.jauge += it.vitesse / 10 }; tous.filter { it.vivant && it.jauge >= 100 }.sortedByDescending { it.jauge }.forEach(file::add) }
             val a = file.removeFirst(); if (!a.vivant) continue
             a.jauge -= 100; actions++; a.tours++; a.gestes++; a.soigne = false; a.garde = false; a.pret = false; a.forteresse = false
-            if (a.provoque > 0) a.provoque--; if (a.marque > 0) a.marque--; if (a.rempart > 0) a.rempart--
+            if (a.bascule > 0) a.bascule--; if (a.provoque > 0) a.provoque--; if (a.marque > 0) a.marque--; if (a.rempart > 0) a.rempart--
             if (a.saigne > 0) { a.saigne--; blesser(a, a.parSaignement * ardeur, Fait(Fait.Genre.SAIGNEMENT, a.place), faits) }
             if (a.poison > 0 && a.vivant) { a.poison--; blesser(a, a.parPoison * ardeur, Fait(Fait.Genre.POISON, a.place), faits) }
             if (a.regenere > 0 && a.vivant) { a.regenere--; rendre(a, a.parSoin * soinsRestants, a.place, faits) }
@@ -156,9 +183,9 @@ class Combat(heros: List<Combattant>, ennemis: List<Combattant>, private val has
         if (d.riposte) { d.riposte = false; faits += Fait(Fait.Genre.PARADE, d.place, a.place, tir = tir); if (!retour) frapper(d, a, 1.2, faits, retour = true); return 0.0 }
         if (d.forteresse) { d.blocages++; faits += Fait(Fait.Genre.MUR, d.place, a.place, tir = tir); if (!retour) blesser(a, x * .5, Fait(Fait.Genre.COUP, a.place, d.place), faits); return 0.0 }
         val critique = certain || chance(a.critique + plusCritique); if (critique) { x *= 1.6; a.critiques++ }
-        if (d.marque > 0) x *= 1.2
+        if (d.marque > 0) x *= d.parMarque
         val bloque = chance(d.blocage + if (d.garde) 30 else 0); if (bloque) { x *= .5; d.blocages++ }
-        if (d.provoque > 0) x *= .7; if (d.rempart > 0) x *= .75
+        if (d.provoque > 0) x *= .7 - .05 * d.rang(Talent.TANK_SIGNATURE); if (d.rempart > 0) x *= .75
         a.inflige += x; blesser(d, x, Fait(Fait.Genre.COUP, d.place, a.place, critique = critique, bloque = bloque, tir = tir), faits)
         return x
     }
@@ -172,8 +199,15 @@ class Combat(heros: List<Combattant>, ennemis: List<Combattant>, private val has
         return when {
             action == Action.POTION -> a.potion && !duel
             c == null -> true
-            else -> a.niveau >= c.niveau && a.energie >= c.energie && (action != Action.ULTIME || a.role != RoleChessy.SOIGNEUR || a.souffle)
+            else -> a.sait(action) && a.energie >= c.energie && (action != Action.ULTIME || a.role != RoleChessy.SOIGNEUR || a.souffle)
         }
+    }
+
+    fun peutChanger(a: Combattant, role: RoleChessy) = a.bascule == 0 && a.role != role && role in a.formes
+    /** Changement de rôle. `a` garde son tour. Sans effet s'il est impossible. */
+    internal fun changer(a: Combattant, role: RoleChessy?): List<Fait> {
+        if (role == null || !peutChanger(a, role)) return emptyList()
+        a.devenir(a.formes.getValue(role)); return listOf(Fait(Fait.Genre.ROLE, a.place, a.place, pv = a.pv, texte = role.nom, role = role))
     }
 
     /** Tour d'un zombie. */
@@ -216,12 +250,12 @@ class Combat(heros: List<Combattant>, ennemis: List<Combattant>, private val has
                 else -> a.forteresse = true
             }
             RoleChessy.EPEISTE -> when (action) {
-                Action.SIGNATURE -> { if (frapper(a, d, 1.35, faits) > 0) { d.saigne = 2; d.parSaignement = a.degats * .2 }; second?.let { frapper(a, it, .5, faits) } }
+                Action.SIGNATURE -> { if (frapper(a, d, 1.35, faits) > 0) { d.saigne = 2; d.parSaignement = a.degats * (.2 + .05 * a.rang(Talent.EPEISTE_SIGNATURE)) }; second?.let { frapper(a, it, .5, faits) } }
                 Action.AVANCEE -> a.riposte = true
                 else -> for (i in 1..4) { if (issue != null) break; if (!d.vivant) d = plusFaible(a); frapper(a, d, .75, faits) }
             }
             RoleChessy.TIREUR -> when (action) {
-                Action.SIGNATURE -> { frapper(a, d, 1.4, faits, plusCritique = 10.0, sur = true); d.marque = 2; second?.let { frapper(a, it, .35, faits) } }
+                Action.SIGNATURE -> { frapper(a, d, 1.4, faits, plusCritique = 10.0, sur = true); d.marque = 2; d.parMarque = 1.2 + .05 * a.rang(Talent.TIREUR_SIGNATURE); second?.let { frapper(a, it, .35, faits) } }
                 Action.AVANCEE -> vivants(!a.ennemi).forEach { frapper(a, it, .7, faits) }
                 else -> frapper(a, d, 2.6, faits, certain = true)
             }
@@ -229,7 +263,7 @@ class Combat(heros: List<Combattant>, ennemis: List<Combattant>, private val has
                 Action.SIGNATURE -> {
                     // Un héros déjà soigné depuis son dernier tour ne reçoit presque plus rien : quatre soigneurs ne sont pas invincibles.
                     val b = amis.minBy { it.pv / it.pvMax }
-                    rendre(b, a.soin * 1.6 * soinsRestants * (if (b === a) .75 else 1.0) * (if (b.soigne) .35 else 1.0), a.place, faits); b.soigne = true
+                    rendre(b, a.soin * 1.6 * (1 + .06 * a.rang(Talent.SOIGNEUR_SIGNATURE)) * soinsRestants * (if (b === a) .75 else 1.0) * (if (b.soigne) .35 else 1.0), a.place, faits); b.soigne = true
                     frapper(a, d, .5, faits)
                 }
                 Action.AVANCEE -> amis.forEach { it.poison = 0; it.saigne = 0; it.marque = 0; it.regenere = 2; it.parSoin = a.soin * .6; rendre(it, a.soin * .6 * soinsRestants, a.place, faits) }
@@ -254,9 +288,14 @@ class Combat(heros: List<Combattant>, ennemis: List<Combattant>, private val has
                 else -> Action.ATTAQUE
             }
             role == RoleChessy.TANK -> if (si(Action.ULTIME) && etat < .6) Action.ULTIME else if (si(Action.SIGNATURE) && a.provoque == 0) Action.SIGNATURE else Action.ATTAQUE
-            role == RoleChessy.TIREUR && adverses.size >= 3 && a.niveau >= 10 -> if (si(Action.AVANCEE)) Action.AVANCEE else Action.ATTAQUE
+            role == RoleChessy.TIREUR && adverses.size >= 3 && a.sait(Action.AVANCEE) -> if (si(Action.AVANCEE)) Action.AVANCEE else Action.ATTAQUE
             else -> if (si(Action.SIGNATURE)) Action.SIGNATURE else Action.ATTAQUE
         }
         return GesteChessy(action)
+    }
+
+    companion object {
+        /** Un changement de rôle, puis deux tours avant le suivant. */
+        const val BASCULE = 3
     }
 }

@@ -10,7 +10,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import maison.jeux.chessy.ArbitreChessy
 import maison.jeux.chessy.Chessy
+import maison.jeux.chessy.Echange
+import maison.jeux.chessy.EtatEchange
 import maison.jeux.chessy.Foyer
+import maison.jeux.chessy.Heros
+import maison.jeux.chessy.Objet
+import maison.jeux.chessy.PlaceObjet
+import maison.jeux.chessy.Rarete
+import maison.jeux.chessy.StatChessy
 import maison.jeux.chessy.OrdreChessy
 import maison.jeux.chessy.RoleChessy
 import maison.socle.Adresse
@@ -20,12 +27,13 @@ import maison.socle.Noeud
 import maison.socle.Telephone
 import maison.socle.deType
 import maison.socle.ecrire
+import maison.socle.json
 
 /** Chessy Zombies à travers la vraie liaison chiffrée. */
 class ChessyPartageTest {
     private val base = Files.createTempDirectory("chessy").toFile(); private val ouverts = mutableListOf<Noeud>(); @Volatile private var jour = 20_800L
     @AfterTest fun ranger() { ouverts.forEach { it.fermer() }; base.deleteRecursively() }
-    private fun central(port: Int = 0, version: Int = 8) = Central(File(base, "central"), port, version = version, arbitres = listOf(ArbitreChessy { jour })).also(ouverts::add)
+    private fun central(port: Int = 0, version: Int = 9) = Central(File(base, "central"), port, version = version, arbitres = listOf(ArbitreChessy { jour })).also(ouverts::add)
     private fun telephone(c: Central, profil: String): Telephone {
         val d = File(base, "tel$profil").apply { mkdirs() }; val port = c.port
         if (!Telephone.estInscrit(d)) Telephone.inscrire(d, Adresse("127.0.0.1", port), profil, c.inviter().affiche)
@@ -65,7 +73,37 @@ class ChessyPartageTest {
     }
 
     @Test fun `un ecran central trop ancien ne recoit pas la demande`() {
-        val c = central(version = 7); val a = telephone(c, "1"); attendre("relié") { a.lien.value == Lien.CONNECTE }; Chessy.demander(a, OrdreChessy.Choisir(0, jour, RoleChessy.TANK)); Thread.sleep(300)
+        val c = central(version = 8); val a = telephone(c, "1"); attendre("relié") { a.lien.value == Lien.CONNECTE }; Chessy.demander(a, OrdreChessy.Choisir(0, jour, RoleChessy.TANK)); Thread.sleep(300)
         assertEquals(1, a.enAttente); assertNotNull(a.moi("1")); assertTrue(c.docs.value.deType(Chessy.ORDRE).isEmpty() && Chessy.heros(c.docs.value).isEmpty())
+    }
+
+    private val casque = Objet(PlaceObjet.CASQUE, 9, Rarete.RARE, mapOf(StatChessy.BLOCAGE to 8)); private val gants = Objet(PlaceObjet.GANTS, 4)
+    /** Deux héros reliés, avec un objet chacun dans leur sac. */
+    private fun salon(suite: (Central, Telephone, Telephone) -> Unit) {
+        val c = central(); val a = telephone(c, "1"); val b = telephone(c, "2"); recus(a, b); listOf(a, b).forEach { Chessy.demander(it, OrdreChessy.Choisir(0, jour, RoleChessy.TANK)) }; recus(a, b)
+        listOf("1" to casque, "2" to gants).forEach { (qui, o) -> c.ecrire(Chessy.TYPE, qui, "contenu" to json.encodeToJsonElement(Heros.serializer(), Chessy.heros(c.docs.value).getValue(qui).copy(sac = listOf(o)))) }
+        attendre("sacs") { listOf(a, b).all { t -> Chessy.heros(t.docs.value).values.count { it.sac.size == 1 } == 2 } }; suite(c, a, b)
+    }
+    private fun sac(c: Central, qui: String) = Chessy.heros(c.docs.value).getValue(qui).sac
+    private fun Telephone.proposer(id: String, o: Objet, d: Objet?) { Chessy.demander(this, OrdreChessy.Proposer(moi("1")!!.version, jour, id, "2", o, d)); recus(this) }
+    private fun Telephone.repondre(id: String, oui: Boolean) { attendre("échange vu") { id in Chessy.echanges(docs.value) }; Chessy.demander(this, OrdreChessy.Repondre(moi("2")!!.version, jour, id, oui)); recus(this) }
+    private fun Telephone.clore(id: String) { Chessy.demander(this, OrdreChessy.Clore(moi("1")!!.version, jour, id)); recus(this) }
+
+    @Test fun `un echange accepte donne a chacun l objet de l autre`() = salon { c, a, b ->
+        a.proposer("e", casque, gants); assertTrue(sac(c, "1").isEmpty(), "mis de côté"); a.proposer("f", casque, null); assertEquals(setOf("e"), Chessy.echanges(c.docs.value).keys, "un objet ne se propose pas deux fois")
+        b.repondre("e", true); assertEquals(listOf(casque), sac(c, "2")); b.repondre("e", true); assertEquals(listOf(casque), sac(c, "2"), "une seule fois")
+        attendre("accepté") { Chessy.echanges(a.docs.value)["e"]?.etat == EtatEchange.ACCEPTE }; a.clore("e"); assertEquals(listOf(gants), sac(c, "1")); assertTrue(Chessy.echanges(c.docs.value).isEmpty()); a.clore("e"); assertEquals(listOf(gants), sac(c, "1")); assertEquals(Chessy.heros(c.docs.value)["1"], a.moi("1"))
+    }
+
+    @Test fun `un echange refuse ou annule rend l objet et un cadeau ne demande rien`() = salon { c, a, b ->
+        a.proposer("e", casque, gants); b.repondre("e", false); attendre("refusé") { Chessy.echanges(a.docs.value)["e"]?.etat == EtatEchange.REFUSE }; a.clore("e"); assertEquals(listOf(casque), sac(c, "1")); assertEquals(listOf(gants), sac(c, "2"))
+        a.proposer("f", casque, null); a.clore("f"); assertEquals(listOf(casque), sac(c, "1"))
+        a.proposer("g", casque, null); b.repondre("g", true); assertEquals(listOf(gants, casque), sac(c, "2")); attendre("pris") { Chessy.echanges(a.docs.value)["g"]?.etat == EtatEchange.ACCEPTE }; a.clore("g"); assertTrue(sac(c, "1").isEmpty())
+    }
+
+    @Test fun `on n accepte pas sans l objet demande et personne n ecrit un echange a la main`() = salon { c, a, b ->
+        a.proposer("e", casque, gants); attendre("vu") { "e" in Chessy.echanges(b.docs.value) }; Chessy.demander(b, OrdreChessy.Vendre(b.moi("2")!!.version, jour, 0)); recus(b); b.repondre("e", true)
+        assertTrue(sac(c, "2").isEmpty()); assertEquals(EtatEchange.PROPOSE, Chessy.echanges(c.docs.value).getValue("e").etat); assertEquals(Chessy.heros(c.docs.value)["2"], b.moi("2"), "les demandes suivantes restent valables")
+        b.ecrire(Chessy.ECHANGE, "x", "contenu" to json.encodeToJsonElement(Echange.serializer(), Echange("1", "2", casque))); recus(b); assertEquals(setOf("e"), Chessy.echanges(c.docs.value).keys)
     }
 }

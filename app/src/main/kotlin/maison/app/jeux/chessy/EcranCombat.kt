@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -104,6 +106,7 @@ import maison.jeux.chessy.GesteChessy
 import maison.jeux.chessy.Heros
 import maison.jeux.chessy.Objet
 import maison.jeux.chessy.OrdreChessy
+import maison.jeux.chessy.RoleChessy
 import maison.jeux.chessy.StatChessy
 import maison.jeux.chessy.Zombie
 import maison.jeux.chessy.competence
@@ -125,6 +128,8 @@ private class Figure(val c: Combattant, val pied: Offset, grossi: Float) {
     val choc = Animatable(0f)
     val presence = Animatable(if (c.vivant) 1f else 0f)
     var pv by mutableFloatStateOf(c.pv.toFloat())
+    var role by mutableStateOf(c.role)
+    var pvMax by mutableFloatStateOf(c.pvMax.toFloat())
     var etats by mutableStateOf(emptyList<String>())
     val coeur get() = Offset(pied.x, pied.y - taille * .45f)
 
@@ -216,6 +221,7 @@ private class Scene(val a: Affrontement, private val vibrer: (Boolean) -> Unit) 
 
     private suspend fun montrer(faits: List<Fait>) = coroutineScope {
         for (f in faits) when (f.genre) {
+            Genre.ROLE -> { figure(f.vers)?.let { g -> g.role = f.role; g.pvMax = g.c.pvMax.toFloat(); g.pv = f.pv.toFloat(); launch { g.choc.snapTo(1f); g.choc.animateTo(0f, duree(300)) } }; nombre(f.vers, f.texte, Mer.CYAN, true); vibrer(false); attendre(350) }
             Genre.ACTION -> { annoncer(f.texte, 800); attendre(330) }
             Genre.ANNONCE -> { annoncer(f.texte, 1500); figure(f.de)?.relire(); vibrer(true); attendre(850) }
             Genre.ETAT -> { nombre(f.vers, f.texte, Mer.EAU); figure(f.vers)?.relire(); attendre(380) }
@@ -302,20 +308,20 @@ private fun BoxScope.Personnage(s: Scene, f: Figure, u: Float, monte: Float) {
     Box(
         Modifier.offset((f.pied.x * u - taille / 2).dp, (f.pied.y * u - taille * .89f + monte).dp).size(taille.dp).zIndex(f.pied.y / 10)
             .then(if (f.c.ennemi && vivant) Modifier.clickable(role = Fonction.Button, onClickLabel = "Viser") { s.cible = f.c.place } else Modifier)
-            .semantics(mergeDescendants = true) { contentDescription = "${f.c.nom}, ${Math.round(f.pv)} PV sur ${Math.round(f.c.pvMax)}" + (if (cible) ", visé" else "") + f.etats.joinToString("") { ", $it" } },
+            .semantics(mergeDescendants = true) { contentDescription = "${f.c.nom}, ${Math.round(f.pv)} PV sur ${Math.round(f.pvMax)}" + (if (cible) ", visé" else "") + f.etats.joinToString("") { ", $it" } },
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val o = Offset(size.width * .22f, size.height * .84f); val z = Size(size.width * .56f, size.height * .11f)
             if (vivant) { drawOval(Color.Black.copy(alpha = .42f), o, z); if (cible || joue) { val c = if (cible) Mer.OR else Mer.CYAN; drawOval(c.copy(alpha = .4f), o, z); drawOval(c, o, z, style = Stroke(3.dp.toPx())) } }
         }
-        Image(painterResource(image(f.c)), null, Modifier.fillMaxSize().graphicsLayer {
+        Image(painterResource(image(f.c, f.role)), null, Modifier.fillMaxSize().graphicsLayer {
             translationX = f.pas.value.x * u * density + f.choc.value * 7 * density; translationY = f.pas.value.y * u * density
             transformOrigin = TransformOrigin(.5f, .89f); rotationZ = (1 - f.presence.value) * if (f.c.ennemi) 70f else -70f; alpha = f.presence.value; if (miroir) scaleX = -1f
         }, colorFilter = if (f.choc.value > .02f) (f.choc.value * .6f).let { ColorFilter.lighting(Color.White, Color(it, it, it)) } else null)
         if (vivant) Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             Texte(f.etats.joinToString(), t(24, 12), graisse = 800, couleur = Color.White, lignes = 1)
             Box(Modifier.width((taille * .5f).dp).height(8.dp).clip(CircleShape).background(Mer.FOND).padding(1.5.dp)) {
-                Box(Modifier.fillMaxWidth((f.pv / f.c.pvMax.toFloat()).coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(if (f.c.ennemi) Color(0xFFFF7A5C) else Mer.PRET))
+                Box(Modifier.fillMaxWidth((f.pv / f.pvMax).coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(if (f.c.ennemi) Color(0xFFFF7A5C) else Mer.PRET))
             }
         }
     }
@@ -335,11 +341,15 @@ private fun Envol(n: Nombre, u: Float, monte: Float, fini: () -> Unit) {
 @Composable
 private fun Commandes(s: Scene) {
     val a = s.a; val moi = a.moi; val attend = s.choix != null
-    val ordre = remember(s.tour, s.figures) { listOfNotNull(s.acteur) + a.combat.ordre(6) }.take(7)
+    val ordre = remember(s.tour, s.figures) { listOfNotNull(s.acteur) + a.combat.ordre(4) }.take(5)
+    var changer by remember(s.tour) { mutableStateOf(false) }
     Row(Modifier.semantics { contentDescription = "Ordre des tours : ${ordre.joinToString { it.nom }}" }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         ordre.forEachIndexed { i, c ->
             Box(Modifier.size(if (i == 0) 44.dp else 38.dp).clip(CircleShape).background(if (i == 0) Mer.CYAN else if (c.ennemi) Color(0xFF5E7A48) else Color(0xFF3E6096)), Alignment.TopCenter) { Image(painterResource(image(c)), null, Modifier.requiredSize(86.dp).offset(y = 16.dp)) }
         }
+        Spacer(Modifier.weight(1f))
+        val repos = remember(s.tour, attend) { moi.bascule }
+        Bouton(if (repos > 0) "Rôle, dans $repos" else "Rôle", petit = true, actif = attend && repos == 0) { changer = true }
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -355,7 +365,7 @@ private fun Commandes(s: Scene) {
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { rang.forEach { g ->
             val c = moi.role?.let { competence(it, g) }
             val (nom, effet) = when {
-                c != null -> c.nom to if (moi.niveau < c.niveau) "au niveau ${c.niveau}" else "${c.energie} énergies"
+                c != null -> c.nom to if (!moi.sait(g)) "à apprendre" else "${c.energie} énergies"
                 g == Action.ATTAQUE -> "Attaque" to "env. ${a.combat.estimer(moi)}, +1 én."
                 g == Action.GARDE -> "Garde" to "blocage +30"
                 else -> "Esquiver" to "esquive +20"
@@ -363,6 +373,12 @@ private fun Commandes(s: Scene) {
             BoutonGeste(nom, effet, c != null, attend && a.combat.peut(moi, g), Modifier.weight(1f)) { s.choix?.complete(GesteChessy(g, s.cible)) }
         } }
     }
+    if (changer && attend) AlertDialog({ changer = false }, confirmButton = { Bouton("Annuler") { changer = false } }, title = { Titre("Changer de rôle") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { RoleChessy.entries.forEach { r -> Portrait(r, moi.avatar, r.nom, r == moi.role, Modifier.weight(1f)) { if (a.combat.peutChanger(moi, r)) { changer = false; s.choix?.complete(GesteChessy(Action.CHANGER, role = r)) } } } }
+            Note("Vous gardez votre tour et gagnez 1 énergie. Il faudra ensuite attendre votre troisième tour pour changer encore.")
+        }
+    })
 }
 
 @Composable
@@ -388,8 +404,9 @@ private fun ColumnScope.Bilan(a: Affrontement, avant: Heros, apres: Heros, ferme
     val titre = when { a is Defense -> if (a.combat.issue == false) "La maison est envahie" else "Retraite réussie"; a.combat.issue == true -> "Duel gagné"; a.combat.issue == false -> "Duel perdu"; else -> "Duel abandonné" }
     CompositionLocalProvider(LocalInterieure provides Interieure(retour = { fermer(false) })) { BarreJeu(titre, if (a is Defense) "${pluriel(a.vagues, "vague")} ${if (a.vagues > 1) "repoussées" else "repoussée"}" else "Contre ${(a as Duel).adversaire.nom}") }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
-        Image(painterResource(image(apres.role)), null, Modifier.align(Alignment.CenterHorizontally).size(170.dp))
+        Image(painterResource(image(apres.role, apres.avatar)), null, Modifier.align(Alignment.CenterHorizontally).size(170.dp))
         if (apres.niveau > avant.niveau) Bandeau("Niveau ${apres.niveau} atteint", Mer.OR)
+        if (apres.pointsLibres > avant.pointsLibres) Bandeau("${pluriel(apres.pointsLibres, "point")} de talent à placer", Mer.OR)
         if (a is Defense && a.vagues > avant.record) Bandeau("Nouveau record : ${pluriel(a.vagues, "vague")}", Mer.PRET)
         if (!comptee) Note("Combat libre : il ne rapporte ni expérience, ni pièces, ni équipement.")
         StatChessy.entries.forEach { st ->

@@ -11,12 +11,16 @@ socle/src/main/kotlin/maison/jeux/chessy/   règles, sans écran ni réseau
   Combat.kt          rôles, zombies, compétences, tour par tour
   Heros.kt           maîtrises, équipement, boutique, nouveau jour
   Affrontements.kt   défense par vagues, duel, combat rejoué
-  Chessy.kt          données partagées, demandes, ArbitreChessy
+  Talents.kt         garçon ou fille, arbre de talents
+  Chessy.kt          données partagées, demandes, échanges, ArbitreChessy
 app/src/main/kotlin/maison/app/jeux/chessy/  écrans
   ChessyApp.kt       module, accueil du jeu, tableau de l'écran central
   PreparerCombat.kt  choix du rôle, de l'équipe et de l'adversaire
   EcranCombat.kt     scène, animations, commandes, bilan
   FicheHeros.kt      stats, équipement, sac, boutique
+  Talents.kt         arbre de talents
+  Salon.kt           échanges d'équipement entre joueurs
+dessins/heros_chessy.py                     dessin des huit héros, avec Blender
 ```
 
 ## Données
@@ -24,11 +28,12 @@ app/src/main/kotlin/maison/app/jeux/chessy/  écrans
 | Type | Destinataire | Contenu |
 | --- | --- | --- |
 | `chessy` | tous | un héros par personne, écrit par l'écran central seulement |
+| `chessy_echange` | tous | un échange du salon, écrit par l'écran central seulement |
 | `chessy_ordre` | écran central | demande d'un joueur, ni gardée ni diffusée |
 
 Un combat est entièrement décidé par la graine du héros et les gestes du joueur. Le téléphone n'envoie que ces gestes ; l'écran central rejoue le combat et calcule lui-même les gains. Hors ligne, les demandes attendent et le téléphone applique déjà les mêmes règles : il montre le bon héros sans attendre.
 
-Il faut la version 8 de la liaison sur l'écran central. Avec un écran plus ancien, les demandes restent sur le téléphone.
+Il faut la version 9 de la liaison sur l'écran central. Avec un écran plus ancien, les demandes restent sur le téléphone.
 
 ## Règles
 
@@ -37,6 +42,10 @@ Il faut la version 8 de la liaison sur l'écran central. Avec un écran plus anc
 - Zombies par héros : 1 jusqu'au niveau 29, puis 2, 3 à partir de 60, 4 à partir de 90. Un Colosse vient toutes les 8 vagues.
 - Un héros en retard sur le plus avancé gagne moitié plus d'expérience.
 - Duel : puissance égalisée, une seule stat travaillée, moitié moins d'expérience en cas de défaite, rien en cas d'abandon.
+- Garçon ou fille : choisi une seule fois, sans effet sur la force. Un héros créé avant ce choix le fait à sa prochaine visite.
+- Talents : une branche par rôle, à peu près un point par niveau. Les points viennent des maîtrises seulement, jamais de l'équipement, pour qu'un objet prêté n'en donne pas. Un point placé ne se reprend pas. Un talent n'agit que dans son rôle.
+- Changer de rôle en combat garde le tour et la part de PV, et rend une énergie. Il faut attendre le troisième tour pour changer encore. Les vagues font monter l'arme du rôle tenu à leur fin.
+- Salon : l'objet proposé quitte le sac et attend dans l'échange. L'autre accepte ou refuse, puis celui qui a proposé récupère ce qui lui revient. Personne ne modifie le héros d'un autre : ses combats joués hors de la maison peuvent encore être en route. Une réponse arrivée trop tard est sans effet, mais compte comme une demande.
 - Aucun achat en argent réel. Le jeu ne commande aucun appareil de la maison.
 
 ## Essais

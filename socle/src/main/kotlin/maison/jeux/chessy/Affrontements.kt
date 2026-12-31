@@ -12,7 +12,7 @@ data class Foyer(val niveau: Int = 1, val meilleur: Int = 1)
 
 /** Héros joué par l'application aux côtés du joueur. */
 @Serializable
-data class Allie(val role: RoleChessy, val nom: String)
+data class Allie(val role: RoleChessy, val nom: String, val avatar: Avatar? = null)
 
 /** Un combat en cours, sur l'appareil du joueur ou rejoué par l'écran central. `gestes` : tout ce que le joueur a choisi, dans l'ordre. */
 sealed class Affrontement(val depart: Heros, val foyer: Foyer, graine: Long) {
@@ -24,7 +24,10 @@ sealed class Affrontement(val depart: Heros, val foyer: Foyer, graine: Long) {
     private var enAttente: Combattant? = null
     /** Prochain à jouer. Tant qu'il n'a pas joué, c'est toujours lui : un écran recréé en plein tour ne le saute pas. */
     fun prochain(faits: MutableList<Fait>): Combattant? = enAttente ?: combat.suivant(faits).also { enAttente = it }
-    fun jouer(g: GesteChessy): List<Fait> { enAttente = null; choisis += g; return combat.agir(moi, g) }
+    fun jouer(g: GesteChessy): List<Fait> {
+        choisis += g; if (g.action == Action.CHANGER) return combat.changer(moi, g.role)
+        enAttente = null; return combat.agir(moi, g)
+    }
     /** Tour d'un zombie, d'un allié ou de l'adversaire. */
     fun laisserJouer(c: Combattant): List<Fait> { enAttente = null; return combat.agir(c, combat.conseil(c)) }
 }
@@ -39,7 +42,7 @@ class GainsDefense {
 /** Défense de la maison : des vagues sans fin, jusqu'à la chute des héros ou leur retraite. */
 class Defense(depart: Heros, foyer: Foyer, nom: String, val allies: List<Allie>, graine: Long, val comptee: Boolean) : Affrontement(depart, foyer, graine) {
     override val moi = depart.combattant(nom, foyer.niveau)
-    val heros = listOf(moi) + allies.take(3).map { a -> Heros.puissance(foyer.niveau).let { p -> Heros.combattant(a.role, a.nom, false, foyer.niveau, p, p, { 0 }) } }
+    val heros = listOf(moi) + allies.take(3).map { a -> Heros.puissance(foyer.niveau).let { p -> Heros.combattant(a.role, a.nom, false, foyer.niveau, p, p, { 0 }).also { it.avatar = a.avatar } } }
     /** Vagues repoussées. */
     var vagues = 0; private set
     val gains = GainsDefense()
@@ -49,7 +52,8 @@ class Defense(depart: Heros, foyer: Foyer, nom: String, val allies: List<Allie>,
 
     private fun vague(v: Int): Combat {
         val g = foyer.niveau; val k = heros.size; val m = min(A_L_ECRAN, parHeros(g) * k)
-        val force = Heros.puissance(g) * (.6 + .12 * (v - 1)); val pv = 163.0 * k / m * force; val degats = 40.0 * k / (m + k) * force
+        // Les talents rendent les héros plus forts que leur seul niveau : les zombies suivent, sans tout rattraper.
+        val force = Heros.puissance(g) * (1 + min(.2, .004 * g)) * (.6 + .12 * (v - 1)); val pv = 163.0 * k / m * force; val degats = 40.0 * k / (m + k) * force
         val possibles = Zombie.entries.filter { it != Zombie.COLOSSE && g + 5 * (v - 1) >= it.seuil }; var hurleur = false
         val zombies = List(m) { i ->
             var z = possibles[hasard.nextInt(possibles.size)]
@@ -71,7 +75,7 @@ class Defense(depart: Heros, foyer: Foyer, nom: String, val allies: List<Allie>,
         if (comptee) {
             val x = xpVague(foyer.niveau)
             fun plus(s: StatChessy, v: Double) { gains.xp[s] = gains.xp.getValue(s) + min(x, v) }
-            plus(StatChessy.PV, x); plus(depart.arme, x)
+            plus(StatChessy.PV, x); plus(c.role!!.arme, x)
             plus(StatChessy.CRITIQUE, c.critiques * 3.0); plus(StatChessy.ESQUIVE, c.esquives * 5.0); plus(StatChessy.BLOCAGE, c.blocages * 3.0); plus(StatChessy.VITESSE, 3 + 12.0 / max(1, c.gestes))
             gains.pieces += ((10 + foyer.niveau) / 2.0).roundToInt()
             val minimum = if (vagues % COLOSSE == 0) Rarete.RARE else if (vagues % 5 == 0) Rarete.PEU_COMMUN else if (hasard.nextDouble() < .2) Rarete.COMMUN else null
@@ -100,11 +104,13 @@ class Defense(depart: Heros, foyer: Foyer, nom: String, val allies: List<Allie>,
     }
 }
 
-/** Arène d'entraînement : deux héros de même puissance. Seuls comptent le rôle, les choix et le style d'équipement. */
+/** Arène d'entraînement : deux héros de même puissance. Seuls comptent le rôle, les compétences, les choix et le style d'équipement. Les bonus de talents n'y servent pas. */
 class Duel(depart: Heros, foyer: Foyer, nom: String, val adversaire: Allie, val stat: StatChessy, graine: Long, val comptee: Boolean) : Affrontement(depart, foyer, graine) {
     private val p = Heros.puissance(depart.niveau)
-    override val moi = Heros.combattant(depart.role, nom, false, depart.niveau, p, p, depart::points, true)
-    val autre = POINTS.sumOf(depart::points).let { s -> Heros.combattant(adversaire.role, adversaire.nom, true, depart.niveau, p, p, { s / POINTS.size }) }
+    override val moi = depart.formes { r -> Heros.combattant(r, nom, false, depart.niveau, p, p, depart::points, true, depart.talents.filterKeys { it.action != null }) }
+    /** L'adversaire connaît les compétences de même rang que celles apprises par le joueur, quel que soit le rôle. */
+    private val savoir = Talent.branche(adversaire.role).filter { t -> t.action != null && depart.talents.any { it.key.action == t.action && it.value > 0 } }.associateWith { 1 }
+    val autre = POINTS.sumOf(depart::points).let { s -> Heros.combattant(adversaire.role, adversaire.nom, true, depart.niveau, p, p, { s / POINTS.size }, talents = savoir).also { it.avatar = adversaire.avatar } }
     override val combat = Combat(listOf(moi), listOf(autre), hasard, duel = true)
 
     companion object {

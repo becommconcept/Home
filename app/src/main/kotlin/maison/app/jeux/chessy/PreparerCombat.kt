@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role as Fonction
 import androidx.compose.ui.unit.dp
 import maison.app.Bouton
+import maison.app.Confirmer
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.LocalInterieure
@@ -40,6 +42,7 @@ import maison.app.t
 import maison.jeux.chessy.Action
 import maison.jeux.chessy.Affrontement
 import maison.jeux.chessy.Allie
+import maison.jeux.chessy.Avatar
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Defense
 import maison.jeux.chessy.Duel
@@ -55,30 +58,52 @@ private val PRESENTATION = mapOf(
     RoleChessy.TIREUR to "Rapide et précis, mais fragile.", RoleChessy.SOIGNEUR to "Se soigne, protège l’équipe et tient longtemps.",
 )
 
+/** Garçon ou fille : demandé une seule fois, avant tout le reste. */
+@Composable
+internal fun ColumnScope.ChoixAvatar(choisir: (Avatar) -> Unit) {
+    var choisi by rememberSaveable { mutableStateOf<Avatar?>(null) }; var confirme by rememberSaveable { mutableStateOf(false) }
+    BarreJeu("Chessy Zombies", "Qui voulez-vous incarner ?")
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Avatar.entries.forEach { a ->
+            val pris = a == choisi
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(if (pris) Mer.CYAN else Mer.COULEURS.carte).selectable(pris, role = Fonction.RadioButton) { choisi = a }.padding(6.dp, 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(painterResource(image(RoleChessy.EPEISTE, a)), null, Modifier.fillMaxWidth().aspectRatio(1f)); Texte(a.nom, t(40, 20), graisse = 800, couleur = if (pris) Mer.FOND else Mer.COULEURS.encre, lignes = 1)
+            }
+        } }
+        Corps("Vous garderez ce personnage pour toujours : ce choix ne se change pas.")
+        Note("Il ne change rien à la force du héros. Le garçon et la fille peuvent tous les deux prendre les quatre rôles.")
+    }
+    Bouton("Choisir", Modifier.fillMaxWidth().padding(14.dp, 10.dp), fort = true, actif = choisi != null) { confirme = true }
+    choisi?.let { a -> if (confirme) Confirmer("Incarner ${if (a == Avatar.FILLE) "la fille" else "le garçon"} ?", "Ce choix est définitif.", "Oui", { confirme = false }) { choisir(a) } }
+}
+
 /** Premier héros, ou changement d'arme : les stats et l'équipement restent. */
 @Composable
-internal fun ColumnScope.ChoixRole(x: Contexte, h: Heros?, jour: Long) {
+internal fun ColumnScope.ChoixRole(x: Contexte, h: Heros?, jour: Long, avatar: Avatar) {
     var choisi by rememberSaveable { mutableStateOf(h?.role ?: RoleChessy.EPEISTE) }; val page = LocalInterieure.current
-    BarreJeu("Chessy Zombies", if (h == null) "Choisissez votre héros" else "Changer de rôle")
+    BarreJeu("Chessy Zombies", if (h == null) "Choisissez votre premier rôle" else "Changer de rôle")
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
         AvisChessy(x)
-        Image(painterResource(image(choisi)), choisi.nom, Modifier.size(260.dp))
+        Image(painterResource(image(choisi, avatar)), choisi.nom, Modifier.size(260.dp))
         Titre(choisi.nom); Corps(PRESENTATION.getValue(choisi))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { RoleChessy.entries.forEach { r -> Portrait(r, r.nom, r == choisi, Modifier.weight(1f)) { choisi = r } } }
-        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { listOf(Action.SIGNATURE, Action.AVANCEE, Action.ULTIME).mapNotNull { competence(choisi, it) }.forEach { c -> Note("${c.nom}${if (c.niveau > 0) " (niveau ${c.niveau})" else ""} : ${c.effet}") } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { RoleChessy.entries.forEach { r -> Portrait(r, avatar, r.nom, r == choisi, Modifier.weight(1f)) { choisi = r } } }
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+            listOf(Action.SIGNATURE, Action.AVANCEE, Action.ULTIME).mapNotNull { competence(choisi, it) }.forEachIndexed { i, c -> Note("${c.nom}${if (i > 0) " (à apprendre)" else ""} : ${c.effet}") }
+            Note("Vous pourrez changer de rôle quand vous voulez, même au milieu d’un combat, et développer les quatre dans l’arbre de talents.")
+        }
     }
     Bouton(if (h == null) "Commencer" else if (h.role == choisi) "C’est déjà votre rôle" else "Prendre ce rôle", Modifier.fillMaxWidth().padding(14.dp, 10.dp), fort = true, actif = h?.role != choisi) {
-        Chessy.demander(x.noeud, OrdreChessy.Choisir(h?.version ?: 0, jour, choisi)); if (h != null) page.retour()
+        Chessy.demander(x.noeud, OrdreChessy.Choisir(h?.version ?: 0, jour, choisi, avatar)); if (h != null) page.retour()
     }
 }
 
 @Composable
-internal fun Portrait(r: RoleChessy, nom: String, choisi: Boolean, modifier: Modifier, clic: () -> Unit) = Column(
+internal fun Portrait(r: RoleChessy, avatar: Avatar?, nom: String, choisi: Boolean, modifier: Modifier, clic: () -> Unit) = Column(
     modifier.clip(RoundedCornerShape(14.dp)).background(if (choisi) Mer.CYAN else Mer.COULEURS.carte).selectable(choisi, role = Fonction.RadioButton, onClick = clic).padding(4.dp, 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
-) { Image(painterResource(image(r)), null, Modifier.size(62.dp)); Texte(nom, t(24, 13), graisse = 700, couleur = if (choisi) Mer.FOND else Mer.COULEURS.encre, lignes = 1) }
+) { Image(painterResource(image(r, avatar)), null, Modifier.size(62.dp)); Texte(nom, t(24, 13), graisse = 700, couleur = if (choisi) Mer.FOND else Mer.COULEURS.encre, lignes = 1) }
 
 @Composable
-private fun Fenetre(titre: String, action: String, fermer: () -> Unit, faire: () -> Unit, contenu: @Composable ColumnScope.() -> Unit) = AlertDialog(
+internal fun Fenetre(titre: String, action: String, fermer: () -> Unit, faire: () -> Unit, contenu: @Composable ColumnScope.() -> Unit) = AlertDialog(
     fermer, confirmButton = { Bouton(action, fort = true, clic = faire) }, dismissButton = { Bouton("Annuler", clic = fermer) }, title = { Titre(titre) },
     text = { Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp), content = contenu) },
 )
@@ -101,8 +126,8 @@ internal fun PreparerDuel(x: Contexte, h: Heros, foyer: Foyer, moi: String, ferm
     var rang by rememberSaveable { mutableIntStateOf(0) }; var stat by rememberSaveable { mutableStateOf(StatChessy.PV) }
     val autre: Allie = adversaires.getOrElse(rang) { adversaires[0] }
     Fenetre("Arène du boulodrome", "Commencer", fermer, { lancer(Chessy.duel(h, foyer, x.nom(moi), autre, stat)) }) {
-        Corps("Duel équitable : la puissance est égalisée. L’application joue pour l’autre héros.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { adversaires.forEachIndexed { i, a -> Portrait(a.role, a.nom, i == rang, Modifier.weight(1f)) { rang = i } } }
+        Corps("Duel équitable : la puissance est égalisée, et l’autre héros connaît autant de compétences que vous. L’application joue pour l’autre héros.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { adversaires.forEachIndexed { i, a -> Portrait(a.role, a.avatar, a.nom, i == rang, Modifier.weight(1f)) { rang = i } } }
         Choix("Stat à travailler", listOf(StatChessy.PV, h.arme, StatChessy.CRITIQUE, StatChessy.ESQUIVE, StatChessy.BLOCAGE, StatChessy.VITESSE).map { it.nom to it }, stat) { stat = it }
         val k = Chessy.rattrapage(h, foyer)
         Note(if (h.duels > 0) "Victoire : +${entier(Duel.xp(h.niveau, true) * k)} d’expérience. Défaite : +${entier(Duel.xp(h.niveau, false) * k)}." else "Vos duels du jour sont faits : celui-ci ne rapporte rien.")

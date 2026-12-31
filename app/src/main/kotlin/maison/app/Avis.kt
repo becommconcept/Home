@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import maison.app.jeux.chessy.ChessyApp
+import maison.app.jeux.chessy.attend
 import maison.app.jeux.commun.JEUX
 import maison.app.jeux.commun.JeuApp
 import maison.app.modules.ArriveesApp
@@ -27,6 +29,8 @@ import maison.app.modules.EchecsApp
 import maison.app.modules.MessagesApp
 import maison.app.modules.TachesApp
 import maison.app.modules.minutes
+import maison.jeux.chessy.Chessy
+import maison.jeux.chessy.EtatEchange
 import maison.jeux.commun.Etape
 import maison.jeux.commun.Seance
 import maison.jeux.commun.Votes
@@ -143,6 +147,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         JEUX.forEachIndexed { i, j -> if (j in modules) appelerAuJeu(x, j, ID_NAVAL + i, r, maintenant, zone) }
 
         demanderVote(x, modules, r, maintenant, zone)
+        if (ChessyApp in modules) annoncerEchanges(x, r, maintenant, zone)
 
         val rappels = TachesApp in modules && r.rappel > 0
         val attente = if (rappels) Taches.aFaire(x.docs, x.aujourdhui, x.minutes, moi) else emptyList()
@@ -223,6 +228,19 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         val v = attendus.firstOrNull { it.id !in connus } ?: return
         if (!r.messages || devant && (page == PAGE_JEUX || JEUX.any { it.module.id == page?.substringBefore('/') })) return
         notifier(ID_VOTE, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, v.jeu, "Une défaite pour ${x.nom(v.auteur)} ?", listOf("${x.nom(v.auteur)} a recommencé la partie ${v.code}. À vous de voter."))
+    }
+
+    /** Salon de Chessy Zombies : une notification par échange proposé à cette personne, puis une quand le sien a sa réponse. */
+    private fun annoncerEchanges(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        val attendus = Chessy.echanges(x.docs).filterValues { it.attend(x.moi) || it.de == x.moi && it.etat != EtatEchange.PROPOSE }
+        val cles = attendus.map { "${it.key} ${it.value.etat}" }.toSet(); val connus = prefs.getStringSet("echanges", emptySet()).orEmpty()
+        if (cles == connus) return
+        prefs.edit().putStringSet("echanges", cles).apply()
+        if (cles.isEmpty()) systeme.cancel(ID_ECHANGE)
+        val e = attendus.entries.firstOrNull { "${it.key} ${it.value.etat}" !in connus }?.value ?: return
+        if (!r.messages || devant && page?.substringBefore('/') == ChessyApp.module.id) return
+        val texte = when (e.etat) { EtatEchange.PROPOSE -> "${x.nom(e.de)} vous ${if (e.demande == null) "offre un objet" else "propose un échange"}."; EtatEchange.ACCEPTE -> "${x.nom(e.pour)} a accepté votre ${if (e.demande == null) "cadeau" else "échange"}."; EtatEchange.REFUSE -> "${x.nom(e.pour)} a refusé votre ${if (e.demande == null) "cadeau" else "échange"}." }
+        notifier(ID_ECHANGE, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, "${ChessyApp.module.id}/${ChessyApp.SALON}", "Salon de Chessy Zombies", listOf(texte))
     }
 
     fun repondre(action: String) {
@@ -327,6 +345,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         internal const val ID_NAVAL = 15
         /** Laisse de la place à d'autres jeux après `ID_NAVAL`. */
         internal const val ID_VOTE = 30
+        internal const val ID_ECHANGE = 31
         internal const val ACCEPTER = "accepter"
         internal const val REFUSER = "refuser"
         internal const val FAIT = "fait/"

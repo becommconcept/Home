@@ -7,6 +7,12 @@ import java.nio.file.Files
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
+import maison.jeux.chessy.Chessy
+import maison.jeux.chessy.Echange
+import maison.jeux.chessy.EtatEchange
+import maison.jeux.chessy.Objet
+import maison.jeux.chessy.PlaceObjet
+import maison.socle.json
 import maison.regles.Alertes
 import maison.regles.ArbitreNaval
 import maison.regles.ConfigNavale
@@ -101,6 +107,13 @@ class AvisTest {
         if (p().actif == "2") ordre("2", OrdreNaval.Tirer("p", 2, p().coup, 143)); assertEquals("À vous de tirer.", texte(Avis.ID_NAVAL))
         // Le second tir du même tour n'est pas annoncé de nouveau.
         systeme.cancel(Avis.ID_NAVAL); ordre("1", OrdreNaval.Tirer("p", 2, p().coup, 0)); assertEquals("1", p().actif); assertNull(avis(Avis.ID_NAVAL))
+    }
+
+    @Test fun `un echange du salon est annonce une fois puis sa reponse`() {
+        fun echange(id: String, e: Echange) = foyer.ecrire(Chessy.ECHANGE, id, "contenu" to json.encodeToJsonElement(Echange.serializer(), e))
+        val gants = Objet(PlaceObjet.GANTS, 4)
+        suite(); echange("a", Echange("2", "1", gants)); suite(); assertEquals("Prénom 2 vous offre un objet.", texte(Avis.ID_ECHANGE)); systeme.cancel(Avis.ID_ECHANGE); avis.examiner(); assertNull(avis(Avis.ID_ECHANGE))
+        echange("b", Echange("1", "2", gants, gants)); suite(); assertNull(avis(Avis.ID_ECHANGE)); echange("b", Echange("1", "2", gants, gants, EtatEchange.ACCEPTE)); suite(); assertEquals("Prénom 2 a accepté votre échange.", texte(Avis.ID_ECHANGE))
     }
 
     @Test fun `un vote est demande une seule fois`() {
