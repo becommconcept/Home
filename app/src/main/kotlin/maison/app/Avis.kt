@@ -148,12 +148,13 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
 
         demanderVote(x, modules, r, maintenant, zone)
         if (ChessyApp in modules) annoncerEchanges(x, r, maintenant, zone)
+        val coffre = if (ChessyApp in modules) annoncerCoffre(x, r, maintenant, zone) else null
 
         val rappels = TachesApp in modules && r.rappel > 0
         val attente = if (rappels) Taches.aFaire(x.docs, x.aujourdhui, x.minutes, moi) else emptyList()
         rappeler(x, attente, r, maintenant, zone)
         val annonce = (if (rappels) Taches.plusTard(x.docs, x.aujourdhui, x.minutes, moi).minOrNull() else null)?.let { x.aujourdhui.atTime(it / 60, it % 60).atZone(zone).toInstant().toEpochMilli() }
-        programmer(attente.isNotEmpty(), annonce, r, maintenant)
+        programmer(attente.isNotEmpty(), listOfNotNull(annonce, coffre).minOrNull(), r, maintenant)
     }
 
     private fun alerter(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
@@ -241,6 +242,17 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         if (!r.messages || devant && page?.substringBefore('/') == ChessyApp.module.id) return
         val texte = when (e.etat) { EtatEchange.PROPOSE -> "${x.nom(e.de)} vous ${if (e.demande == null) "offre un objet" else "propose un échange"}."; EtatEchange.ACCEPTE -> "${x.nom(e.pour)} a accepté votre ${if (e.demande == null) "cadeau" else "échange"}."; EtatEchange.REFUSE -> "${x.nom(e.pour)} a refusé votre ${if (e.demande == null) "cadeau" else "échange"}." }
         notifier(ID_ECHANGE, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, "${ChessyApp.module.id}/${ChessyApp.SALON}", "Salon de Chessy Zombies", listOf(texte))
+    }
+
+    /** Retour d'expédition : une seule notification. Rend l'heure du retour tant que le héros est dehors. */
+    private fun annoncerCoffre(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId): Long? {
+        val fin = Chessy.heros(x.docs)[x.moi]?.expedition?.fin
+        if (fin == null) { systeme.cancel(ID_COFFRE); return null }
+        if (maintenant < fin) return fin
+        if (prefs.getLong("coffre", 0) == fin) return null
+        prefs.edit().putLong("coffre", fin).apply()
+        if (r.messages && !(devant && page?.substringBefore('/') == ChessyApp.module.id)) notifier(ID_COFFRE, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, ChessyApp.module.id, "Votre héros est de retour", listOf("Il rapporte un coffre à ouvrir."))
+        return null
     }
 
     fun repondre(action: String) {
@@ -346,6 +358,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         /** Laisse de la place à d'autres jeux après `ID_NAVAL`. */
         internal const val ID_VOTE = 30
         internal const val ID_ECHANGE = 31
+        internal const val ID_COFFRE = 32
         internal const val ACCEPTER = "accepter"
         internal const val REFUSER = "refuser"
         internal const val FAIT = "fait/"

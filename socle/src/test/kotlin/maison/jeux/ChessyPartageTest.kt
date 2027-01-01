@@ -12,6 +12,7 @@ import maison.jeux.chessy.ArbitreChessy
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Echange
 import maison.jeux.chessy.EtatEchange
+import maison.jeux.chessy.Expedition
 import maison.jeux.chessy.Foyer
 import maison.jeux.chessy.Heros
 import maison.jeux.chessy.Objet
@@ -31,9 +32,9 @@ import maison.socle.json
 
 /** Chessy Zombies à travers la vraie liaison chiffrée. */
 class ChessyPartageTest {
-    private val base = Files.createTempDirectory("chessy").toFile(); private val ouverts = mutableListOf<Noeud>(); @Volatile private var jour = 20_800L
+    private val base = Files.createTempDirectory("chessy").toFile(); private val ouverts = mutableListOf<Noeud>(); @Volatile private var jour = 20_800L; @Volatile private var heure = 1_000_000_000L
     @AfterTest fun ranger() { ouverts.forEach { it.fermer() }; base.deleteRecursively() }
-    private fun central(port: Int = 0, version: Int = 9) = Central(File(base, "central"), port, version = version, arbitres = listOf(ArbitreChessy { jour })).also(ouverts::add)
+    private fun central(port: Int = 0, version: Int = 10) = Central(File(base, "central"), port, version = version, arbitres = listOf(ArbitreChessy({ jour }, { heure }))).also(ouverts::add)
     private fun telephone(c: Central, profil: String): Telephone {
         val d = File(base, "tel$profil").apply { mkdirs() }; val port = c.port
         if (!Telephone.estInscrit(d)) Telephone.inscrire(d, Adresse("127.0.0.1", port), profil, c.inviter().affiche)
@@ -73,7 +74,7 @@ class ChessyPartageTest {
     }
 
     @Test fun `un ecran central trop ancien ne recoit pas la demande`() {
-        val c = central(version = 8); val a = telephone(c, "1"); attendre("relié") { a.lien.value == Lien.CONNECTE }; Chessy.demander(a, OrdreChessy.Choisir(0, jour, RoleChessy.TANK)); Thread.sleep(300)
+        val c = central(version = 9); val a = telephone(c, "1"); attendre("relié") { a.lien.value == Lien.CONNECTE }; Chessy.demander(a, OrdreChessy.Choisir(0, jour, RoleChessy.TANK)); Thread.sleep(300)
         assertEquals(1, a.enAttente); assertNotNull(a.moi("1")); assertTrue(c.docs.value.deType(Chessy.ORDRE).isEmpty() && Chessy.heros(c.docs.value).isEmpty())
     }
 
@@ -105,5 +106,26 @@ class ChessyPartageTest {
         a.proposer("e", casque, gants); attendre("vu") { "e" in Chessy.echanges(b.docs.value) }; Chessy.demander(b, OrdreChessy.Vendre(b.moi("2")!!.version, jour, 0)); recus(b); b.repondre("e", true)
         assertTrue(sac(c, "2").isEmpty()); assertEquals(EtatEchange.PROPOSE, Chessy.echanges(c.docs.value).getValue("e").etat); assertEquals(Chessy.heros(c.docs.value)["2"], b.moi("2"), "les demandes suivantes restent valables")
         b.ecrire(Chessy.ECHANGE, "x", "contenu" to json.encodeToJsonElement(Echange.serializer(), Echange("1", "2", casque))); recus(b); assertEquals(setOf("e"), Chessy.echanges(c.docs.value).keys)
+    }
+
+    private fun Telephone.creer(p: String) { Chessy.demander(this, OrdreChessy.Choisir(0, jour, RoleChessy.TANK)); recus(this); attendre("créé") { moi(p) != null && !Chessy.enRoute(docs.value) } }
+
+    @Test fun `l expedition suit l horloge de l ecran central`() {
+        val c = central(); val a = telephone(c, "1"); recus(a); a.creer("1"); fun h() = Chessy.heros(c.docs.value).getValue("1")
+        Chessy.demander(a, OrdreChessy.Partir(1, jour, 5)); recus(a); assertEquals(heure + Expedition.DUREE, h().expedition?.fin)
+        Chessy.demander(a, OrdreChessy.Ouvrir(2, jour, Long.MAX_VALUE / 2)); recus(a); assertNotNull(h().expedition, "l'horloge du téléphone ne compte pas"); assertEquals(3, h().version)
+        heure += Expedition.DUREE; attendre("à jour") { a.moi("1")!!.version == 3 }; val coffre = Chessy.coffre(a.moi("1")!!, jour)
+        Chessy.demander(a, OrdreChessy.Ouvrir(3, jour, heure)); recus(a); assertNull(h().expedition); assertEquals(listOf(coffre.objet), h().sac); assertEquals(40 + coffre.pieces, h().pieces)
+        attendre("même héros") { a.moi("1") == h() }
+    }
+
+    @Test fun `seul un administrateur remet le jeu a zero et chacun peut recommencer`() = salon { c, a, b ->
+        c.ecrire("profil", "1", "nom" to "A", "admin" to true); c.ecrire("profil", "2", "nom" to "B"); a.proposer("e", casque, null)
+        Chessy.demander(b, OrdreChessy.Reinitialiser(jour = jour)); recus(b); assertEquals(2, Chessy.heros(c.docs.value).size)
+        Chessy.demander(a, OrdreChessy.Reinitialiser(jour = jour)); recus(a); assertTrue(Chessy.heros(c.docs.value).isEmpty() && Chessy.echanges(c.docs.value).isEmpty())
+        attendre("effacé partout") { listOf(a, b).all { Chessy.heros(it.docs.value).isEmpty() } }; assertNull(b.moi("2"))
+        Chessy.demander(b, OrdreChessy.Choisir(7, jour, RoleChessy.TANK)); recus(b); assertTrue(Chessy.heros(c.docs.value).isEmpty(), "une vieille demande ne recrée rien")
+        b.creer("2"); assertEquals(1, Chessy.heros(c.docs.value).getValue("2").version)
+        Chessy.demander(c, OrdreChessy.Reinitialiser(jour = jour)); assertTrue(Chessy.heros(c.docs.value).isEmpty(), "aussi depuis l'écran central")
     }
 }

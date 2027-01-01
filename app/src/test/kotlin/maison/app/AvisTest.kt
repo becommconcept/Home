@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Echange
 import maison.jeux.chessy.EtatEchange
+import maison.jeux.chessy.Expedition
+import maison.jeux.chessy.Heros
+import maison.jeux.chessy.RoleChessy
 import maison.jeux.chessy.Objet
 import maison.jeux.chessy.PlaceObjet
 import maison.socle.json
@@ -114,6 +117,12 @@ class AvisTest {
         val gants = Objet(PlaceObjet.GANTS, 4)
         suite(); echange("a", Echange("2", "1", gants)); suite(); assertEquals("Prénom 2 vous offre un objet.", texte(Avis.ID_ECHANGE)); systeme.cancel(Avis.ID_ECHANGE); avis.examiner(); assertNull(avis(Avis.ID_ECHANGE))
         echange("b", Echange("1", "2", gants, gants)); suite(); assertNull(avis(Avis.ID_ECHANGE)); echange("b", Echange("1", "2", gants, gants, EtatEchange.ACCEPTE)); suite(); assertEquals("Prénom 2 a accepté votre échange.", texte(Avis.ID_ECHANGE))
+    }
+
+    @Test fun `le retour d expedition est annonce une seule fois`() {
+        val fin = maintenant + Expedition.DUREE; fun poser(e: Expedition?) { foyer.ecrire(Chessy.TYPE, "1", "contenu" to json.encodeToJsonElement(Heros.serializer(), Heros(RoleChessy.TANK, 1, expedition = e))); suite() }
+        suite(); poser(Expedition(fin, 1)); assertNull(avis(Avis.ID_COFFRE)); maintenant = fin; avis.examiner(); assertEquals("Il rapporte un coffre à ouvrir.", texte(Avis.ID_COFFRE))
+        systeme.cancel(Avis.ID_COFFRE); avis.examiner(); assertNull(avis(Avis.ID_COFFRE)); poser(null); assertNull(avis(Avis.ID_COFFRE))
     }
 
     @Test fun `un vote est demande une seule fois`() {

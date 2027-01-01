@@ -1,10 +1,14 @@
 package maison.jeux.chessy
 
+import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.random.Random
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import maison.regles.Profils
 import maison.socle.Arbitre
 import maison.socle.Cle
 import maison.socle.Doc
@@ -28,8 +32,16 @@ sealed interface OrdreChessy {
     /** Garçon ou fille, pour un héros créé avant ce choix. Refusé ensuite : ce choix est définitif. */
     @Serializable @SerialName("incarner") data class Incarner(override val version: Int, override val jour: Long, val avatar: Avatar) : OrdreChessy
     @Serializable @SerialName("talent") data class Apprendre(override val version: Int, override val jour: Long, val talent: Talent) : OrdreChessy
-    @Serializable @SerialName("defense") data class Defendre(override val version: Int, override val jour: Long, val foyer: Foyer, val allies: List<Allie>, val gestes: List<GesteChessy>, val vagues: Int) : OrdreChessy
-    @Serializable @SerialName("duel") data class Affronter(override val version: Int, override val jour: Long, val foyer: Foyer, val adversaire: Allie, val stat: StatChessy, val gestes: List<GesteChessy>) : OrdreChessy
+    @Serializable @SerialName("defense") data class Defendre(override val version: Int, override val jour: Long, val foyer: Foyer, val allies: List<Allie>, val gestes: List<GesteChessy>, val vagues: Int, val debut: Long = 0) : OrdreChessy
+    @Serializable @SerialName("duel") data class Affronter(override val version: Int, override val jour: Long, val foyer: Foyer, val adversaire: Allie, val stat: StatChessy, val gestes: List<GesteChessy>, val debut: Long = 0) : OrdreChessy
+    /** Mme Picazombie. */
+    @Serializable @SerialName("boss") data class Combattre(override val version: Int, override val jour: Long, val foyer: Foyer, val allies: List<Allie>, val gestes: List<GesteChessy>, val debut: Long = 0) : OrdreChessy
+    /** Départ et retour d'expédition. `quand` est remplacé par l'heure de l'écran central : avancer l'horloge du téléphone ne sert à rien. */
+    @Serializable @SerialName("partir") data class Partir(override val version: Int, override val jour: Long, val quand: Long) : OrdreChessy
+    @Serializable @SerialName("ouvrir") data class Ouvrir(override val version: Int, override val jour: Long, val quand: Long) : OrdreChessy
+    @Serializable @SerialName("manger") data class Manger(override val version: Int, override val jour: Long, val quand: Long) : OrdreChessy
+    /** Efface les héros et les échanges de tout le monde. Réservé à un administrateur. */
+    @Serializable @SerialName("reinitialiser") data class Reinitialiser(override val version: Int = 0, override val jour: Long) : OrdreChessy
     /** `rang` : place dans le sac, ou dans la boutique pour un achat. */
     @Serializable @SerialName("equiper") data class Equiper(override val version: Int, override val jour: Long, val rang: Int) : OrdreChessy
     @Serializable @SerialName("vendre") data class Vendre(override val version: Int, override val jour: Long, val rang: Int) : OrdreChessy
@@ -73,6 +85,8 @@ object Chessy {
     const val ECHANGES = 5
     /** Écart toléré entre le niveau global vu par un téléphone resté hors ligne et celui de l'écran central. */
     private const val ECART = 15
+    /** Écart toléré entre l'horloge d'un téléphone et celle de l'écran central. */
+    private const val AVANCE = 2 * 60_000L
 
     private fun lire(d: Doc?): Heros? = d?.takeIf { !it.supprime }?.champs?.get(CONTENU)?.let { runCatching { json.decodeFromJsonElement(Heros.serializer(), it) }.getOrNull() }
     private fun ordre(champs: Doc): OrdreChessy? = champs.champs[CONTENU]?.let { runCatching { json.decodeFromJsonElement(OrdreChessy.serializer(), it) }.getOrNull() }
@@ -95,20 +109,38 @@ object Chessy {
     }
 
     fun graine(h: Heros) = h.graine + h.version * 7919L
-    fun defense(h: Heros, foyer: Foyer, nom: String, allies: List<Allie>) = Defense(h, foyer, nom, allies, graine(h), h.defenses > 0)
-    fun duel(h: Heros, foyer: Foyer, nom: String, adversaire: Allie, stat: StatChessy) = Duel(h, foyer, nom, adversaire, stat, graine(h), h.duels > 0)
+    fun defense(h: Heros, foyer: Foyer, nom: String, allies: List<Allie>, debut: Long = 0) = Defense(h, foyer, nom, allies, graine(h), h.defenses > 0, debut)
+    fun boss(h: Heros, foyer: Foyer, nom: String, allies: List<Allie>, debut: Long = 0) = Boss(h, foyer, nom, allies, graine(h), debut)
+    fun duel(h: Heros, foyer: Foyer, nom: String, adversaire: Allie, stat: StatChessy, debut: Long = 0) = Duel(h, foyer, nom, adversaire, stat, graine(h), h.duels > 0, debut)
+
+    /** Coffre rapporté par l'expédition de `h`, ouvert ce jour-là. En janvier, il contient une fois sur deux une galette des rois. */
+    fun coffre(h: Heros, jour: Long): Coffre {
+        val d = Random(graine(h) xor 0xC0FF); val objet = Heros.tirer(d, h.niveau, PlaceObjet.entries[d.nextInt(PlaceObjet.entries.size)], Rarete.tirer(d))
+        val janvier = listOfNotNull(h.expedition?.depart, jour).any { LocalDate.ofEpochDay(it).monthValue == 1 }
+        return Coffre(objet, (3 + d.nextInt(4)) * (10 + h.niveau), d.nextBoolean() && janvier)
+    }
+    fun absent(h: Heros) = h.expedition != null
 
     /** Règles, les mêmes sur le téléphone et sur l'écran central. Nul si la demande est impossible. */
     fun appliquer(avant: Heros?, o: OrdreChessy, qui: String, echanges: Map<String, Echange> = emptyMap()): Heros? {
-        if (avant == null) return (o as? OrdreChessy.Choisir)?.let { Heros(it.role, qui.hashCode() * 1_000_003L, 1, avatar = it.avatar).aujourdhui(it.jour) }
+        if (avant == null) return (o as? OrdreChessy.Choisir)?.takeIf { it.version == 0 }?.let { Heros(it.role, qui.hashCode() * 1_000_003L, 1, avatar = it.avatar).aujourdhui(it.jour) }
         if (o.version != avant.version || o.jour < avant.jour) return null
         val h = avant.aujourdhui(o.jour)
+        if (h.expedition != null && o !is OrdreChessy.Ouvrir) return null
         val suite = when (o) {
             is OrdreChessy.Choisir -> if (o.role == h.role) null else h.copy(role = o.role)
             is OrdreChessy.Incarner -> if (h.avatar != null) null else h.copy(avatar = o.avatar)
             is OrdreChessy.Apprendre -> if (h.peutApprendre(o.talent)) h.copy(talents = h.talents + (o.talent to h.talents.rang(o.talent) + 1)) else null
             is OrdreChessy.Defendre -> defendre(h, o)
             is OrdreChessy.Affronter -> affronter(h, o)
+            is OrdreChessy.Combattre -> if (h.bossLe(o.jour)) combattre(h, o) else null
+            is OrdreChessy.Partir -> h.copy(expedition = Expedition(o.quand + Expedition.DUREE, o.jour))
+            // Trop tôt : rien ne change, mais la demande compte.
+            is OrdreChessy.Ouvrir -> h.expedition?.let { e -> if (o.quand + AVANCE < e.fin) h else coffre(h, o.jour).let { c ->
+                h.copy(expedition = null, sac = ranger(h.sac, listOf(c.objet)), pieces = h.pieces + c.pieces, galettes = h.galettes + if (c.galette) 1 else 0)
+            } }
+            is OrdreChessy.Manger -> if (h.galettes > 0 && o.quand >= h.regal) h.copy(galettes = h.galettes - 1, regal = o.quand + Heros.REGAL) else null
+            is OrdreChessy.Reinitialiser -> null
             is OrdreChessy.Equiper -> h.sac.getOrNull(o.rang)?.let { n -> h.porter(n).copy(sac = h.sac.mapIndexedNotNull { i, x -> if (i == o.rang) h.porte[n.place] else x }) }
             is OrdreChessy.Vendre -> h.sac.getOrNull(o.rang)?.let { n -> h.copy(sac = h.sac.filterIndexed { i, _ -> i != o.rang }, pieces = h.pieces + n.reprise) }
             is OrdreChessy.Acheter -> h.boutique.getOrNull(o.rang)?.takeIf { it.prix <= h.pieces }?.let { n ->
@@ -134,7 +166,7 @@ object Chessy {
     fun rattrapage(h: Heros, f: Foyer) = if (h.niveau < f.meilleur) 1.5 else 1.0
 
     private fun defendre(h: Heros, o: OrdreChessy.Defendre): Heros {
-        val d = defense(h, o.foyer, "", o.allies); d.rejouer(o.gestes, o.vagues)
+        val d = defense(h, o.foyer, "", o.allies, o.debut); d.rejouer(o.gestes, o.vagues)
         val r = h.copy(record = max(h.record, d.vagues))
         if (!d.comptee) return r
         val k = rattrapage(h, o.foyer)
@@ -143,17 +175,29 @@ object Chessy {
     }
 
     private fun affronter(h: Heros, o: OrdreChessy.Affronter): Heros {
-        val d = duel(h, o.foyer, "", o.adversaire, o.stat); d.rejouer(o.gestes, 0)
+        val d = duel(h, o.foyer, "", o.adversaire, o.stat, o.debut); d.rejouer(o.gestes, 0)
         val issue = d.combat.issue; val r = h.copy(victoires = h.victoires + if (issue == true) 1 else 0)
         if (!d.comptee) return r
         // Un abandon use un duel et ne rapporte rien.
         return (if (issue == null) r else r.gagner(o.stat, Duel.xp(h.niveau, issue) * rattrapage(h, o.foyer))).copy(duels = h.duels - 1)
     }
 
+    private fun combattre(h: Heros, o: OrdreChessy.Combattre): Heros {
+        val b = boss(h, o.foyer, "", o.allies, o.debut); b.rejouer(o.gestes, 0)
+        val x = b.xp * rattrapage(h, o.foyer); val r = h.gagner(StatChessy.PV, x).gagner(b.moi.role!!.arme, x).copy(boss = o.jour)
+        return if (b.combat.issue == true) r.copy(pieces = h.pieces + b.pieces, sac = ranger(h.sac, listOf(b.butin)), tableaux = h.tableaux + 1) else r
+    }
+
     fun demander(n: Noeud, o: OrdreChessy) { n.ecrire(ORDRE, nouvelId(), CONTENU to json.encodeToJsonElement(OrdreChessy.serializer(), o)) }
 
-    internal fun recevoir(n: Noeud, qui: String, m: Modif, aujourdhui: Long) {
-        val o = json.decodeFromJsonElement(OrdreChessy.serializer(), m.champs[CONTENU] ?: return)
+    internal fun recevoir(n: Noeud, qui: String, m: Modif, aujourdhui: Long, maintenant: Long) {
+        val o = when (val recu = json.decodeFromJsonElement(OrdreChessy.serializer(), m.champs[CONTENU] ?: return)) {
+            is OrdreChessy.Partir -> recu.copy(quand = maintenant)
+            is OrdreChessy.Ouvrir -> recu.copy(quand = maintenant)
+            is OrdreChessy.Manger -> recu.copy(quand = min(recu.quand, maintenant))
+            is OrdreChessy.Reinitialiser -> { if (Profils.peutConfigurer(n.docs.value, qui)) effacer(n); return }
+            else -> recu
+        }
         val h = lire(n.docs.value[Cle(TYPE, qui)])
         // Une horloge en avance ne donne pas de combats en plus.
         if (o.jour > aujourdhui || !plausible(n, qui, h, o)) return
@@ -172,20 +216,30 @@ object Chessy {
         ecrire(n, qui, apres)
     }
 
+    /** Tout repart de zéro. Une fiche supprimée l'est pour toujours : les héros sont donc vidés, pas supprimés. */
+    internal fun effacer(n: Noeud) {
+        n.docs.value.deType(TYPE).forEach { n.ecrire(TYPE, it.id, CONTENU to null) }
+        n.docs.value.deType(ECHANGE).forEach { n.supprimer(ECHANGE, it.id) }
+    }
+    /** Depuis l'écran central, qui a déjà demandé un administrateur. */
+    internal fun remettreAZero(n: Noeud, m: Modif) { if (m.champs[CONTENU]?.let { json.decodeFromJsonElement(OrdreChessy.serializer(), it) } is OrdreChessy.Reinitialiser) effacer(n) }
+
     private fun ecrire(n: Noeud, qui: String, h: Heros) { n.ecrire(TYPE, qui, CONTENU to json.encodeToJsonElement(Heros.serializer(), h)) }
     /** Demande sans effet, mais comptée. */
     private fun refuser(n: Noeud, qui: String, h: Heros?, o: OrdreChessy) { if (h != null && o.version == h.version && o.jour >= h.jour) ecrire(n, qui, h.copy(version = h.version + 1)) }
 
     private fun plausible(n: Noeud, qui: String, h: Heros?, o: OrdreChessy): Boolean {
-        val vu = when (o) { is OrdreChessy.Defendre -> o.foyer; is OrdreChessy.Affronter -> o.foyer; else -> return true }
+        val vu = when (o) { is OrdreChessy.Defendre -> o.foyer; is OrdreChessy.Affronter -> o.foyer; is OrdreChessy.Combattre -> o.foyer; else -> return true }
         val vrai = foyer(n.docs.value, o.jour, h, qui)
         return abs(vu.niveau - vrai.niveau) <= ECART && vu.meilleur <= vrai.meilleur + ECART
     }
 }
 
 /** Autorité du jeu, sur l'écran central seulement. */
-class ArbitreChessy(private val aujourdhui: () -> Long = { java.time.LocalDate.now().toEpochDay() }) : Arbitre {
+class ArbitreChessy(private val aujourdhui: () -> Long = { LocalDate.now().toEpochDay() }, private val maintenant: () -> Long = System::currentTimeMillis) : Arbitre {
     override val ordres = setOf(Chessy.ORDRE)
     override val proteges = setOf(Chessy.TYPE, Chessy.ECHANGE)
-    override fun trancher(n: Noeud, central: Boolean, profil: String?, modif: Modif) { if (!central && profil != null) Chessy.recevoir(n, profil, modif, aujourdhui()) }
+    override fun trancher(n: Noeud, central: Boolean, profil: String?, modif: Modif) {
+        if (central) Chessy.remettreAZero(n, modif) else if (profil != null) Chessy.recevoir(n, profil, modif, aujourdhui(), maintenant())
+    }
 }

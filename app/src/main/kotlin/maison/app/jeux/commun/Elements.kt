@@ -34,6 +34,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import maison.app.Bouton
 import maison.app.BoutonRond
@@ -68,11 +70,23 @@ internal fun IconesClaires() {
     }
 }
 
+/** Le jeu prend tout l'écran : les barres d'Android se cachent, et reviennent un instant en glissant depuis un bord. */
 @Composable
-internal fun BarreJeu(titre: String, sousTitre: String?, code: String? = null, droite: @Composable RowScope.() -> Unit = {}) = Row(
+internal fun ToutLEcran() {
+    val vue = LocalView.current
+    DisposableEffect(vue) {
+        val fenetre = (vue.context as? android.app.Activity)?.window ?: return@DisposableEffect onDispose {}
+        val barres = WindowCompat.getInsetsController(fenetre, vue); val avant = barres.systemBarsBehavior
+        barres.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; barres.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { barres.show(WindowInsetsCompat.Type.systemBars()); barres.systemBarsBehavior = avant }
+    }
+}
+
+@Composable
+internal fun BarreJeu(titre: String, sousTitre: String?, code: String? = null, retour: Boolean = true, droite: @Composable RowScope.() -> Unit = {}) = Row(
     Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = d(40, 14), vertical = d(20, 8)), Arrangement.spacedBy(d(20, 10)), Alignment.CenterVertically,
 ) {
-    BoutonRond(R.drawable.ic_retour, "Retour", clic = LocalInterieure.current.retour)
+    if (retour) BoutonRond(R.drawable.ic_retour, "Retour", clic = LocalInterieure.current.retour)
     Column(Modifier.weight(1f)) {
         Texte(titre, t(46, 21), Modifier.semantics { heading() }, 800, lignes = 1)
         if (sousTitre != null) Texte(sousTitre, t(28, 14), couleur = c.discret, lignes = 1)

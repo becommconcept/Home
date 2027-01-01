@@ -8,7 +8,8 @@ import kotlinx.serialization.Serializable
 
 enum class StatChessy(val nom: String) { PV("PV"), DEGATS("Dégâts"), SOIN("Soin"), CRITIQUE("Critique"), ESQUIVE("Esquive"), BLOCAGE("Blocage"), VITESSE("Vitesse") }
 enum class Rarete(val nom: String, internal val bonus: Int, internal val points: Int, internal val vagues: Int) {
-    COMMUN("Commun", 0, 0, 10), PEU_COMMUN("Peu commun", 1, 5, 20), RARE("Rare", 2, 8, 40), EPIQUE("Épique", 3, 12, 90), LEGENDAIRE("Légendaire", 4, 16, 200)
+    COMMUN("Commun", 0, 0, 10), PEU_COMMUN("Peu commun", 1, 5, 20), RARE("Rare", 2, 8, 40), EPIQUE("Épique", 3, 12, 90), LEGENDAIRE("Légendaire", 4, 16, 200);
+    internal companion object { fun tirer(h: Random): Rarete { val d = h.nextDouble(); return if (d < .6) COMMUN else if (d < .85) PEU_COMMUN else if (d < .95) RARE else if (d < .99) EPIQUE else LEGENDAIRE } }
 }
 enum class PlaceObjet(val nom: String, internal val modeles: List<String>, internal val bonus: List<StatChessy>) {
     ARME("Arme", emptyList(), listOf(StatChessy.CRITIQUE, StatChessy.VITESSE)),
@@ -35,6 +36,13 @@ data class Objet(val place: PlaceObjet, val niveau: Int, val rarete: Rarete = Ra
     fun nom(role: RoleChessy) = (if (place == PlaceObjet.ARME) when (role) { RoleChessy.TANK -> "Masse et bouclier"; RoleChessy.EPEISTE -> "Épée"; RoleChessy.TIREUR -> "Arc"; RoleChessy.SOIGNEUR -> "Bâton" } else place.modeles[modele % place.modeles.size]) + " " + SUITES[suite % SUITES.size]
 }
 
+/** Sortie de douze heures. `fin` : heure du retour, donnée par l'écran central. `depart` : jour du départ. */
+@Serializable
+data class Expedition(val fin: Long, val depart: Long) { companion object { const val DUREE = 12 * 3_600_000L } }
+
+/** Ce qu'une expédition rapporte. */
+data class Coffre(val objet: Objet, val pieces: Int, val galette: Boolean)
+
 /** Héros d'une personne. `version` augmente à chaque changement ; `jour` est le dernier jour compté, en jours depuis 1970. */
 @Serializable
 data class Heros(
@@ -46,7 +54,15 @@ data class Heros(
     val record: Int = 0, val victoires: Int = 0, val malchance: Int = 0,
     /** Garçon ou fille, choisi une fois pour toutes. Nul pour un héros créé avant ce choix. */
     val avatar: Avatar? = null, val talents: Map<Talent, Int> = emptyMap(),
+    /** Parti en expédition, ou revenu avec un coffre encore fermé. Rien d'autre n'est possible d'ici là. */
+    val expedition: Expedition? = null,
+    /** Parts de galette des rois gardées, et fin de l'effet de la dernière mangée. */
+    val galettes: Int = 0, val regal: Long = 0,
+    /** Dernier jour où Mme Picazombie a été affrontée, et victoires contre elle. */
+    val boss: Long = 0, val tableaux: Int = 0,
 ) {
+    fun galetteA(quand: Long) = quand in regal - REGAL until regal
+    fun bossLe(j: Long) = boss < j
     val arme get() = role.arme
     fun rang(s: StatChessy) = maitrises[s]?.rang ?: 1
     private fun moyenne(vararg p: PlaceObjet) = p.map { porte[it]?.niveau ?: 1 }.average()
@@ -88,6 +104,9 @@ data class Heros(
     companion object {
         const val DEFENSES = 3
         const val DUELS = 2
+        /** Une galette : 10 % de mieux partout pendant dix minutes. */
+        const val GALETTE = 1.1
+        const val REGAL = 10 * 60_000L
         fun puissance(niveau: Int) = 1 + .04 * niveau
 
         internal fun combattant(role: RoleChessy, nom: String, ennemi: Boolean, niveau: Int, pv: Double, arme: Double, points: (StatChessy) -> Int, moi: Boolean = false, talents: Talents? = null, passifs: Boolean = false): Combattant {

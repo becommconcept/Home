@@ -24,6 +24,8 @@ enum class Zombie(val nom: String, val seuil: Int, val pv: Double, val degats: D
     CRACHEUR("Cracheur", 30, .85, .75, 85.0, 5.0, 0.0),
     HURLEUR("Hurleur", 45, .9, .7, 88.0, 8.0, 0.0),
     COLOSSE("Colosse", 0, 1.35, 1.05, 85.0, 0.0, 12.0),
+    /** Seule face à l'équipe, une fois par jour : elle n'apparaît jamais dans une vague. */
+    PICAZOMBIE("Mme Picazombie", 0, .96, 1.8, 130.0, 4.0, 8.0),
 }
 
 /** `energie` : ce que coûte une compétence. Attaque, garde et esquive en rapportent 1, la potion ne coûte rien. Changer de rôle ne prend pas le tour. */
@@ -85,6 +87,11 @@ class Combattant(
         val part = pv / this.pvMax; role = f.role; pvMax = f.pvMax; degats = f.degats; soin = f.soin; critique = f.critique; esquive = f.esquive; blocage = f.blocage; vitesse = f.vitesse
         pv = pvMax * part; provoque = 0; riposte = false; forteresse = false; energie = min(5, energie + 1); bascule = Combat.BASCULE
     }
+    /** Galette des rois : toutes les stats montent ensemble, dans tous les rôles. */
+    internal fun renforcer(k: Double) {
+        pvMax *= k; pv *= k; degats *= k; soin *= k; critique *= k; esquive *= k; blocage *= k; vitesse *= k
+        formes.values.forEach { it.renforcer(k) }
+    }
     var place = 0; internal set
     var pv = pvMax; internal set
     var energie = 1; internal set
@@ -97,7 +104,7 @@ class Combattant(
     var riposte = false; internal set
     var garde = false; internal set
     var pret = false; internal set
-    /** Le Colosse prévient un tour avant de frapper fort. */
+    /** Le Colosse et Mme Picazombie préviennent un tour avant de frapper fort. */
     var charge = false; internal set
     var saigne = 0; internal set
     var poison = 0; internal set
@@ -176,7 +183,7 @@ class Combat(heros: List<Combattant>, ennemis: List<Combattant>, private val has
 
     private fun frapper(a: Combattant, d: Combattant, force: Double, faits: MutableList<Fait>, plusCritique: Double = 0.0, sur: Boolean = false, certain: Boolean = false, retour: Boolean = false): Double {
         if (!a.vivant || !d.vivant) return 0.0
-        val tir = a.role == RoleChessy.TIREUR || a.role == RoleChessy.SOIGNEUR || a.zombie == Zombie.CRACHEUR
+        val tir = a.role == RoleChessy.TIREUR || a.role == RoleChessy.SOIGNEUR || a.zombie == Zombie.CRACHEUR || a.zombie == Zombie.PICAZOMBIE
         if (!sur && chance(d.esquive + if (d.pret) 20 else 0)) { d.esquives++; faits += Fait(Fait.Genre.ESQUIVE, d.place, a.place, tir = tir); return 0.0 }
         var x = a.degats * force * (.9 + .2 * de()) * ardeur
         if (a.ennemi && tous.any { it.zombie == Zombie.HURLEUR && it.vivant && it !== a }) x *= 1.2
@@ -221,6 +228,17 @@ class Combat(heros: List<Combattant>, ennemis: List<Combattant>, private val has
             return
         }
         val d = l[hasard.nextInt(l.size)]
+        if (a.zombie == Zombie.PICAZOMBIE) {
+            fun peindre(nom: String) { faits += Fait(Fait.Genre.ACTION, a.place, a.place, texte = nom) }
+            if (a.charge) { a.charge = false; peindre("Grande fresque"); vivants(!a.ennemi).forEach { frapper(a, it, 1.0, faits) } }
+            else when (a.tours % 5) {
+                2 -> { peindre("Rouge vif"); if (frapper(a, d, .8, faits) > 0 && d.vivant) { d.saigne = 2; d.parSaignement = a.degats * .2 } }
+                3 -> { peindre("Période bleue"); if (frapper(a, d, .8, faits) > 0 && d.vivant) d.energie = max(0, d.energie - 1) }
+                4 -> { a.charge = true; faits += Fait(Fait.Genre.ANNONCE, a.place, a.place, texte = "Mme Picazombie prépare une grande fresque !") }
+                else -> frapper(a, d, 1.0, faits)
+            }
+            return
+        }
         if (frapper(a, d, 1.0, faits) > 0 && a.zombie == Zombie.CRACHEUR && d.vivant) { d.poison = 2; d.parPoison = a.degats * .25 }
     }
 

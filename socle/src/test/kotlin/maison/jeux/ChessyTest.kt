@@ -1,5 +1,6 @@
 package maison.jeux
 
+import java.time.LocalDate
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,7 +11,9 @@ import kotlin.test.assertTrue
 import maison.jeux.chessy.Action
 import maison.jeux.chessy.Affrontement
 import maison.jeux.chessy.Allie
+import maison.jeux.chessy.Boss
 import maison.jeux.chessy.Chessy
+import maison.jeux.chessy.Expedition
 import maison.jeux.chessy.Combat
 import maison.jeux.chessy.Defense
 import maison.jeux.chessy.Duel
@@ -177,5 +180,44 @@ val seul = tenir(RoleChessy.EPEISTE); val change = listOf(RoleChessy.TANK, RoleC
     @Test fun `un achat peut rester dans le sac`() {
         val h = neuf().copy(pieces = 10_000); val o = h.boutique[0]!!; val n = Chessy.appliquer(h, OrdreChessy.Acheter(h.version, jour, 0, porter = false), "1")!!
         assertEquals(listOf(o), n.sac); assertEquals(h.porte, n.porte); assertEquals(h.pieces - o.prix, n.pieces)
+    }
+
+    @Test fun `en expedition on ne fait rien et on revient avec un coffre`() {
+        val h = neuf(); val t = 1_000_000_000L; val p = Chessy.appliquer(h, OrdreChessy.Partir(h.version, jour, t), "1")!!; assertEquals(Expedition(t + 12 * 3_600_000L, jour), p.expedition)
+        assertNull(Chessy.appliquer(p, OrdreChessy.Partir(p.version, jour, t), "1")); assertNull(Chessy.appliquer(p, OrdreChessy.Choisir(p.version, jour, RoleChessy.TANK), "1")); assertNull(Chessy.appliquer(p, OrdreChessy.Defendre(p.version, jour, Foyer(2, 2), emptyList(), emptyList(), 0), "1"))
+        assertEquals(p.copy(version = p.version + 1), Chessy.appliquer(p, OrdreChessy.Ouvrir(p.version, jour, t + 11 * 3_600_000L), "1"), "trop tôt")
+        val c = Chessy.coffre(p, jour); val r = Chessy.appliquer(p, OrdreChessy.Ouvrir(p.version, jour, p.expedition!!.fin), "1")!!; assertNull(r.expedition); assertEquals(listOf(c.objet), r.sac); assertEquals(p.pieces + c.pieces, r.pieces)
+    }
+
+    @Test fun `les galettes viennent en janvier et donnent dix minutes de mieux partout`() {
+        fun galettes(mois: Int) = (1..400).count { g -> val j = LocalDate.of(2027, mois, 12).toEpochDay(); Chessy.coffre(neuf().copy(graine = g * 7L, expedition = Expedition(0, j)), j).galette }
+        assertTrue(galettes(1) in 150..250, "${galettes(1)}"); assertEquals(0, galettes(2)); assertEquals(0, galettes(12))
+        val t = 1_000_000_000L; val a = fort(RoleChessy.TIREUR, 10).copy(galettes = 1); assertNull(Chessy.appliquer(a.copy(galettes = 0), OrdreChessy.Manger(a.version, jour, t), "1"))
+        val h = Chessy.appliquer(a, OrdreChessy.Manger(a.version, jour, t), "1")!!; assertEquals(0, h.galettes); assertTrue(h.galetteA(t) && h.galetteA(t + 599_999)); assertFalse(h.galetteA(t + 600_000) || h.galetteA(t - 1))
+        assertNull(Chessy.appliquer(h.copy(galettes = 1), OrdreChessy.Manger(h.version, jour, t + 60_000), "1"), "une à la fois")
+        val f = Foyer(h.niveau, h.niveau); val sans = Chessy.defense(h, f, "", emptyList(), t + 600_000).moi; val avec = Chessy.defense(h, f, "", emptyList(), t + 60_000); val b = avec.moi
+        listOf(sans.pvMax to b.pvMax, sans.degats to b.degats, sans.critique to b.critique, sans.esquive to b.esquive, sans.blocage to b.blocage, sans.vitesse to b.vitesse).forEach { (x, y) -> assertEquals(1.1, y / x, 1e-9) }; assertEquals(b.pvMax, b.pv)
+        assertEquals(1.1, Chessy.duel(h, f, "", Allie(RoleChessy.TANK, "x"), StatChessy.PV, t + 1).moi.pvMax / Chessy.duel(h, f, "", Allie(RoleChessy.TANK, "x"), StatChessy.PV).moi.pvMax, 1e-9)
+        // L'écran central retrouve le même combat, galette comprise, même après un changement de rôle.
+        avec.prochain(mutableListOf()); avec.finir(3); val n = Chessy.appliquer(h, OrdreChessy.Defendre(h.version, jour, f, emptyList(), avec.gestes, avec.vagues, t + 60_000), "1")!!; assertEquals(avec.vagues, n.record)
+    }
+
+    @Test fun `Mme Picazombie vient une fois par jour et se bat comme les autres`() {
+        var gagnes = 0; var perdus = 0
+        for (g in 1..60) {
+            val h = fort(RoleChessy.entries[g % 4], 1 + g % 30).instruit().copy(graine = g * 31L); val f = Foyer(h.niveau, h.niveau); val amis = RoleChessy.entries.filter { it != h.role }.map { Allie(it, "a") }; val b = Chessy.boss(h, f, "", amis); b.finir()
+            val n = Chessy.appliquer(h, OrdreChessy.Combattre(h.version, jour, f, amis, b.gestes), "1")!!; assertEquals(jour, n.boss); assertEquals(h.defenses, n.defenses)
+            if (b.combat.issue == true) { gagnes++; assertEquals(1, n.tableaux); assertTrue(n.sac.single().rarete >= Rarete.RARE); assertEquals(h.pieces + 3 * (10 + f.niveau), n.pieces) } else { perdus++; assertTrue(n.sac.isEmpty()); assertEquals(h.pieces, n.pieces) }
+            assertNull(Chessy.appliquer(n, OrdreChessy.Combattre(n.version, jour, f, amis, b.gestes), "1")); assertTrue(n.bossLe(jour + 1))
+            val parti = Chessy.appliquer(h, OrdreChessy.Combattre(h.version, jour, f, amis, b.gestes.dropLast(1)), "1")!!; assertEquals(jour, parti.boss); assertEquals(h.maitrises, parti.maitrises)
+        }
+        assertTrue(gagnes > 0 && perdus > 0)
+    }
+
+    @Test fun `Mme Picazombie est un vrai defi pour chaque role`() {
+        for (n in listOf(1, 10, 20, 38, 55)) {
+            val parts = RoleChessy.entries.associateWith { r -> val h = fort(r, n).instruit(); (1..200).count { g -> Boss(h, Foyer(h.niveau, h.niveau), "", RoleChessy.entries.filter { it != r }.map { Allie(it, "a") }, g.toLong()).also { it.finir() }.combat.issue == true } / 200.0 }
+            println("Picazombie, rang $n : $parts"); assertTrue(parts.values.all { it in .45..(.95) }, "rang $n : $parts")
+        }
     }
 }

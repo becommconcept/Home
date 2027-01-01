@@ -78,6 +78,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import maison.app.Bouton
+import maison.app.BoutonRond
 import maison.app.Confirmer
 import maison.app.Contexte
 import maison.app.Corps
@@ -96,6 +97,7 @@ import maison.app.jeux.commun.rememberSon
 import maison.app.t
 import maison.jeux.chessy.Action
 import maison.jeux.chessy.Affrontement
+import maison.jeux.chessy.Boss
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Combattant
 import maison.jeux.chessy.Defense
@@ -117,6 +119,7 @@ private const val HAUT = 660f
 private const val PIED = 492f
 private val HEROS = listOf(Offset(112f, 462f), Offset(152f, 392f), Offset(66f, 372f), Offset(112f, 322f))
 private val ZOMBIES = listOf(Offset(286f, 446f), Offset(232f, 384f), Offset(318f, 362f), Offset(226f, 318f), Offset(292f, 300f), Offset(250f, 262f), Offset(318f, 256f), Offset(240f, 226f))
+private val PEINTURES = listOf(Color(0xFFE23B3B), Color(0xFF2F6FE0), Color(0xFFF4C22B), Color(0xFF2FA866), Color(0xFFE86BB0))
 /** À plus de cinq, tout le monde se serre. */
 private val HEROS_FOULE = listOf(Offset(98f, 474f), Offset(146f, 410f), Offset(46f, 396f), Offset(100f, 340f))
 private val ZOMBIES_FOULE = listOf(Offset(298f, 468f), Offset(228f, 424f), Offset(344f, 402f), Offset(274f, 372f), Offset(208f, 350f), Offset(326f, 334f), Offset(258f, 308f), Offset(202f, 288f))
@@ -165,10 +168,10 @@ private class Scene(val a: Affrontement, private val vibrer: (Boolean) -> Unit) 
     fun installer() {
         val l = a.combat.tous; val foule = l.size > 5; val rangs = intArrayOf(0, 0)
         figures = l.map { c ->
-            val place = if (a is Duel) if (c.ennemi) Offset(292f, 418f) else Offset(104f, 446f) else (if (c.ennemi) if (foule) ZOMBIES_FOULE else ZOMBIES else if (foule) HEROS_FOULE else HEROS)[rangs[if (c.ennemi) 1 else 0]++]
-            Figure(c, place, (if (c.zombie == Zombie.COLOSSE) 1.65f else 1f) * if (foule) .8f else 1f)
+            val place = if (a is Boss && c.ennemi) Offset(268f, 440f) else if (a is Duel) if (c.ennemi) Offset(292f, 418f) else Offset(104f, 446f) else (if (c.ennemi) if (foule) ZOMBIES_FOULE else ZOMBIES else if (foule) HEROS_FOULE else HEROS)[rangs[if (c.ennemi) 1 else 0]++]
+            Figure(c, place, (if (c.zombie == Zombie.COLOSSE) 1.65f else if (c.zombie == Zombie.PICAZOMBIE) 1.9f else 1f) * if (foule) .8f else 1f)
         }
-        titre = if (a is Defense) "Vague ${a.vagues + 1}" else "Arène"
+        titre = when (a) { is Defense -> "Vague ${a.vagues + 1}"; is Boss -> "Picazombie"; is Duel -> "Arène" }
     }
 
     private suspend fun attendre(ms: Int) = delay((ms / vitesse).toLong())
@@ -211,7 +214,7 @@ private class Scene(val a: Affrontement, private val vibrer: (Boolean) -> Unit) 
         val de = figure(f.de) ?: return; val vers = figure(f.vers) ?: return
         if (f.tir) {
             val zombie = de.c.zombie != null; val soigneur = de.c.soin > 0
-            val t = Trait(de.coeur, vers.coeur, if (zombie) Color(0xFFA8E23A) else if (soigneur) Color(0xFF8FF5D2) else Color(0xFFF1E4BE), !zombie && !soigneur); trait = t
+            val t = Trait(de.coeur, vers.coeur, if (de.c.zombie == Zombie.PICAZOMBIE) PEINTURES.random() else if (zombie) Color(0xFFA8E23A) else if (soigneur) Color(0xFF8FF5D2) else Color(0xFFF1E4BE), !zombie && !soigneur); trait = t
             t.avance.animateTo(1f, duree(230)); trait = null
         } else {
             launch { de.pas.animateTo((vers.pied - de.pied) * .62f, tween(190 / vitesse)); de.pas.animateTo(Offset.Zero, tween(220 / vitesse)) }
@@ -254,8 +257,9 @@ internal fun ColumnScope.EcranCombat(x: Contexte, h: Heros, a: Affrontement, fer
         if (bilan != null) return
         val jour = x.aujourdhui.toEpochDay(); val d = a.depart
         val ordre = when (a) {
-            is Defense -> OrdreChessy.Defendre(d.version, jour, a.foyer, a.allies, a.gestes, a.vagues)
-            is Duel -> OrdreChessy.Affronter(d.version, jour, a.foyer, a.adversaire, a.stat, a.gestes)
+            is Defense -> OrdreChessy.Defendre(d.version, jour, a.foyer, a.allies, a.gestes, a.vagues, a.debut)
+            is Boss -> OrdreChessy.Combattre(d.version, jour, a.foyer, a.allies, a.gestes, a.debut)
+            is Duel -> OrdreChessy.Affronter(d.version, jour, a.foyer, a.adversaire, a.stat, a.gestes, a.debut)
         }
         Chessy.demander(x.noeud, ordre); bilan = d to (Chessy.appliquer(d, ordre, x.moi.orEmpty()) ?: h)
     }
@@ -266,7 +270,7 @@ internal fun ColumnScope.EcranCombat(x: Contexte, h: Heros, a: Affrontement, fer
     BackHandler { quitter = true }
     CompositionLocalProvider(LocalInterieure provides Interieure(retour = { quitter = true })) {
         val nombre = a.combat.tous.count { it.ennemi }
-        BarreJeu(s.titre, if (a is Duel) "Contre ${a.adversaire.nom}" else "${pluriel(nombre, "zombie")}, niveau ${a.foyer.niveau}") {
+        BarreJeu(s.titre, (when (a) { is Duel -> "Contre ${a.adversaire.nom}"; is Boss -> "Niveau ${a.foyer.niveau}"; is Defense -> "${pluriel(nombre, "zombie")}, niveau ${a.foyer.niveau}" }) + if (a.galette) ", galette +10 %" else "", retour = false) {
             Bouton("×${s.vitesse}", petit = true) { s.vitesse = if (s.vitesse == 4) 1 else s.vitesse * 2 }
             Bouton("Auto", petit = true, fort = s.auto) {
                 s.auto = !s.auto
@@ -279,9 +283,9 @@ internal fun ColumnScope.EcranCombat(x: Contexte, h: Heros, a: Affrontement, fer
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds(), Alignment.TopCenter) { Plateau(s, maxWidth, maxHeight) }
     Column(Modifier.fillMaxWidth().background(Mer.ARDOISE).padding(12.dp, 10.dp), Arrangement.spacedBy(8.dp)) {
         val p = s.pause
-        if (p != null && !s.auto) EntreVagues(a as Defense, p) else Commandes(s)
+        if (p != null && !s.auto) EntreVagues(a as Defense, p) else Commandes(s) { quitter = true }
     }
-    if (quitter) Confirmer("Quitter le combat ?", if (a is Duel) "Un duel abandonné ne rapporte rien." else "Les vagues déjà repoussées comptent. Celle-ci sera perdue.", "Quitter", { quitter = false }) { quitter = false; finir() }
+    if (quitter) Confirmer("Quitter le combat ?", when (a) { is Duel -> "Un duel abandonné ne rapporte rien."; is Boss -> "Mme Picazombie ne reviendra que demain, et vous ne gagnerez rien."; is Defense -> "Les vagues déjà repoussées comptent. Celle-ci sera perdue." }, "Quitter", { quitter = false }) { quitter = false; finir() }
 }
 
 @Composable
@@ -339,17 +343,18 @@ private fun Envol(n: Nombre, u: Float, monte: Float, fini: () -> Unit) {
 }
 
 @Composable
-private fun Commandes(s: Scene) {
+private fun Commandes(s: Scene, quitter: () -> Unit) {
     val a = s.a; val moi = a.moi; val attend = s.choix != null
     val ordre = remember(s.tour, s.figures) { listOfNotNull(s.acteur) + a.combat.ordre(4) }.take(5)
     var changer by remember(s.tour) { mutableStateOf(false) }
     Row(Modifier.semantics { contentDescription = "Ordre des tours : ${ordre.joinToString { it.nom }}" }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-        ordre.forEachIndexed { i, c ->
-            Box(Modifier.size(if (i == 0) 44.dp else 38.dp).clip(CircleShape).background(if (i == 0) Mer.CYAN else if (c.ennemi) Color(0xFF5E7A48) else Color(0xFF3E6096)), Alignment.TopCenter) { Image(painterResource(image(c)), null, Modifier.requiredSize(86.dp).offset(y = 16.dp)) }
+        ordre.take(4).forEachIndexed { i, c ->
+            Box(Modifier.size(if (i == 0) 44.dp else 36.dp).clip(CircleShape).background(if (i == 0) Mer.CYAN else if (c.ennemi) Color(0xFF5E7A48) else Color(0xFF3E6096)), Alignment.TopCenter) { Image(painterResource(image(c)), null, Modifier.requiredSize(86.dp).offset(y = 16.dp)) }
         }
         Spacer(Modifier.weight(1f))
         val repos = remember(s.tour, attend) { moi.bascule }
         Bouton(if (repos > 0) "Rôle, dans $repos" else "Rôle", petit = true, actif = attend && repos == 0) { changer = true }
+        BoutonRond(R.drawable.ic_fermer, "Quitter le combat", clic = quitter)
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -359,7 +364,7 @@ private fun Commandes(s: Scene) {
         }
         val energie = remember(s.tour, attend) { moi.energie }
         Row(Modifier.semantics { contentDescription = "Énergie : $energie sur 5" }, Arrangement.spacedBy(4.dp)) { for (i in 1..5) Box(Modifier.size(11.dp, 19.dp).clip(RoundedCornerShape(4.dp)).background(if (i <= energie) Mer.OR else Mer.COULEURS.doux)) }
-        if (a is Defense) Bouton("Potion", petit = true, actif = attend && a.combat.peut(moi, Action.POTION)) { s.choix?.complete(GesteChessy(Action.POTION)) }
+        if (a !is Duel) Bouton("Potion", petit = true, actif = attend && a.combat.peut(moi, Action.POTION)) { s.choix?.complete(GesteChessy(Action.POTION)) }
     }
     listOf(listOf(Action.ATTAQUE, Action.GARDE, Action.ESQUIVER), listOf(Action.SIGNATURE, Action.AVANCEE, Action.ULTIME)).forEach { rang ->
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { rang.forEach { g ->
@@ -400,11 +405,11 @@ private fun EntreVagues(d: Defense, p: Scene.Pause) {
 
 @Composable
 private fun ColumnScope.Bilan(a: Affrontement, avant: Heros, apres: Heros, fermer: (Boolean) -> Unit) {
-    val butin = (a as? Defense)?.gains?.butin.orEmpty(); val comptee = if (a is Defense) a.comptee else (a as Duel).comptee
-    val titre = when { a is Defense -> if (a.combat.issue == false) "La maison est envahie" else "Retraite réussie"; a.combat.issue == true -> "Duel gagné"; a.combat.issue == false -> "Duel perdu"; else -> "Duel abandonné" }
-    CompositionLocalProvider(LocalInterieure provides Interieure(retour = { fermer(false) })) { BarreJeu(titre, if (a is Defense) "${pluriel(a.vagues, "vague")} ${if (a.vagues > 1) "repoussées" else "repoussée"}" else "Contre ${(a as Duel).adversaire.nom}") }
+    val butin = when (a) { is Defense -> a.gains.butin; is Boss -> if (a.combat.issue == true) listOf(a.butin) else emptyList(); is Duel -> emptyList() }; val comptee = when (a) { is Defense -> a.comptee; is Duel -> a.comptee; is Boss -> true }
+    val titre = when { a is Defense -> if (a.combat.issue == false) "La maison est envahie" else "Retraite réussie"; a is Boss -> if (a.combat.issue == true) "Mme Picazombie est vaincue" else if (a.combat.issue == false) "Elle a repeint la maison" else "Combat abandonné"; a.combat.issue == true -> "Duel gagné"; a.combat.issue == false -> "Duel perdu"; else -> "Duel abandonné" }
+    CompositionLocalProvider(LocalInterieure provides Interieure(retour = { fermer(false) })) { BarreJeu(titre, when (a) { is Defense -> "${pluriel(a.vagues, "vague")} ${if (a.vagues > 1) "repoussées" else "repoussée"}"; is Duel -> "Contre ${a.adversaire.nom}"; is Boss -> if (a.combat.issue == true) "${pluriel(apres.tableaux, "victoire")} contre elle" else "Elle reviendra demain" }) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
-        Image(painterResource(image(apres.role, apres.avatar)), null, Modifier.align(Alignment.CenterHorizontally).size(170.dp))
+        Image(painterResource(if (a is Boss && a.combat.issue != true) R.drawable.chessy_picazombie else image(apres.role, apres.avatar)), null, Modifier.align(Alignment.CenterHorizontally).size(170.dp))
         if (apres.niveau > avant.niveau) Bandeau("Niveau ${apres.niveau} atteint", Mer.OR)
         if (apres.pointsLibres > avant.pointsLibres) Bandeau("${pluriel(apres.pointsLibres, "point")} de talent à placer", Mer.OR)
         if (a is Defense && a.vagues > avant.record) Bandeau("Nouveau record : ${pluriel(a.vagues, "vague")}", Mer.PRET)

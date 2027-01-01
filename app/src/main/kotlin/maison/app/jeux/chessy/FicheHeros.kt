@@ -39,11 +39,13 @@ import maison.app.Corps
 import maison.app.Espace
 import maison.app.LocalInterieure
 import maison.app.Note
+import maison.app.R
 import maison.app.Texte
 import maison.app.Titre
 import maison.app.Vide
 import maison.app.jeux.commun.BarreJeu
 import maison.app.jeux.commun.Mer
+import maison.app.jeux.commun.reste
 import maison.app.t
 import maison.jeux.chessy.Action
 import maison.jeux.chessy.Chessy
@@ -98,10 +100,10 @@ private fun CaseStat(h: Heros, c: Combattant, s: StatChessy, modifier: Modifier)
     }
 }
 
-/** Stats, équipement et sac. */
+/** Stats, rôle et compétences. */
 @Composable
 internal fun ColumnScope.Fiche(x: Contexte, h: Heros, jour: Long) {
-    val page = LocalInterieure.current; val c = remember(h) { h.combattant("", 1) }; var touche by remember(h.version) { mutableStateOf<Int?>(null) }
+    val page = LocalInterieure.current; val c = remember(h) { h.combattant("", 1) }
     BarreJeu("${h.role.nom}, niveau ${h.niveau}", "Record : ${pluriel(h.record, "vague")}") { Pieces(h.pieces) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
         AvisChessy(x)
@@ -112,10 +114,28 @@ internal fun ColumnScope.Fiche(x: Contexte, h: Heros, jour: Long) {
         Bouton(if (h.pointsLibres > 0) "Arbre de talents, ${pluriel(h.pointsLibres, "point")} à placer" else "Arbre de talents", Modifier.fillMaxWidth(), fort = h.pointsLibres > 0) { page.ouvrir(ChessyApp.TALENTS) }
         Titre("Compétences")
         listOf(Action.SIGNATURE, Action.AVANCEE, Action.ULTIME).mapNotNull { competence(h.role, it) }.zip(listOf(true, c.sait(Action.AVANCEE), c.sait(Action.ULTIME))).forEach { (k, sue) -> Column { Corps(k.nom + if (!sue) " (à apprendre)" else "", graisse = 800); Note(k.effet) } }
+        Bouton("Ouvrir l’inventaire", Modifier.fillMaxWidth(), fort = true) { page.ouvrir(ChessyApp.INVENTAIRE) }
+        Espace(16, 12)
+    }
+}
+
+/** Dans le garage : galettes, équipement porté et sac. */
+@Composable
+internal fun ColumnScope.Inventaire(x: Contexte, h: Heros, jour: Long) {
+    var touche by remember(h.version) { mutableStateOf<Int?>(null) }
+    BarreJeu("Inventaire", "Dans le garage") { Pieces(h.pieces) }
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
+        AvisChessy(x)
+        val regal = h.galetteA(System.currentTimeMillis())
+        if (h.galettes > 0 || regal) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mer.COULEURS.carte).padding(12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.chessy_galette), null, Modifier.size(76.dp))
+            Column(Modifier.weight(1f)) { Corps(if (h.galettes > 1) "${h.galettes} galettes des rois" else "Galette des rois", graisse = 800); Note(if (regal) "Toutes vos stats : +10 %, encore ${reste(h.regal)}" else "+10 % à toutes vos stats pendant 10 minutes") }
+            if (h.galettes > 0) Bouton("Manger", fort = true, petit = true, actif = !regal) { Chessy.demander(x.noeud, OrdreChessy.Manger(h.version, jour, System.currentTimeMillis())) }
+        }
         Titre("Équipement porté")
         PlaceObjet.entries.forEach { p -> h.porte[p]?.let { LigneObjet(h, it, false) } }
         Titre("Sac, ${pluriel(h.sac.size, "objet")}")
-        if (h.sac.isEmpty()) Vide("Repoussez des vagues pour trouver de l’équipement.")
+        if (h.sac.isEmpty()) Vide("Repoussez des vagues ou partez en expédition pour trouver de l’équipement.")
         h.sac.withIndex().reversed().forEach { (i, o) -> LigneObjet(h, o, true) { touche = i } }
         Espace(16, 12)
     }

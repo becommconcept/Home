@@ -3,24 +3,25 @@ package maison.app.jeux.chessy
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -37,13 +37,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role as Fonction
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import maison.app.Bouton
-import maison.app.Carte
 import maison.app.Contexte
 import maison.app.Corps
 import maison.app.Decor
@@ -55,20 +52,22 @@ import maison.app.Note
 import maison.app.R
 import maison.app.Texte
 import maison.app.Titre
+import maison.app.Vide
 import maison.app.Visage
 import maison.app.VuesMaison
-import maison.app.Vide
 import maison.app.d
 import maison.app.jeux.commun.Bandeau
 import maison.app.jeux.commun.BarreJeu
 import maison.app.jeux.commun.IconesClaires
 import maison.app.jeux.commun.Mer
 import maison.app.jeux.commun.SalleDeJeu
+import maison.app.jeux.commun.ToutLEcran
 import maison.app.t
 import maison.jeux.chessy.Affrontement
 import maison.jeux.chessy.Allie
 import maison.jeux.chessy.Avatar
 import maison.jeux.chessy.Chessy
+import maison.jeux.chessy.Coffre
 import maison.jeux.chessy.Combattant
 import maison.jeux.chessy.Echange
 import maison.jeux.chessy.EtatEchange
@@ -94,45 +93,57 @@ object ChessyApp : ModuleApp {
     override fun accueil(x: Contexte): Boolean {
         val moi = x.moi?.takeIf { x.role == Role.TELEPHONE } ?: return false
         val h = Chessy.heros(x.docs)[moi] ?: return false
+        h.expedition?.let { return x.maintenant >= it.fin }
         if (Chessy.echanges(x.docs).values.any { it.attend(moi) }) return true
-        return x.aujourdhui.toEpochDay() - h.jour <= 2 && Chessy.mien(x.docs, moi, x.aujourdhui.toEpochDay())!!.let { it.defenses + it.duels > 0 }
+        return x.aujourdhui.toEpochDay() - h.jour <= 2 && Chessy.mien(x.docs, moi, x.aujourdhui.toEpochDay())!!.let { it.defenses + it.duels > 0 || it.bossLe(x.aujourdhui.toEpochDay()) }
     }
     /** Écartée, la tuile ne revient que le lendemain, ou pour un nouvel échange. */
-    override fun nouveautes(x: Contexte) = setOf("${x.aujourdhui}") + Chessy.echanges(x.docs).filterValues { it.attend(x.moi) }.keys
+    override fun nouveautes(x: Contexte) = setOf("${x.aujourdhui}") + Chessy.echanges(x.docs).filterValues { it.attend(x.moi) }.keys + listOfNotNull(Chessy.heros(x.docs)[x.moi]?.expedition?.let { "coffre ${it.fin}" })
     override fun resume(x: Contexte): Pair<String, String> {
         val jour = x.aujourdhui.toEpochDay(); val h = x.moi?.takeIf { x.role == Role.TELEPHONE }?.let { Chessy.mien(x.docs, it, jour) }
             ?: return "Défendre la maison des zombies" to "Niveau du foyer : ${Chessy.foyer(x.docs, jour).niveau}"
+        if (h.expedition != null) return if (x.maintenant >= h.expedition!!.fin) "Votre héros est de retour" to "Il rapporte un coffre à ouvrir" else "Votre héros est en expédition" to "Retour à ${heure(h.expedition!!.fin)}"
         Chessy.echanges(x.docs).values.firstOrNull { it.attend(x.moi) }?.let { return "${x.nom(it.de)} vous propose ${if (it.demande == null) "un cadeau" else "un échange"}" to it.objet.nom(h.role) }
+        if (h.bossLe(jour)) return "Mme Picazombie attaque la maison" to "Un seul essai aujourd’hui"
         return "La maison est attaquée" to "${pluriel(h.defenses, "défense")} et ${pluriel(h.duels, "duel")} à jouer"
     }
 
     @Composable
     override fun Ecran(x: Contexte) = SalleDeJeu {
         IconesClaires()
-        Column(Modifier.fillMaxSize().background(Mer.FOND).navigationBarsPadding()) {
-            val moi = x.moi
-            if (x.role == Role.CENTRAL || moi == null) TableauFoyer(x) else SurTelephone(x, moi)
-        }
+        val moi = x.moi
+        if (x.role == Role.CENTRAL || moi == null) Column(Modifier.fillMaxSize().background(Mer.FOND).navigationBarsPadding()) { TableauFoyer(x) }
+        else { ToutLEcran(); SurTelephone(x, moi) }
     }
 
     /** Combat en cours sur cet appareil. Gardé hors de l'écran : tourner le téléphone ne le perd pas. */
     internal var combat by mutableStateOf<Affrontement?>(null)
 
     @Composable
-    private fun ColumnScope.SurTelephone(x: Contexte, moi: String) {
+    private fun SurTelephone(x: Contexte, moi: String) {
         val jour = x.aujourdhui.toEpochDay(); val page = LocalInterieure.current
         val h = remember(x.docs, moi, jour) { Chessy.mien(x.docs, moi, jour) }
         val enCours = combat; var incarne by rememberSaveable { mutableStateOf<Avatar?>(null) }
-        when {
-            enCours != null && h != null -> EcranCombat(x, h, enCours) { combat = null; if (it) page.ouvrir(FICHE) }
-            h?.avatar == null && incarne == null -> ChoixAvatar { if (h == null) incarne = it else Chessy.demander(x.noeud, OrdreChessy.Incarner(h.version, jour, it)) }
-            h == null || page.id == ROLES -> ChoixRole(x, h, jour, h?.avatar ?: incarne ?: Avatar.GARCON)
-            page.id == FICHE -> Fiche(x, h, jour)
-            page.id == BOUTIQUE -> Boutique(x, h, jour)
-            page.id == TALENTS -> ArbreTalents(x, h, jour)
-            page.id == SALON -> Salon(x, h, moi, jour)
-            else -> Portail(x, h, moi, jour) { combat = it }
+        // Coffre ouvert à l'instant : le héros l'a déjà, il reste à le montrer.
+        var coffre by remember { mutableStateOf<Coffre?>(null) }
+        // Le jeu a été remis à zéro pendant un combat : il n'y a plus de héros pour le finir.
+        LaunchedEffect(h == null) { if (h == null) combat = null }
+        val accueil = h?.avatar != null && enCours == null && (h.expedition != null && page.id != FOYER || page.id == null)
+        if (accueil) { if (h.expedition != null) EnExpedition(x, h, jour) { coffre = it } else Portail(x, h, moi, jour) { combat = it } }
+        else Column(Modifier.fillMaxSize().background(Mer.FOND).windowInsetsPadding(WindowInsets.displayCutout).navigationBarsPadding()) {
+            when {
+                enCours != null && h != null -> EcranCombat(x, h, enCours) { combat = null; if (it) page.ouvrir(INVENTAIRE) }
+                h?.avatar == null && incarne == null -> ChoixAvatar { if (h == null) incarne = it else Chessy.demander(x.noeud, OrdreChessy.Incarner(h.version, jour, it)) }
+                h == null || page.id == ROLES -> ChoixRole(x, h, jour, h?.avatar ?: incarne ?: Avatar.GARCON)
+                page.id == FICHE -> Fiche(x, h, jour)
+                page.id == BOUTIQUE -> Boutique(x, h, jour)
+                page.id == TALENTS -> ArbreTalents(x, h, jour)
+                page.id == SALON -> Salon(x, h, moi, jour)
+                page.id == INVENTAIRE -> Inventaire(x, h, jour)
+                else -> PageFoyer(x, h, moi, jour)
+            }
         }
+        coffre?.let { c -> if (h != null) CoffreOuvert(h, c) { coffre = null } }
     }
 
     internal const val FICHE = "heros"
@@ -140,6 +151,8 @@ object ChessyApp : ModuleApp {
     internal const val ROLES = "roles"
     internal const val TALENTS = "talents"
     internal const val SALON = "salon"
+    internal const val INVENTAIRE = "inventaire"
+    internal const val FOYER = "foyer"
 }
 
 internal fun pluriel(n: Int, nom: String) = "$n $nom${if (n > 1) "s" else ""}"
@@ -157,7 +170,7 @@ internal fun image(r: RoleChessy, a: Avatar?): Int {
 @DrawableRes
 internal fun image(c: Combattant, role: RoleChessy? = c.role) = role?.let { image(it, c.avatar) } ?: when (c.zombie!!) {
     Zombie.RODEUR -> R.drawable.chessy_rodeur; Zombie.COUREUR -> R.drawable.chessy_coureur; Zombie.BLINDE -> R.drawable.chessy_blinde
-    Zombie.CRACHEUR -> R.drawable.chessy_cracheur; Zombie.HURLEUR -> R.drawable.chessy_hurleur; Zombie.COLOSSE -> R.drawable.chessy_colosse
+    Zombie.CRACHEUR -> R.drawable.chessy_cracheur; Zombie.HURLEUR -> R.drawable.chessy_hurleur; Zombie.COLOSSE -> R.drawable.chessy_colosse; Zombie.PICAZOMBIE -> R.drawable.chessy_picazombie
 }
 
 /** Une réponse est attendue de cette personne. */
@@ -173,69 +186,20 @@ internal fun AvisChessy(x: Contexte) {
 
 /** La vraie maison, dans le décor du moment, la nuit. */
 @Composable
-private fun MaisonLaNuit(modifier: Modifier) {
+internal fun MaisonLaNuit(modifier: Modifier) {
     val assets = LocalContext.current.assets; val ambiance = Decor.ambiance(LocalTemps.current, true)
     val vue by produceState<ImageBitmap?>(null, ambiance) { value = withContext(Dispatchers.IO) { VuesMaison.lire(assets, ambiance, 0) } }
     vue?.let { Image(it, null, modifier, contentScale = ContentScale.Fit) }
 }
-
-/** Accueil du jeu sur un téléphone : la maison, ses lieux et les combats du jour. */
-@Composable
-private fun ColumnScope.Portail(x: Contexte, h: Heros, moi: String, jour: Long, lancer: (Affrontement) -> Unit) {
-    val page = LocalInterieure.current; val foyer = remember(x.docs, h) { Chessy.foyer(x.docs, jour, h, moi) }
-    val recus = remember(x.docs) { Chessy.echanges(x.docs).values.count { it.attend(moi) } }
-    var prepare by rememberSaveable { mutableStateOf("") }
-    BarreJeu("Chessy Zombies", "${h.role.nom} niveau ${h.niveau}, foyer niveau ${foyer.niveau}") { Pieces(h.pieces) }
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp)) {
-        AvisChessy(x)
-        BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C2550))) {
-            val haut = maxWidth * .78f
-            Box(Modifier.fillMaxWidth().size(maxWidth, haut)) {
-                MaisonLaNuit(Modifier.fillMaxSize())
-                Image(painterResource(R.drawable.chessy_rodeur), null, Modifier.align(BiasAlignment(.2f, 1f)).size(56.dp))
-                Image(painterResource(R.drawable.chessy_coureur), null, Modifier.align(BiasAlignment(-.12f, 1f)).size(56.dp))
-                Lieu("Boutique", Modifier.align(BiasAlignment(.45f, -.72f))) { page.ouvrir(ChessyApp.BOUTIQUE) }
-                Lieu("Mon héros", Modifier.align(BiasAlignment(-.5f, -.1f))) { page.ouvrir(ChessyApp.FICHE) }
-                Lieu(if (h.pointsLibres > 0) "Talents : ${h.pointsLibres}" else "Talents", Modifier.align(BiasAlignment(-.7f, -.66f)), if (h.pointsLibres > 0) Mer.OR else Mer.CYAN) { page.ouvrir(ChessyApp.TALENTS) }
-                Lieu(if (recus > 0) "Salon : $recus" else "Salon", Modifier.align(BiasAlignment(-.78f, .44f)), if (recus > 0) Mer.OR else Mer.CYAN) { page.ouvrir(ChessyApp.SALON) }
-                Lieu("Arène", Modifier.align(BiasAlignment(.72f, .12f))) { prepare = "arene" }
-                Lieu("Portail attaqué", Modifier.align(BiasAlignment(.05f, .58f)), Mer.FEU) { prepare = "defense" }
-            }
-        }
-        Titre("Combats du jour")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Compte("Défenses", h.defenses, Heros.DEFENSES, Modifier.weight(1f)); Compte("Duels", h.duels, Heros.DUELS, Modifier.weight(1f))
-        }
-        Note("Ces combats rapportent de l’expérience. Ceux que vous manquez se gardent deux jours ; ensuite, vous pouvez jouer sans gain.")
-        Titre("Le foyer")
-        Classement(x, jour, h, moi)
-        Espace(12, 8)
-    }
-    Bouton("Défendre la maison", Modifier.fillMaxWidth().padding(14.dp, 10.dp), fort = true) { prepare = "defense" }
-    if (prepare == "defense") PreparerDefense(x, h, foyer, moi, { prepare = "" }) { prepare = ""; lancer(it) }
-    if (prepare == "arene") PreparerDuel(x, h, foyer, moi, { prepare = "" }) { prepare = ""; lancer(it) }
-}
-
-@Composable
-private fun Lieu(nom: String, modifier: Modifier, fond: Color = Mer.CYAN, clic: () -> Unit) = Box(
-    modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Fonction.Button, onClick = clic).padding(vertical = 5.dp).clip(CircleShape).background(fond).padding(14.dp, 9.dp), Alignment.Center,
-) { Texte(nom, t(28, 14), graisse = 800, couleur = Mer.FOND, lignes = 1) }
 
 @Composable
 internal fun Pieces(n: Int) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.size(d(26, 15)).clip(CircleShape).background(Mer.OR)); Texte(entier(n.toDouble()), t(34, 17), graisse = 800, lignes = 1)
 }
 
-/** `reste` peut dépasser le nombre du jour quand des combats manqués sont en réserve. */
-@Composable
-private fun Compte(nom: String, reste: Int, parJour: Int, modifier: Modifier) = Carte(modifier, marge = 12.dp) {
-    Note(nom); Corps(if (reste == 0) "Tout est joué" else "$reste à jouer", graisse = 800, couleur = if (reste == 0) Mer.PRET else Color.White)
-    if (reste > parJour) Note("dont ${reste - parJour} en réserve")
-}
-
 /** Héros du foyer, du plus fort au plus faible. */
 @Composable
-private fun Classement(x: Contexte, jour: Long, mien: Heros? = null, moi: String? = null) {
+internal fun Classement(x: Contexte, jour: Long, mien: Heros? = null, moi: String? = null) {
     val heros = remember(x.docs, mien) { (Chessy.heros(x.docs) + listOfNotNull(if (mien != null && moi != null) moi to mien else null)).filterKeys { x.profil(it) != null }.toList().sortedByDescending { it.second.niveau } }
     Column(verticalArrangement = Arrangement.spacedBy(d(16, 10))) {
         if (heros.isEmpty()) Vide("Aucun héros pour l’instant.")
@@ -244,7 +208,7 @@ private fun Classement(x: Contexte, jour: Long, mien: Heros? = null, moi: String
                 Visage(x, qui, d(76, 42))
                 Column(Modifier.weight(1f)) {
                     Corps("${x.nom(qui)}, niveau ${h.niveau}", graisse = 800)
-                    Note("${h.role.nom}, record ${pluriel(h.record, "vague")}, ${pluriel(h.victoires, "duel")} ${if (h.victoires > 1) "gagnés" else "gagné"}" + if (jour - h.jour > 14) ", au repos" else "")
+                    Note("${h.role.nom}, record ${pluriel(h.record, "vague")}, ${pluriel(h.victoires, "duel")} ${if (h.victoires > 1) "gagnés" else "gagné"}" + (if (h.tableaux > 0) ", Mme Picazombie battue ${h.tableaux} fois" else "") + if (h.expedition != null) ", en expédition" else if (jour - h.jour > 14) ", au repos" else "")
                 }
                 Image(painterResource(image(h.role, h.avatar)), h.role.nom, Modifier.size(d(110, 56)))
             }
@@ -263,14 +227,14 @@ private fun ColumnScope.TableauFoyer(x: Contexte) {
             Row { listOf(R.drawable.chessy_coureur, R.drawable.chessy_rodeur, R.drawable.chessy_blinde).forEach { Image(painterResource(it), null, Modifier.size(d(150, 60))) } }
         }
         if (heros.isEmpty()) Corps("Des zombies approchent. Créez votre héros depuis votre téléphone : Loisirs, Jeux, Chessy Zombies.")
-        else { Titre("Les héros de la maison"); Classement(x, jour); Note("Plus le foyer progresse, plus les zombies sont forts et nombreux. On joue depuis son téléphone : Loisirs, Jeux, Chessy Zombies.") }
+        else { Titre("Les héros de la maison"); Classement(x, jour); Note("Plus le foyer progresse, plus les zombies sont forts et nombreux. On joue depuis son téléphone : Loisirs, Jeux, Chessy Zombies."); Reinitialiser(x) }
         Espace(24, 14)
     }
 }
 
-/** Alliés d'une défense : d'abord les héros du foyer, puis des renforts. Tous sont joués par l'application. */
+/** Alliés d'une défense : d'abord les héros du foyer présents à la maison, puis des renforts. Tous sont joués par l'application. */
 internal fun allies(x: Contexte, h: Heros, moi: String, nombre: Int): List<Allie> {
-    val siens = Chessy.heros(x.docs).filterKeys { it != moi && x.profil(it) != null }.map { (qui, a) -> Allie(a.role, x.nom(qui), a.avatar) }.sortedBy { it.role == h.role }
+    val siens = Chessy.heros(x.docs).filter { (qui, a) -> qui != moi && x.profil(qui) != null && a.expedition == null }.map { (qui, a) -> Allie(a.role, x.nom(qui), a.avatar) }.sortedBy { it.role == h.role }
     val renforts = listOf(RoleChessy.TANK, RoleChessy.SOIGNEUR, RoleChessy.TIREUR, RoleChessy.EPEISTE).filter { r -> r != h.role && siens.none { it.role == r } }.map { Allie(it, "${it.nom} en renfort") }
     return (siens + renforts + renforts).take(nombre)
 }

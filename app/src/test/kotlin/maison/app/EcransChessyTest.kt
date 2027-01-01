@@ -2,6 +2,7 @@ package maison.app
 
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -9,6 +10,7 @@ import maison.app.jeux.chessy.ChessyApp
 import maison.jeux.chessy.Avatar
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Echange
+import maison.jeux.chessy.Expedition
 import maison.jeux.chessy.Heros
 import maison.jeux.chessy.Maitrise
 import maison.jeux.chessy.Objet
@@ -43,13 +45,13 @@ class EcransChessyTest : Ecrans() {
     /** Horloge arrêtée : chaque appui est d'abord pris en compte, puis le temps avance. */
     private fun passer(ms: Long) { regle.waitForIdle(); regle.mainClock.advanceTimeBy(ms); regle.waitForIdle() }
     @Test fun defense() {
-        exemple(); creer("1", RoleChessy.EPEISTE); creer("2", RoleChessy.TANK); afficher(Role.TELEPHONE, depart = "chessy"); voir("Défendre la maison"); regle.onNodeWithText("Défendre la maison").performClick(); photo("chessy-tel-preparer")
+        exemple(); creer("1", RoleChessy.EPEISTE); creer("2", RoleChessy.TANK); afficher(Role.TELEPHONE, depart = "chessy"); voir("Défendre"); regle.onNodeWithText("Défendre").performClick(); photo("chessy-tel-preparer")
         regle.mainClock.autoAdvance = false; regle.onNodeWithText("Au portail").performClick(); repeat(24) { passer(500) }
         photo("chessy-tel-combat"); regle.onNodeWithText("Attaque").assertExists(); regle.onNodeWithText("Riposte").assertIsNotEnabled()
         regle.onNodeWithText("Rôle").performClick(); passer(500); photo("chessy-tel-changer"); regle.onNodeWithText("Tank").performClick(); repeat(4) { passer(500) }; photo("chessy-tel-combat-tank"); regle.onNodeWithText("Provocation").assertExists(); regle.onNodeWithText("Rôle, dans 3").assertIsNotEnabled()
     }
     @Test fun ficheEtBoutique() {
-        exemple(); creer("1", RoleChessy.SOIGNEUR); afficher(Role.TELEPHONE, depart = "chessy"); voir("Mon héros"); regle.onNodeWithText("Mon héros").performClick(); photo("chessy-tel-fiche"); regle.onNodeWithText("Équipement porté").assertExists()
+        exemple(); creer("1", RoleChessy.SOIGNEUR); afficher(Role.TELEPHONE, depart = "chessy"); voir("Mon héros"); regle.onNodeWithText("Mon héros").performClick(); photo("chessy-tel-fiche"); regle.onNodeWithText("Ouvrir l’inventaire").performScrollTo().performClick(); voir("Équipement porté")
     }
     @Test fun arene() { exemple(); creer("1", RoleChessy.TIREUR); creer("3", RoleChessy.TANK); afficher(Role.TELEPHONE, depart = "chessy"); voir("Arène"); regle.onNodeWithText("Arène").performClick(); photo("chessy-tel-arene"); regle.onNodeWithText("Prénom 3").assertExists() }
     @Test @Config(qualifiers = TAB) fun tabFoyer() { exemple(); creer("1", RoleChessy.EPEISTE); creer("2", RoleChessy.SOIGNEUR); afficher(Role.CENTRAL, depart = "chessy"); photo("chessy-tab-foyer"); regle.onNodeWithText("Prénom 1, niveau 2").assertExists() }
@@ -61,7 +63,7 @@ class EcransChessyTest : Ecrans() {
 
     private fun poser(qui: String, change: (Heros) -> Heros) { central.ecrire(Chessy.TYPE, qui, "contenu" to json.encodeToJsonElement(Heros.serializer(), change(Chessy.heros(central.docs.value).getValue(qui)))) }
     @Test fun talents() {
-        exemple(); creer("1", RoleChessy.EPEISTE); poser("1") { h -> h.copy(maitrises = h.maitrises.mapValues { Maitrise(6) }, talents = mapOf(Talent.EPEISTE_DEGATS to 3, Talent.EPEISTE_CRITIQUE to 1)) }; afficher(Role.TELEPHONE, depart = "chessy"); voir("Talents : 6"); photo("chessy-tel-accueil-talents"); regle.onNodeWithText("Talents : 6").performClick()
+        exemple(); creer("1", RoleChessy.EPEISTE); poser("1") { h -> h.copy(maitrises = h.maitrises.mapValues { Maitrise(6) }, talents = mapOf(Talent.EPEISTE_DEGATS to 3, Talent.EPEISTE_CRITIQUE to 1)) }; afficher(Role.TELEPHONE, depart = "chessy"); voir("Talents"); photo("chessy-tel-accueil-talents"); regle.onNodeWithText("Talents").performClick()
         photo("chessy-tel-talents"); regle.onNodeWithText("Riposte").performScrollTo().performClick(); photo("chessy-tel-apprendre"); regle.onNodeWithText("Apprendre").performClick(); voir("5 points à placer"); assertEquals(1, Chessy.heros(central.docs.value).getValue("1").talents[Talent.EPEISTE_AVANCEE])
     }
     @Test fun salon() {
@@ -76,4 +78,28 @@ class EcransChessyTest : Ecrans() {
         exemple(); creer("1", RoleChessy.EPEISTE); creer("2", RoleChessy.TANK); poser("2") { it.copy(sac = listOf(Objet(PlaceObjet.GANTS, 4))) }; Chessy.demander(poste("2"), OrdreChessy.Proposer(1, jour, "f", "1", Objet(PlaceObjet.GANTS, 4)))
         afficher(Role.TELEPHONE); voir("Prénom 2 vous propose un cadeau")
     }
+
+    private val ici = heure.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    @Test fun expedition() {
+        heureChessy = ici; exemple(); creer("1", RoleChessy.TIREUR); afficher(Role.TELEPHONE, depart = "chessy"); voir("Expédition"); regle.onNodeWithText("Expédition").performClick(); photo("chessy-tel-partir"); regle.onNodeWithText("Partir").performClick()
+        voir("En expédition"); regle.onNodeWithText("Retour à 05:50, avec un coffre.").assertExists(); regle.onNodeWithText("Défendre").assertDoesNotExist(); photo("chessy-tel-dehors")
+        // Douze heures plus tard.
+        heureChessy = ici + Expedition.DUREE; poser("1") { it.copy(expedition = Expedition(ici, jour)) }; voir("Ouvrir le coffre"); photo("chessy-tel-retour"); regle.onNodeWithText("Ouvrir le coffre").performClick(); voir("Dans le coffre"); photo("chessy-tel-coffre"); regle.onNodeWithText("Merci").performClick(); voir("Défendre")
+        assertEquals(1, Chessy.heros(central.docs.value).getValue("1").sac.size)
+    }
+    @Test fun inventaireEtGalette() {
+        exemple(); creer("1", RoleChessy.SOIGNEUR); poser("1") { it.copy(galettes = 2, sac = listOf(Objet(PlaceObjet.GANTS, 4, Rarete.RARE))) }; afficher(Role.TELEPHONE, depart = "chessy"); voir("Inventaire"); regle.onNodeWithText("Inventaire").performClick(); voir("Manger"); photo("chessy-tel-inventaire"); regle.onNodeWithText("Manger").performClick(); regle.waitForIdle()
+        assertEquals(1, Chessy.heros(central.docs.value).getValue("1").galettes); regle.onNodeWithText("Manger").assertIsNotEnabled()
+    }
+    @Test fun picazombie() {
+        exemple(); creer("1", RoleChessy.EPEISTE); creer("2", RoleChessy.TANK); afficher(Role.TELEPHONE, depart = "chessy"); voir("Mme Picazombie"); regle.onNodeWithText("Mme Picazombie").performClick(); photo("chessy-tel-boss-prepare")
+        regle.mainClock.autoAdvance = false; regle.onNodeWithText("L’affronter").performClick(); repeat(30) { passer(500) }; photo("chessy-tel-boss"); regle.onNodeWithContentDescription("Quitter le combat").performClick(); passer(500); regle.onNodeWithText("Quitter").performClick(); passer(500)
+        voir("Combat abandonné"); assertEquals(jour, Chessy.heros(central.docs.value).getValue("1").boss)
+    }
+    @Test fun remiseAZero() {
+        exemple(); central.ecrire("profil", "1", "admin" to true); creer("1", RoleChessy.EPEISTE); creer("2", RoleChessy.TANK); afficher(Role.TELEPHONE, depart = "chessy"); voir("Foyer"); regle.onNodeWithText("Foyer").performClick(); photo("chessy-tel-foyer")
+        regle.onNodeWithText("Réinitialiser le jeu").performClick(); photo("chessy-tel-reinit"); regle.onNodeWithText("Tout effacer").performClick(); voir("Garçon"); assertEquals(0, Chessy.heros(central.docs.value).size)
+    }
+    @Test fun remiseAZeroReservee() { exemple(); central.ecrire("profil", "2", "admin" to true); creer("1", RoleChessy.EPEISTE); afficher(Role.TELEPHONE, depart = "chessy"); voir("Foyer"); regle.onNodeWithText("Foyer").performClick(); voir("Le foyer"); regle.onNodeWithText("Réinitialiser le jeu").assertDoesNotExist() }
+    @Test fun laCroixFaitSortir() { exemple(); creer("1", RoleChessy.EPEISTE); afficher(Role.TELEPHONE, depart = "chessy"); voir("Défendre"); regle.onNodeWithContentDescription("Quitter le jeu").performClick(); regle.waitForIdle(); regle.onNodeWithText("Portail attaqué").assertDoesNotExist() }
 }

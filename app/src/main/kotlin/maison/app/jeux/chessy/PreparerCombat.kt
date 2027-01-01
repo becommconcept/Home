@@ -33,6 +33,7 @@ import maison.app.Contexte
 import maison.app.Corps
 import maison.app.LocalInterieure
 import maison.app.Note
+import maison.app.R
 import maison.app.Texte
 import maison.app.Titre
 import maison.app.jeux.commun.BarreJeu
@@ -46,6 +47,7 @@ import maison.jeux.chessy.Avatar
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Defense
 import maison.jeux.chessy.Duel
+import maison.jeux.chessy.Expedition
 import maison.jeux.chessy.Foyer
 import maison.jeux.chessy.Heros
 import maison.jeux.chessy.OrdreChessy
@@ -111,7 +113,7 @@ internal fun Fenetre(titre: String, action: String, fermer: () -> Unit, faire: (
 @Composable
 internal fun PreparerDefense(x: Contexte, h: Heros, foyer: Foyer, moi: String, fermer: () -> Unit, lancer: (Affrontement) -> Unit) {
     var equipe by rememberSaveable { mutableIntStateOf(1) }; val amis = allies(x, h, moi, equipe - 1)
-    Fenetre("Défendre la maison", "Au portail", fermer, { lancer(Chessy.defense(h, foyer, x.nom(moi), amis)) }) {
+    Fenetre("Défendre la maison", "Au portail", fermer, { lancer(Chessy.defense(h, foyer, x.nom(moi), amis, System.currentTimeMillis())) }) {
         Corps("Zombies de niveau ${foyer.niveau}, ${Defense.parHeros(foyer.niveau)} par héros. Chaque vague est plus forte que la précédente.")
         Choix("Équipe", listOf("Seul" to 1, "À deux" to 2, "À quatre" to 4), equipe) { equipe = it }
         if (amis.isNotEmpty()) Note("Avec ${amis.joinToString { it.nom }}. L’application joue pour eux.")
@@ -125,11 +127,39 @@ internal fun PreparerDuel(x: Contexte, h: Heros, foyer: Foyer, moi: String, ferm
     val adversaires = allies(x, h, moi, 3).map { it.copy(nom = it.nom.removeSuffix(" en renfort")) }
     var rang by rememberSaveable { mutableIntStateOf(0) }; var stat by rememberSaveable { mutableStateOf(StatChessy.PV) }
     val autre: Allie = adversaires.getOrElse(rang) { adversaires[0] }
-    Fenetre("Arène du boulodrome", "Commencer", fermer, { lancer(Chessy.duel(h, foyer, x.nom(moi), autre, stat)) }) {
+    Fenetre("Arène du boulodrome", "Commencer", fermer, { lancer(Chessy.duel(h, foyer, x.nom(moi), autre, stat, System.currentTimeMillis())) }) {
         Corps("Duel équitable : la puissance est égalisée, et l’autre héros connaît autant de compétences que vous. L’application joue pour l’autre héros.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { adversaires.forEachIndexed { i, a -> Portrait(a.role, a.avatar, a.nom, i == rang, Modifier.weight(1f)) { rang = i } } }
         Choix("Stat à travailler", listOf(StatChessy.PV, h.arme, StatChessy.CRITIQUE, StatChessy.ESQUIVE, StatChessy.BLOCAGE, StatChessy.VITESSE).map { it.nom to it }, stat) { stat = it }
         val k = Chessy.rattrapage(h, foyer)
         Note(if (h.duels > 0) "Victoire : +${entier(Duel.xp(h.niveau, true) * k)} d’expérience. Défaite : +${entier(Duel.xp(h.niveau, false) * k)}." else "Vos duels du jour sont faits : celui-ci ne rapporte rien.")
     }
+}
+
+/** Mme Picazombie vient une fois par jour. Toute la maison se bat : une équipe de quatre. */
+@Composable
+internal fun PreparerBoss(x: Contexte, h: Heros, foyer: Foyer, moi: String, fermer: () -> Unit, lancer: (Affrontement) -> Unit) {
+    val amis = allies(x, h, moi, 3)
+    Fenetre("Mme Picazombie", "L’affronter", fermer, { lancer(Chessy.boss(h, foyer, x.nom(moi), amis, System.currentTimeMillis())) }) {
+        Image(painterResource(R.drawable.chessy_picazombie), null, Modifier.align(Alignment.CenterHorizontally).size(170.dp))
+        Corps("Elle veut repeindre toute la maison. Vous n’avez qu’un essai par jour.")
+        Note("Rouge vif fait saigner, période bleue vole une énergie. Avant sa grande fresque, qui touche toute l’équipe, elle prévient : esquivez ou gardez-vous.")
+        Note("Avec ${amis.joinToString { it.nom }}. L’application joue pour eux.")
+        Note("Victoire : ${3 * (10 + foyer.niveau)} pièces et un objet rare ou mieux.")
+    }
+}
+
+/** Douze heures dehors, sans pouvoir jouer. Le départ se fait relié à la maison : c'est l'écran central qui compte le temps. */
+@Composable
+internal fun PreparerExpedition(x: Contexte, h: Heros, jour: Long, fermer: () -> Unit) {
+    val relie = LocalInterieure.current.relie; val retour = heure(x.maintenant + Expedition.DUREE)
+    AlertDialog(fermer, confirmButton = { Bouton("Partir", fort = true, actif = relie) { Chessy.demander(x.noeud, OrdreChessy.Partir(h.version, jour, x.maintenant)); fermer() } }, dismissButton = { Bouton("Annuler", clic = fermer) }, title = { Titre("Partir en expédition ?") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            Image(painterResource(R.drawable.chessy_coffre), null, Modifier.align(Alignment.CenterHorizontally).size(130.dp))
+            Corps("Votre héros quitte la maison pendant 12 heures, jusqu’à $retour. D’ici là, il ne peut rien faire.")
+            Note("Il revient avec un coffre : un objet au hasard et des pièces." + if (x.aujourdhui.monthValue == 1) " En janvier, il y a parfois une galette des rois." else "")
+            if (h.bossLe(jour)) Note("Vous n’avez pas encore affronté Mme Picazombie aujourd’hui.", couleur = Mer.OR)
+            if (!relie) Note("Il faut être relié à l’écran central pour partir.", couleur = Mer.OR)
+        }
+    })
 }
