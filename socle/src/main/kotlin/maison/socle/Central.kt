@@ -24,7 +24,7 @@ const val ORDRE_ARBITRE = "_ordre"
  * Version de l'écran central qui sait arbitrer ce type de demande. Un écran central plus ancien la diffuserait à tous,
  * secrets compris : un nouveau jeu prend donc le numéro de la version qui l'apporte.
  */
-fun versionArbitre(type: String) = when (type) { "naval$ORDRE_ARBITRE" -> 5; "alarme$ORDRE_ARBITRE" -> 7; "chessy$ORDRE_ARBITRE" -> 10; else -> 6 }
+fun versionArbitre(type: String) = when (type) { "naval$ORDRE_ARBITRE" -> 5; "alarme$ORDRE_ARBITRE" -> 7; "chessy$ORDRE_ARBITRE" -> 10; "maj$ORDRE_ARBITRE" -> 11; else -> 6 }
 
 /**
  * Règles que seul l'écran central applique, pour un jeu dont les appareils ne doivent pas tout savoir.
@@ -64,6 +64,10 @@ class Central(
     private var rev = etat.value.values.maxOfOrNull { it.rev } ?: 0L
 
     override val fichiers = Fichiers(File(dossier, "fichiers")).also { it.nettoyer(etat.value.values, horloge()) }
+
+    override val paquets = Paquets(File(dossier, "paquets"))
+    /** Appareil à qui le fichier d'installation est réclamé. */
+    @Volatile private var source: String? = null
 
     private val _appareils = MutableStateFlow(
         if (fichierAppareils.exists()) json.decodeFromString<List<Appareil>>(fichierAppareils.readText()) else emptyList(),
@@ -135,6 +139,11 @@ class Central(
     /** L'écran central reçoit tous les fichiers sans les réclamer. */
     override fun demander(id: String) = Unit
 
+    override fun reclamer(id: String, taille: Long, de: String): Unit = synchronized(verrou) {
+        source = de
+        paquets.vouloir(id, taille)?.let { d -> clients.find { it.appareil == de && it.version >= 11 }?.file?.add(d) }
+    }
+
     override fun ecouter(recu: (String, String) -> Unit) { ecoute = recu }
 
     override fun direct(vers: String?, contenu: String) = relayer(Message.Direct(ID, vers, contenu))
@@ -194,6 +203,7 @@ class Central(
                 val lot = etat.value.values.filter { (complet || it.rev > depuis.rev) && it.visiblePar(depuis.profil) }.sortedBy { it.rev }
                 client.file.add(Message.Lot(lot, rev, complet))
                 clients.add(client)
+                if (client.appareil == source && client.version >= 11) paquets.demande()?.let(client.file::add)
                 presents()
             }
             thread(name = "envoi", isDaemon = true) {
@@ -207,6 +217,8 @@ class Central(
                 is Message.Piece -> reception.recevoir(m)?.let { client.file.add(Message.FichierRecu(it)); distribuer(it) }
                 // L'écran central inscrit lui-même l'origine : un appareil ne peut pas se faire passer pour un autre.
                 is Message.Direct -> relayer(m.copy(de = client.appareil))
+                is Message.DemandePaquet -> client.file.add(paquets.piece(m))
+                is Message.Paquet -> if (client.appareil == source) paquets.recevoir(m)?.let(client.file::add)
                 is Message.Demande -> if (Fichiers.valide(m.id)) { client.attendus.add(m.id); if (fichiers.lire(m.id) != null) distribuer(m.id) }
                 else -> Unit
             }
@@ -238,8 +250,8 @@ class Central(
     companion object {
         const val PORT = 47810
         const val ID = "central"
-        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. 5 : bataille navale arbitrée. 6 : territoires et bombe. 7 : alarme. 8 : Chessy Zombies. 9 : ses talents. 10 : ses expéditions et Mme Picazombie. */
-        internal const val VERSION = 10
+        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. 5 : bataille navale arbitrée. 6 : territoires et bombe. 7 : alarme. 8 : Chessy Zombies. 9 : ses talents. 10 : ses expéditions et Mme Picazombie. 11 : mises à jour de l'application. */
+        internal const val VERSION = 11
         const val DUREE_CODE = 10 * 60_000L
         internal const val SILENCE = 130_000
         private const val RYTHME = 50L

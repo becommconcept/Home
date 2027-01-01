@@ -128,6 +128,7 @@ class Reveil : BroadcastReceiver() {
         val app = c.maison
         if (app.noeud.value == null) return
         ServiceLiaison.demarrer(c)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) app.misesAJour.terminee()
         val telephone = app.noeud.value as? Telephone ?: return
         telephone.reessayer()
         app.agenda.actualiser()

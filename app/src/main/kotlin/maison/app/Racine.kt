@@ -119,18 +119,18 @@ fun Racine(app: Maison, noeud: Noeud) {
         LaunchedEffect(geste, minutes) { veille = 0; if (minutes > 0) { delay(minutes * 60_000L); veille = System.currentTimeMillis() } }
         if (veille > 0) return CompositionLocalProvider(LocalTemps provides temps(x)) { Veille(x, veille, TachesApp.module.id !in coupes) { app.toucher() } }
     }
-    CompositionLocalProvider(LocalEcartes provides app.ecartes) { Navigation(x, modulesPour(role, coupes), lien, demande = demande, vue = app.avis::voir) { retour -> Reglages(app, x, coupes, retour) } }
+    CompositionLocalProvider(LocalEcartes provides app.ecartes) { Navigation(x, modulesPour(role, coupes), lien, demande = demande, vue = app.avis::voir, fenetre = { FenetreMaj(app.misesAJour, x) }) { retour -> Reglages(app, x, coupes, retour) } }
 }
 
 @Composable
-fun Navigation(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String = ACCUEIL, demande: String? = null, vue: (String) -> Unit = {}, reglages: @Composable (() -> Unit) -> Unit) =
-    CompositionLocalProvider(LocalTemps provides temps(x), LocalModulesActifs provides modules.map { it.module.id }.toSet()) { Pages(x, modules, lien, depart, demande, vue, reglages) }
+fun Navigation(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String = ACCUEIL, demande: String? = null, vue: (String) -> Unit = {}, fenetre: @Composable () -> Unit = {}, reglages: @Composable (() -> Unit) -> Unit) =
+    CompositionLocalProvider(LocalTemps provides temps(x), LocalModulesActifs provides modules.map { it.module.id }.toSet()) { Pages(x, modules, lien, depart, demande, vue, fenetre, reglages) }
 
 /** Paysage du moment. La neige n'est montrée que si elle est vraiment là. */
 fun temps(x: Contexte): Temps = Meteos.etat(x.docs, x.maintenant).let { Temps(Meteos.saison(x.aujourdhui), it?.neigeAuSol == true || it?.ciel == Ciel.NEIGE, it?.ciel) }
 
 @Composable
-private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String, demande: String?, vue: (String) -> Unit, reglages: @Composable (() -> Unit) -> Unit) {
+private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: String, demande: String?, vue: (String) -> Unit, fenetre: @Composable () -> Unit, reglages: @Composable (() -> Unit) -> Unit) {
     var page by rememberSaveable { mutableStateOf(depart) }
     // Page demandée en touchant une notification.
     LaunchedEffect(demande) { if (demande == ACCUEIL || modules.any { it.module.id == demande?.substringBefore('/') }) page = demande!! }
@@ -160,6 +160,8 @@ private fun Pages(x: Contexte, modules: List<ModuleApp>, lien: Lien, depart: Str
     fun dedans(m: ModuleApp, id: String?) = Interieure(id, retour, lien == Lien.CONNECTE) { page = "${m.module.id}/$it" }
     if (module?.pleinEcran == true) return CompositionLocalProvider(LocalInterieure provides dedans(module, interieure)) { module.Ecran(x) }
 
+    // Ni pendant une partie, ni dans la vue 3D, ni dans les réglages.
+    fenetre()
     Column(Modifier.fillMaxSize().background(c.fond).navigationBarsPadding().imePadding()) {
         val marge = Modifier.weight(1f).fillMaxWidth().padding(horizontal = d(48, 20)).padding(top = d(28, 16))
         val voisines = RUBRIQUES.filter { it.onglet == rubrique?.onglet && presents(it).isNotEmpty() }

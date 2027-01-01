@@ -18,6 +18,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,8 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
         Entete("Réglages", "Écran central", retour) { VersionApp() }
         Column(Modifier.padding(d(48, 20))) { PorteMotDePasse(x, app.motDePasse) { ouvert = true } }
     }
+    var majOuverte by rememberSaveable { mutableStateOf(false) }
+    if (majOuverte) return EcranMisesAJour(app.misesAJour, x) { majOuverte = false }
     var aConfirmer by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
     Column(Modifier.fillMaxSize().background(c.fond).imePadding().verticalScroll(rememberScrollState())) {
         Entete("Réglages", if (x.role == Role.CENTRAL) "Écran central" else "Ce téléphone", retour) { VersionApp() }
@@ -63,6 +66,7 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
                 AccesDistance(app.internet, x)
             }
             if (x.role == Role.TELEPHONE) ReglagesAvis(app.avis)
+            Bouton("Mises à jour de l’application", Modifier.fillMaxWidth(), icone = R.drawable.ic_actualiser) { majOuverte = true }
             ModulesActifs(x.role, coupes, app::activer)
         }
     }

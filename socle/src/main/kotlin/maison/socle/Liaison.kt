@@ -38,6 +38,10 @@ sealed interface Message {
     @Serializable @SerialName("piece") data class Piece(val id: String, val debut: Int, val total: Int, val donnees: String) : Message
     @Serializable @SerialName("fichier") data class FichierRecu(val id: String) : Message
     @Serializable @SerialName("demande") data class Demande(val id: String) : Message
+    /** Réclame un morceau de fichier d'installation, puis le suivant une fois reçu. À partir de la version 11 des deux côtés. */
+    @Serializable @SerialName("demande_paquet") data class DemandePaquet(val id: String, val debut: Long) : Message
+    /** Morceau vide : l'appareil n'a pas ce fichier. */
+    @Serializable @SerialName("paquet") data class Paquet(val id: String, val debut: Long, val donnees: String) : Message
     /** Passage direct d'un appareil à un autre, ou à tous si `vers` est nul. Rien n'en est gardé. À partir de la version 3 des deux côtés. */
     @Serializable @SerialName("direct") data class Direct(val de: String, val vers: String?, val contenu: String) : Message
     @Serializable @SerialName("signe") data object Signe : Message

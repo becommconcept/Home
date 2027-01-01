@@ -11,11 +11,15 @@ import kotlinx.serialization.json.JsonPrimitive
 interface Noeud {
     val docs: StateFlow<Map<Cle, Doc>>
     val fichiers: Fichiers
+    /** Fichiers d'installation de l'application. */
+    val paquets: Paquets
     fun modifier(modif: Modif)
     /** Garde une photo ou un son et le partage. Rend le nom à citer dans une donnée. */
     fun joindre(octets: ByteArray): String
     /** Réclame un fichier cité mais absent de cet appareil. Il apparaît ensuite dans `fichiers.presents`. */
     fun demander(id: String)
+    /** Réclame un fichier d'installation. Un téléphone le demande toujours à l'écran central, qui le demande à l'appareil `de`. */
+    fun reclamer(id: String, taille: Long, de: String)
     /** Nom de cet appareil pour les passages directs. */
     val appareil: String
     /** Envoie à un appareil, ou à tous les autres si `vers` est nul. Faux si la liaison ne le permet pas maintenant. */

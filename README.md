@@ -44,6 +44,10 @@ Le reflet va droit de la caméra à l'écran de l'appareil (`Miroir.kt`) : rien 
 
 Un administrateur choisit une fois un fichier de Google Drive dans le sélecteur d'Android ; l'appareil y copie ensuite les anniversaires chaque mois et garde les 12 dernières copies (`SauvegardeDrive.kt`). L'application Drive se charge de l'envoi : aucun compte développeur Google n'est nécessaire.
 
+## Mises à jour de l'application
+
+Un administrateur choisit un fichier d'installation dans Réglages, Mises à jour, et le propose à toute la maison (`MisesAJour` dans `socle/.../regles/MisesAJour.kt`). L'écran central le reçoit par la liaison chiffrée, en vérifie le nom, la signature et la version (`MisesAJourApp.kt`), puis s'installe en premier : la version n'est proposée aux téléphones qu'ensuite. Le fichier voyage par morceaux réclamés un à un, et la réception reprend après une coupure (`Paquets.kt`). Rien ne passe par Internet.
+
 ## Jeux
 
 Les échecs partagent la liste des coups. La bataille navale cache les flottes : l'écran central arbitre seul la partie et ne donne à chaque téléphone que ce qu'il a le droit de voir. Guerre de Territoires et Qui a posé la Bombe ? suivent le même principe, sur un socle commun. La page « Jeux » montre les parties en cours et le tableau des scores de la semaine. Dans Chessy Zombies, chacun fait grandir un héros sur son téléphone et l'écran central rejoue ses combats pour en valider les gains. Voir [jeux.md](jeux.md), [bataille-navale.md](bataille-navale.md) et [chessy-zombies.md](chessy-zombies.md).

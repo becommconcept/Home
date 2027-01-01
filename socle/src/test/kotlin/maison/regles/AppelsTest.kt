@@ -21,6 +21,8 @@ class AppelsTest {
         override val fichiers get() = error("sans objet")
         override fun modifier(modif: Modif) = Unit
         override fun joindre(octets: ByteArray) = ""
+        override val paquets get() = error("inutile")
+        override fun reclamer(id: String, taille: Long, de: String) = Unit
         override fun demander(id: String) = Unit
         override val appareil get() = nom
         override fun direct(vers: String?, contenu: String): Boolean { if (enLigne) courrier.add(Triple(nom, vers, contenu)); return enLigne }

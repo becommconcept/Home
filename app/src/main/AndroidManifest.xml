@@ -25,6 +25,9 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Écran central : revenir à la maison après une minute dans l'application d'un robot. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Mises à jour de l'application distribuées par l'écran central. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
@@ -103,6 +106,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".ReponseRetour" android:exported="false" />
+        <receiver android:name=".RetourInstallation" android:exported="false" />
         <receiver android:name=".Sonnerie" android:exported="false" />
         <receiver android:name=".GesteAlarme" android:exported="false" />
         <provider

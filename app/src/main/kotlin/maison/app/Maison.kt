@@ -24,6 +24,7 @@ import maison.jeux.commun.ArbitreScores
 import maison.jeux.territoires.Territoires
 import maison.regles.Agendas
 import maison.regles.ArbitreAlarme
+import maison.regles.ArbitreMisesAJour
 import maison.regles.ArbitreNaval
 import maison.regles.Distance
 import maison.regles.MotDePasse
@@ -84,6 +85,7 @@ class Maison : Application() {
     private var platine: Platine? = null
     val telephonie by lazy { Telephonie(this) }
     val minuterie by lazy { Minuterie(this) }
+    val misesAJour by lazy { MisesAJourApp(this) }
     val internet by lazy { Internet(this, { _noeud.value }) }
 
     override fun onCreate() {
@@ -138,6 +140,7 @@ class Maison : Application() {
         avisAlarme.arreter()
         minuterie.arreter()
         telephonie.arreter()
+        misesAJour.arreter()
         avis.oublier()
         ecartes.oublier()
         agenda.oublier()
@@ -152,11 +155,12 @@ class Maison : Application() {
     }
 
     private fun demarrerCentral() {
-        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval(), ArbitreSalle(Territoires), ArbitreSalle(Bombe), ArbitreAlarme(), ArbitreChessy(), ArbitreScores(listOf(Naval, Territoires, Bombe))))
+        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval(), ArbitreSalle(Territoires), ArbitreSalle(Bombe), ArbitreAlarme(), ArbitreChessy(), ArbitreMisesAJour(), ArbitreScores(listOf(Naval, Territoires, Bombe))))
         _noeud.value = n
         minuterie.suivre(n)
         chronometrer(n)
         telephonie.suivre(n)
+        misesAJour.suivre(n)
         connexions = Connexions(this, n)
         garde = Garde(this, n).also { it.demarrer() }
         passages.demarrer(n, dossierCentral)
@@ -191,6 +195,7 @@ class Maison : Application() {
         avisAlarme.suivre(n, n.lien)
         minuterie.suivre(n)
         telephonie.suivre(n)
+        misesAJour.suivre(n)
         agenda.suivre(n)
         internet.suivre(n)
         sauvegarde.suivre()
