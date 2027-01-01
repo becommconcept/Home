@@ -25,11 +25,12 @@ object Agendas {
     const val JOURS = 366L
     private const val MAX = 1_000
 
-    /** Un même rendez-vous dans deux agendas n'apparaît qu'une fois. `qui` vide : toute la maison. `fin` est exclue. `id` nul : vient d'un téléphone, à modifier là-bas. */
+    /** Un même rendez-vous dans deux agendas n'apparaît qu'une fois. `qui` vide : toute la maison. `fin` est exclue. `id` nul : vient d'un téléphone, à modifier là-bas. `activite` et `origine` : une date d'une activité. */
     @Serializable
     data class Evenement(
         val titre: String, val debut: Long, val fin: Long, val entier: Boolean = false, val lieu: String = "",
         val qui: List<String> = emptyList(), val id: String? = null,
+        val activite: String? = null, val origine: String? = null,
     )
 
     /** `cache` : la maison voit seulement « Occupé ». */
@@ -83,9 +84,9 @@ object Agendas {
 
     /** Rendez-vous et activités de la journée, ensemble. */
     fun journee(docs: Map<Cle, Doc>, evenements: List<Evenement>, date: LocalDate, zone: ZoneId): List<Evenement> {
-        fun ms(minutes: Long) = date.atStartOfDay(zone).plusMinutes(minutes).toInstant().toEpochMilli()
-        val activites = Activites.du(docs, date).filter { !Activites.annulee(it, date) }
-            .map { Evenement(it.texte("nom"), ms(it.nombre("debut")), ms(it.nombre("fin")), lieu = it.texte("lieu"), qui = listOf(it.texte("qui"))) }
+        fun ms(minutes: Int) = date.atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli()
+        val activites = Activites.du(docs, date).filter { !it.annulee }
+            .map { Evenement(it.nom, ms(it.debut), ms(it.fin), lieu = it.lieu, qui = it.qui, activite = it.activite.id, origine = "${it.origine}") }
         return (du(evenements, date, zone) + activites).sortedWith(compareBy({ !it.entier }, { it.debut }, { it.titre }))
     }
 

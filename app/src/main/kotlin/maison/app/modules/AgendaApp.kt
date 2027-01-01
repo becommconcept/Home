@@ -142,6 +142,10 @@ object AgendaApp : ModuleApp {
         if (x.role == Role.CENTRAL && profil != null) LaunchedEffect(profil, touche, page) { if (page == null) { delay(RETOUR); choisi = null } }
         val evenements = remember(x.docs) { Agendas.tous(x.docs) }
         if (page == PARTAGE) return ReglagesAgenda(x) { page = null }
+        page?.takeIf { it.startsWith(ACTIVITE) }?.let { p ->
+            val (id, origine) = p.removePrefix(ACTIVITE).split(' ')
+            return ActivitesApp.Seance(x, id, LocalDate.parse(origine)) { page = null }
+        }
         page?.let { id -> return Rendezvous(x, evenements.find { it.id == id }, profil, if (enMois) maxOf(debut, x.aujourdhui) else x.aujourdhui) { page = null } }
         val visibles = visibles(x, evenements, profil)
         val contexte = LocalContext.current
@@ -180,7 +184,7 @@ object AgendaApp : ModuleApp {
                     else Carte(Modifier.fillMaxWidth()) {
                         jour.forEachIndexed { i, e ->
                             if (i > 0) Trait()
-                            Ligne(x, e, date, if (e.id != null) ({ page = e.id }) else if (agenda != null && x.moi in e.qui) ({ agenda.ouvrir(contexte, e.debut) }) else null)
+                            Ligne(x, e, date, if (e.id != null) ({ page = e.id }) else if (e.activite != null) ({ page = "$ACTIVITE${e.activite} ${e.origine}" }) else if (agenda != null && x.moi in e.qui) ({ agenda.ouvrir(contexte, e.debut) }) else null)
                         }
                     }
                 }
@@ -223,7 +227,7 @@ object AgendaApp : ModuleApp {
 
     @Composable
     private fun Ligne(x: Contexte, e: Agendas.Evenement, date: LocalDate, ouvrir: (() -> Unit)?) = Row(
-        Modifier.fillMaxWidth().then(if (ouvrir != null) Modifier.clickable(onClickLabel = if (e.id != null) "Modifier" else "Ouvrir dans l’agenda", role = androidx.compose.ui.semantics.Role.Button, onClick = ouvrir) else Modifier).padding(vertical = d(16, 9)),
+        Modifier.fillMaxWidth().then(if (ouvrir != null) Modifier.clickable(onClickLabel = if (e.id != null || e.activite != null) "Modifier" else "Ouvrir dans l’agenda", role = androidx.compose.ui.semantics.Role.Button, onClick = ouvrir) else Modifier).padding(vertical = d(16, 9)),
         Arrangement.spacedBy(d(18, 10)), Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -232,7 +236,7 @@ object AgendaApp : ModuleApp {
             Note(listOf(qui(x, e), e.lieu).filter { it.isNotBlank() }.joinToString(", "))
         }
         e.qui.take(3).forEach { Visage(x, it, d(64, 34)) }
-        if (e.id != null) Icone(R.drawable.ic_crayon, d(36, 20), couleur = c.discret)
+        if (e.id != null || e.activite != null) Icone(R.drawable.ic_crayon, d(36, 20), couleur = c.discret)
     }
 
     @Composable
@@ -294,6 +298,7 @@ object AgendaApp : ModuleApp {
     }
 
     private const val PARTAGE = "partage"
+    private const val ACTIVITE = "activite "
     /** L'écran central ne laisse pas un agenda personnel affiché. */
     private const val RETOUR = 60_000L
     private val Onglets = androidx.compose.ui.semantics.Role.Tab

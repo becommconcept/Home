@@ -60,15 +60,58 @@ class LoisirsTest {
         n.ecrire(Activites.TYPE, "a", "nom" to "Piano", "qui" to "1", "jour" to 6, "debut" to 18 * 60, "fin" to 19 * 60 + 2)
         n.ecrire(Activites.TYPE, "b", "nom" to "Théâtre", "qui" to "1", "jour" to 6, "debut" to 21 * 60, "fin" to 23 * 60)
         assertEquals(Retours.Suggestion("Piano", 19 * 60 + 2, 19 * 60 + 35), s()); assertNull(s(20))
-        Activites.annuler(n, Activites.toutes(docs).first { it.id == "a" }, samedi, true); assertNull(s())
-        Activites.annuler(n, Activites.toutes(docs).first { it.id == "a" }, samedi, false)
+        Activites.annuler(n, Activites.du(docs, samedi).first { it.activite.id == "a" }, true, samedi); assertNull(s())
+        Activites.annuler(n, Activites.du(docs, samedi).first { it.activite.id == "a" }, false, samedi)
         Retours.repondre(n, "1", "A", s()!!, false, ms(9), zone); assertNull(s()); assertEquals(18 * 60 + 30, Arrivees.du(docs, "1", samedi).heure)
         // Un rendez-vous encore plus tardif est une nouvelle question.
         Agendas.partager(n, "1", listOf(Agendas.Evenement("Réunion", ms(18), ms(20))), false)
         Retours.repondre(n, "1", "A", assertNotNull(s()), true, ms(9), zone)
         assertEquals(20 * 60 + 30, Arrivees.du(docs, "1", samedi).heure); assertNull(s())
         assertEquals("A arrivera à 20:30 au lieu de 18:30", docs.deType("message").single().texte("texte"))
-        assertEquals(samedi.plusDays(7), Activites.prochaine(Activites.toutes(docs).first(), samedi.plusDays(1)))
+        assertEquals(samedi.plusDays(7), Activites.prochaines(Activites.toutes(docs).first(), samedi.plusDays(1)).first().date)
+    }
+
+    private fun noter(rythme: Rythme, depuis: LocalDate, id: String = "a") = Activites.noter(n, id, "Piscine", "Bassin", emptyList(), rythme, depuis.dayOfWeek.value, depuis, 600, 660)
+    private fun activite() = Activites.toutes(docs).single()
+    private fun dates(debut: LocalDate, nombre: Int) = Activites.prochaines(activite(), debut).take(nombre).map { "${it.date}" }
+
+    @Test fun `rythmes d une activite`() {
+        noter(Rythme.SEMAINE, samedi); assertEquals(listOf("2026-12-26", "2027-01-02"), dates(samedi, 2))
+        noter(Rythme.QUINZAINE, samedi); assertEquals(listOf("2027-01-09", "2027-01-23"), dates(samedi.plusDays(1), 2)); assertEquals(listOf("2026-12-26"), dates(samedi.minusDays(20), 1))
+        // Le 26 décembre est le quatrième samedi, le 30 janvier le cinquième : il compte comme le dernier.
+        noter(Rythme.MOIS, samedi); assertEquals(listOf("2026-12-26", "2027-01-23", "2027-02-27", "2027-03-27"), dates(samedi, 4))
+        noter(Rythme.MOIS, LocalDate.of(2027, 1, 30)); assertEquals(listOf("2027-01-30", "2027-02-27", "2027-03-27", "2027-04-24", "2027-05-29"), dates(samedi, 5))
+        assertEquals("Le dernier samedi du mois", Activites.decrire(activite()))
+        noter(Rythme.MOIS_DATE, LocalDate.of(2027, 1, 31)); assertEquals(listOf("2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"), dates(samedi, 4))
+        noter(Rythme.UNE_FOIS, samedi); assertEquals(listOf("2026-12-26"), dates(samedi, 9)); assertEquals(emptyList(), dates(samedi.plusDays(1), 9))
+        // Une activité notée avant que le rythme se choisisse revient chaque semaine, pour sa personne.
+        n.ecrire(Activites.TYPE, "b", "nom" to "Piano", "qui" to "1", "jour" to 6, "debut" to 600, "fin" to 660)
+        assertEquals(listOf("1"), Activites.du(docs, samedi.plusDays(7)).single().qui); assertTrue(Activites.du(docs, samedi).any { it.qui.isEmpty() })
+    }
+
+    @Test fun `une seule date change`() {
+        val (s2, s3, s4) = (1L..3L).map { samedi.plusDays(7 * it) }
+        fun le(d: LocalDate) = Activites.du(docs, d).singleOrNull()
+        noter(Rythme.SEMAINE, samedi)
+        // Le samedi 2 janvier passe au dimanche 3, plus tard ; les autres ne bougent pas.
+        Activites.modifier(n, le(s2)!!, s2.plusDays(1), 900, 960, " Lac ", listOf("2"), samedi)
+        assertNull(le(s2)); le(s2.plusDays(1))!!.let { assertEquals(listOf(900, 960, "Lac", listOf("2"), true, s2), listOf(it.debut, it.fin, it.lieu, it.qui, it.modifiee, it.origine)) }
+        assertEquals(600, le(samedi)!!.debut); assertEquals("Bassin", le(s3)!!.lieu)
+        assertEquals(s2.plusDays(1), Activites.trouver(docs, "a", s2)!!.date)
+        assertEquals(listOf("Piscine" to "$s2"), Agendas.journee(docs, emptyList(), s2.plusDays(1), zone).map { it.titre to it.origine })
+        // Une date lointaine annulée n'efface pas les précédentes.
+        Activites.annuler(n, le(s3)!!, true, samedi); Activites.annuler(n, le(samedi.plusDays(70))!!, true, samedi)
+        assertTrue(le(s3)!!.annulee); assertTrue(Agendas.journee(docs, emptyList(), s3, zone).isEmpty())
+        // Le rythme change, puis la répétition disparaît : la date modifiée reste.
+        noter(Rythme.MOIS, samedi); assertEquals(900, le(s2.plusDays(1))!!.debut); assertNull(le(s4))
+        Activites.arreter(n, activite()); assertEquals(listOf("${s2.plusDays(1)}"), dates(samedi, 9))
+        // La répétition remise ne double pas une date modifiée au même moment.
+        Activites.noter(n, "a", "Piscine", "", emptyList(), Rythme.SEMAINE, 7, samedi, 910, 970)
+        assertEquals(900, le(s2.plusDays(1))!!.debut); assertEquals(910, le(s3.plusDays(1))!!.debut)
+        noter(Rythme.SEMAINE, samedi); Activites.retablir(n, le(s2.plusDays(1))!!, samedi); assertEquals(600, le(s2)!!.debut); assertNull(le(s2.plusDays(1)))
+        // Une date déplacée au-delà d'un mois reste annulée tant qu'elle n'est pas passée.
+        Activites.modifier(n, le(s2)!!, s2.plusDays(40), 600, 660, "", emptyList(), samedi); Activites.annuler(n, le(s2.plusDays(40))!!, true, samedi)
+        Activites.annuler(n, le(s2.plusDays(28))!!, true, s2.plusDays(21)); assertTrue(le(s2.plusDays(40))!!.annulee); assertNull(le(s2))
     }
 
     @Test fun `films du plus demande au moins demande`() {

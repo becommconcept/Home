@@ -147,11 +147,46 @@ class EcransLoisirsTest : Ecrans() {
     @Test fun telActivites() {
         loisirs(); afficher(Role.TELEPHONE, depart = "activites"); photo("tel-activites")
         regle.onNodeWithText("Annuler aujourd’hui").performScrollTo().performClick()
-        assertTrue(Activites.annulee(Activites.toutes(docs).single { it.id == "p" }, samedi)); regle.onNodeWithText("Rétablir aujourd’hui").assertExists()
+        assertTrue(Activites.du(docs, samedi).single { it.activite.id == "p" }.annulee); regle.onNodeWithText("Rétablir aujourd’hui").assertExists()
         regle.onNodeWithText("Ajouter une activité").performScrollTo().performClick()
         regle.onNodeWithContentDescription("Nom de l’activité").performTextInput("Judo"); regle.onNodeWithText("Mardi").performScrollTo().performClick(); photo("tel-activite")
         regle.onNodeWithText("Garder").performScrollTo().performClick()
         Activites.toutes(docs).single { it.texte("nom") == "Judo" }.let { assertEquals("1", it.texte("qui")); assertEquals(2, it.nombre("jour")) }
+    }
+
+    @Test fun telActiviteFamille() {
+        loisirs(); afficher(Role.TELEPHONE, depart = "activites", quand = samedi.atTime(8, 0))
+        regle.onNodeWithText("Ajouter une activité").performScrollTo().performClick()
+        regle.onNodeWithContentDescription("Nom de l’activité").performTextInput("Randonnée"); regle.onNodeWithText("Toute la famille").performScrollTo().performClick()
+        regle.onNodeWithText("Une fois par mois").performScrollTo().performClick(); regle.onNodeWithText("Le 4e samedi du mois").assertExists(); photo("tel-activite-mois")
+        regle.onNodeWithText("Tous les 15 jours").performScrollTo().performClick(); photo("tel-activite-15-jours")
+        regle.onNodeWithText("Garder").performScrollTo().performClick(); photo("tel-activites-famille")
+        fun seances() = Activites.toutes(docs).single { it.texte("nom") == "Randonnée" }.let { Activites.prochaines(it, samedi) }
+        assertEquals(listOf(samedi, samedi.plusDays(14)), seances().take(2).map { it.date }); assertTrue(seances().first().qui.isEmpty())
+        // Une seule date change de lieu, puis une autre est annulée.
+        val n = regle.onAllNodesWithText("Changer une date").fetchSemanticsNodes().size
+        assertEquals(3, n); regle.onAllNodesWithText("Changer une date")[1].performScrollTo().performClick(); photo("tel-dates")
+        regle.onNodeWithText("Samedi 9 janvier").performScrollTo().performClick()
+        regle.onNodeWithContentDescription("Lieu").performTextInput("Forêt"); photo("tel-une-date"); regle.onNodeWithText("Garder").performScrollTo().performClick()
+        regle.onNodeWithText("Modifiée").assertExists(); assertEquals(listOf("", "Forêt", ""), seances().take(3).map { it.lieu })
+        regle.onNodeWithText("Samedi 23 janvier").performScrollTo().performClick(); regle.onNodeWithText("Annuler cette date").performScrollTo().performClick()
+        assertEquals(listOf(false, false, true, false), seances().take(4).map { it.annulee }); photo("tel-dates-changees")
+        regle.onNodeWithText("Retour").performScrollTo().performClick()
+        // La répétition supprimée laisse la date modifiée.
+        regle.onNodeWithText("Randonnée").performScrollTo().performClick(); regle.onNodeWithText("Supprimer la répétition").performScrollTo().performClick(); regle.onNodeWithText("Supprimer").performClick()
+        assertEquals(listOf(samedi.plusDays(14)), seances().filter { !it.annulee }.map { it.date }); photo("tel-activites-arretee")
+    }
+
+    @Test fun activiteDepuisAgenda() {
+        loisirs(); afficher(Role.TELEPHONE, depart = "agenda", quand = samedi.atTime(8, 0)); regle.onNodeWithText("Mois").performClick()
+        regle.onNodeWithText("Tous").performScrollTo().performClick(); regle.onNodeWithText("Piano").performScrollTo().performClick()
+        regle.onNodeWithText("Piano, cette date seulement").assertExists(); regle.onNodeWithText("Annuler cette date").performScrollTo().performClick()
+        regle.onNodeWithText("Piano").assertDoesNotExist(); assertFalse(Activites.du(docs, samedi.plusDays(7)).single().annulee)
+    }
+
+    @Test @Config(qualifiers = TAB) fun tabActivites() {
+        loisirs(); Activites.noter(central, "r", "Randonnée", "Forêt", emptyList(), maison.regles.Rythme.QUINZAINE, 6, samedi, 600, 720); Activites.noter(central, "g", "Jeux de société", "", listOf("1", "2"), maison.regles.Rythme.MOIS, 5, LocalDate.of(2027, 1, 29), 1200, 1320)
+        afficher(Role.CENTRAL, depart = "activites"); photo("tab-activites")
     }
 
     @Test fun telRetour() {
