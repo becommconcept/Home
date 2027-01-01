@@ -68,14 +68,15 @@ object AnniversairesApp : ModuleApp {
     override fun accueil(x: Contexte) = prochains(x).isNotEmpty()
     /** Le jour même compte comme une nouveauté, le décompte des jours non. */
     override fun nouveautes(x: Contexte) = prochains(x).let { l -> l.filter { it.date == l.first().date } }.map { "${it.id} ${it.date}${if (it.date == x.aujourdhui) " jour" else ""}" }.toSet()
-    override fun prioritaire(x: Contexte) = prochains(x).any { it.date == x.aujourdhui }
+    fun duJour(x: Contexte) = prochains(x).any { it.date == x.aujourdhui }
+    override fun prioritaire(x: Contexte) = duJour(x)
 
-    /** Le prochain anniversaire, ou tous ceux du même jour, puis le suivant. */
+    /** Le prochain anniversaire, ou tous ceux du même jour, puis le suivant. L'écran central n'annonce que ceux du jour. */
     override fun resume(x: Contexte): Pair<String, String> {
         val tous = prochains(x)
         val premier = tous.firstOrNull() ?: return "Aucun noté" to "Ajouter un anniversaire"
         val (memes, autres) = tous.partition { it.date == premier.date }
-        return memes.joinToString(" et ") { qui(it) } to quand(premier, x.aujourdhui) + autres.firstOrNull()?.let { ". Puis ${it.nom}, le ${COURT.format(it.date)}" }.orEmpty()
+        return memes.joinToString(" et ") { qui(it) } to quand(premier, x.aujourdhui) + autres.firstOrNull()?.takeIf { x.role != Role.CENTRAL }?.let { ". Puis ${it.nom}, le ${COURT.format(it.date)}" }.orEmpty()
     }
 
     @Composable

@@ -135,7 +135,7 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
         suivre(Mutex()) { actualites.tour() }
         raccordOhme.demarrer(); raccordStiga.demarrer()
         portee.launch { verrouRobots.withLock { suivreRobots() } }
-        portee.launch { while (isActive) { runCatching { System.currentTimeMillis().let { Conversation.purger(central, it); Alarme.purger(central, it); Taches.entretenir(central, java.time.LocalDate.now()); central.fichiers.nettoyer(central.docs.value.values, it) } }; delay(3_600_000) } }
+        portee.launch { while (isActive) { runCatching { System.currentTimeMillis().let { Conversation.purger(central, it); Alarme.purger(central, it); java.time.LocalDate.now().let { j -> Taches.desEnfants(central, j); Taches.entretenir(central, j) }; central.fichiers.nettoyer(central.docs.value.values, it) } }; delay(3_600_000) } }
     }
 
     private fun suivre(verrou: Mutex, tour: () -> Unit) = portee.launch {

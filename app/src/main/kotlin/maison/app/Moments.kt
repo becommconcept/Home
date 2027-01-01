@@ -16,6 +16,7 @@ import maison.regles.Arrivees
 import maison.regles.Meteos
 import maison.regles.Presences
 import maison.regles.Repas
+import maison.socle.Role
 
 /** Moment de la journée : il change ce que l'accueil met en avant. */
 enum class Moment(private val priorites: List<String>) {
@@ -46,7 +47,8 @@ fun duMoment(x: Contexte, modules: List<ModuleApp>, moment: Moment): CarteDuMome
     val ids = modules.map { it.module.id }.toSet()
     val meteo = if ("meteo" in ids) Meteos.etat(x.docs, x.maintenant) else null
     return when (moment) {
-        Moment.MATIN -> {
+        // L'écran central n'annonce ni la météo ni les rendez-vous ; la température y est déjà dans l'en-tête.
+        Moment.MATIN -> if (x.role == Role.CENTRAL) null else {
             val d = if ("agenda" in ids) departs(x) else emptyList()
             if (d.isEmpty() && meteo == null) null
             else CarteDuMoment("Ce matin", setOfNotNull("meteo".takeIf { meteo != null }), d.map { "${x.aujourdhui} $it" }.toSet() + if (meteo != null) MeteoApp.nouveautes(x) else emptySet()) { modifier, ouvrir -> CarteMoment("Ce matin", modifier) { if (meteo != null) TempsDuJour(x, meteo, ouvrir); d.forEach { Ligne(x, it.qui, "${x.nom(it.qui)} : ${it.quoi}", it.heure) } } }

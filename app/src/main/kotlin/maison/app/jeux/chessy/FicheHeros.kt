@@ -50,6 +50,7 @@ import maison.app.t
 import maison.jeux.chessy.Action
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Combattant
+import maison.jeux.chessy.Effets
 import maison.jeux.chessy.Heros
 import maison.jeux.chessy.Objet
 import maison.jeux.chessy.OrdreChessy
@@ -100,6 +101,11 @@ private fun CaseStat(h: Heros, c: Combattant, s: StatChessy, modifier: Modifier)
     }
 }
 
+private fun quand(ms: Long, maintenant: Long): String {
+    val z = java.time.ZoneId.systemDefault(); val j = java.time.Instant.ofEpochMilli(ms).atZone(z).toLocalDate(); val ecart = j.toEpochDay() - java.time.Instant.ofEpochMilli(maintenant).atZone(z).toLocalDate().toEpochDay()
+    return if (ecart == 0L) "à ${heure(ms)}" else if (ecart == 1L) "à demain ${heure(ms)}" else "au ${j.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", Locale.FRENCH))}"
+}
+
 /** Stats, rôle et compétences. */
 @Composable
 internal fun ColumnScope.Fiche(x: Contexte, h: Heros, jour: Long) {
@@ -110,6 +116,9 @@ internal fun ColumnScope.Fiche(x: Contexte, h: Heros, jour: Long) {
         Image(painterResource(image(h.role, h.avatar)), h.role.nom, Modifier.align(Alignment.CenterHorizontally).size(210.dp))
         stats(h).chunked(3).forEach { rang -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { rang.forEach { CaseStat(h, c, it, Modifier.weight(1f)) } } }
         Note("Une stat monte quand on s’en sert en défense, ou quand on la travaille à l’arène.")
+        val effets = x.moi?.let { Effets.actifs(x.docs, it, x.maintenant) }.orEmpty()
+        if (effets.isNotEmpty()) Titre("Tâches de la maison")
+        effets.forEach { e -> Column { Corps(e.tache, graisse = 800); Note(texteEffets(e.stats.associateWith { e.taux }) + if (e.taux > 0) ", jusqu’${quand(e.fin, x.maintenant)}" else ", tâche oubliée hier", couleur = if (e.taux > 0) Mer.PRET else Mer.FEU) } }
         Bouton("Changer de rôle", Modifier.fillMaxWidth()) { page.ouvrir(ChessyApp.ROLES) }
         Bouton(if (h.pointsLibres > 0) "Arbre de talents, ${pluriel(h.pointsLibres, "point")} à placer" else "Arbre de talents", Modifier.fillMaxWidth(), fort = h.pointsLibres > 0) { page.ouvrir(ChessyApp.TALENTS) }
         Titre("Compétences")
@@ -119,11 +128,11 @@ internal fun ColumnScope.Fiche(x: Contexte, h: Heros, jour: Long) {
     }
 }
 
-/** Dans le garage : galettes, équipement porté et sac. */
+/** Galettes, équipement porté et sac. */
 @Composable
 internal fun ColumnScope.Inventaire(x: Contexte, h: Heros, jour: Long) {
     var touche by remember(h.version) { mutableStateOf<Int?>(null) }
-    BarreJeu("Inventaire", "Dans le garage") { Pieces(h.pieces) }
+    BarreJeu("Inventaire", "${h.sac.size} dans le sac") { Pieces(h.pieces) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
         AvisChessy(x)
         val regal = h.galetteA(System.currentTimeMillis())
@@ -142,7 +151,7 @@ internal fun ColumnScope.Inventaire(x: Contexte, h: Heros, jour: Long) {
     touche?.let { i -> h.sac.getOrNull(i)?.let { o ->
         AlertDialog({ touche = null }, confirmButton = { Bouton("Porter", fort = true) { touche = null; Chessy.demander(x.noeud, OrdreChessy.Equiper(h.version, jour, i)) } },
             dismissButton = { Bouton("Vendre ${entier(o.reprise.toDouble())} pièces") { touche = null; Chessy.demander(x.noeud, OrdreChessy.Vendre(h.version, jour, i)) } },
-            title = { Titre(o.nom(h.role)) }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Corps("${o.rarete.nom}, niveau ${o.niveau}"); Note(ecart(h, o)); Note("L’objet porté aujourd’hui ira dans votre sac. Pour échanger un objet, passez par le salon.") } })
+            title = { Titre(o.nom(h.role)) }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Corps("${o.rarete.nom}, niveau ${o.niveau}"); Note(ecart(h, o)); Note("L’objet porté aujourd’hui ira dans votre sac. Pour échanger un objet, passez par « Échange ».") } })
     } }
 }
 
@@ -158,7 +167,7 @@ internal fun ColumnScope.Boutique(x: Contexte, h: Heros, jour: Long) {
             Bouton("Acheter et porter, ${entier(o.prix.toDouble())} pièces", Modifier.fillMaxWidth(), actif = h.pieces >= o.prix) { Chessy.demander(x.noeud, OrdreChessy.Acheter(h.version, jour, i)) }
             Bouton("Acheter et garder dans le sac", Modifier.fillMaxWidth(), actif = h.pieces >= o.prix && h.sac.size < Chessy.SAC) { Chessy.demander(x.noeud, OrdreChessy.Acheter(h.version, jour, i, porter = false)) }
         } }
-        Note("Quand vous portez un achat, l’ancien objet va dans votre sac. Un objet du sac peut s’échanger dans le salon.")
+        Note("Quand vous portez un achat, l’ancien objet va dans votre sac. Un objet du sac peut s’échanger avec un autre joueur.")
         Espace(16, 12)
     }
 }

@@ -31,6 +31,7 @@ import maison.app.modules.TachesApp
 import maison.app.modules.minutes
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.EtatEchange
+import maison.jeux.chessy.Parties
 import maison.jeux.commun.Etape
 import maison.jeux.commun.Seance
 import maison.jeux.commun.Votes
@@ -150,6 +151,9 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         if (ChessyApp in modules) annoncerEchanges(x, r, maintenant, zone)
         val coffre = if (ChessyApp in modules) annoncerCoffre(x, r, maintenant, zone) else null
 
+        if (ChessyApp in modules) annoncerInvitation(x, r, maintenant, zone)
+        if (TachesApp in modules) annoncerValidation(x, r, maintenant, zone)
+
         val rappels = TachesApp in modules && r.rappel > 0
         val attente = if (rappels) Taches.aFaire(x.docs, x.aujourdhui, x.minutes, moi) else emptyList()
         rappeler(x, attente, r, maintenant, zone)
@@ -231,7 +235,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         notifier(ID_VOTE, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, v.jeu, "Une défaite pour ${x.nom(v.auteur)} ?", listOf("${x.nom(v.auteur)} a recommencé la partie ${v.code}. À vous de voter."))
     }
 
-    /** Salon de Chessy Zombies : une notification par échange proposé à cette personne, puis une quand le sien a sa réponse. */
+    /** Échanges de Chessy Zombies : une notification par échange proposé à cette personne, puis une quand le sien a sa réponse. */
     private fun annoncerEchanges(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
         val attendus = Chessy.echanges(x.docs).filterValues { it.attend(x.moi) || it.de == x.moi && it.etat != EtatEchange.PROPOSE }
         val cles = attendus.map { "${it.key} ${it.value.etat}" }.toSet(); val connus = prefs.getStringSet("echanges", emptySet()).orEmpty()
@@ -241,7 +245,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         val e = attendus.entries.firstOrNull { "${it.key} ${it.value.etat}" !in connus }?.value ?: return
         if (!r.messages || devant && page?.substringBefore('/') == ChessyApp.module.id) return
         val texte = when (e.etat) { EtatEchange.PROPOSE -> "${x.nom(e.de)} vous ${if (e.demande == null) "offre un objet" else "propose un échange"}."; EtatEchange.ACCEPTE -> "${x.nom(e.pour)} a accepté votre ${if (e.demande == null) "cadeau" else "échange"}."; EtatEchange.REFUSE -> "${x.nom(e.pour)} a refusé votre ${if (e.demande == null) "cadeau" else "échange"}." }
-        notifier(ID_ECHANGE, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, "${ChessyApp.module.id}/${ChessyApp.SALON}", "Salon de Chessy Zombies", listOf(texte))
+        notifier(ID_ECHANGE, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, "${ChessyApp.module.id}/${ChessyApp.ECHANGE}", "Échange dans Chessy Zombies", listOf(texte))
     }
 
     /** Retour d'expédition : une seule notification. Rend l'heure du retour tant que le héros est dehors. */
@@ -253,6 +257,28 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         prefs.edit().putLong("coffre", fin).apply()
         if (r.messages && !(devant && page?.substringBefore('/') == ChessyApp.module.id)) notifier(ID_COFFRE, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, ChessyApp.module.id, "Votre héros est de retour", listOf("Il rapporte un coffre à ouvrir."))
         return null
+    }
+
+    /** Combat de Chessy Zombies à plusieurs : une notification par invitation. */
+    private fun annoncerInvitation(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        val recues = Parties.invitations(x.docs, x.moi, maintenant); val connues = prefs.getStringSet("invitations", emptySet()).orEmpty()
+        if (recues.isEmpty()) systeme.cancel(ID_INVITATION)
+        if (recues.keys == connues) return
+        prefs.edit().putStringSet("invitations", recues.keys.toSet()).apply()
+        val p = recues.entries.firstOrNull { it.key !in connues }?.value ?: return
+        if (!r.messages || devant && page?.substringBefore('/') == ChessyApp.module.id) return
+        notifier(ID_INVITATION, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, ChessyApp.module.id, "${x.nom(p.hote)} vous invite à jouer", listOf("Chessy Zombies : ${p.genre.nom}."))
+    }
+
+    /** Une tâche faite attend un administrateur : une notification par tâche, sur son téléphone. */
+    private fun annoncerValidation(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
+        val attente = if (x.configure) Taches.aValider(x.docs).filter { it.texte("qui") != x.moi } else emptyList()
+        val cles = attente.map { "${it.id} ${it.texte("aValider")} ${it.texte("faitLe")}" }.toSet(); val connues = prefs.getStringSet("validations", emptySet()).orEmpty()
+        if (cles.isEmpty()) systeme.cancel(ID_VALIDATION)
+        if (cles == connues) return
+        prefs.edit().putStringSet("validations", cles).apply()
+        if (cles.none { it !in connues } || !r.messages || devant && page?.substringBefore('/') == TachesApp.module.id) return
+        notifier(ID_VALIDATION, if (r.enSilence(maintenant, zone)) DISCRET else RAPPELS, TachesApp.module.id, if (attente.size == 1) "Tâche à valider" else "${attente.size} tâches à valider", attente.map { t -> "${t.texte("nom")}${t.texte("qui").takeIf { it.isNotEmpty() }?.let { " (${x.nom(it)})" }.orEmpty()}" })
     }
 
     fun repondre(action: String) {
@@ -290,7 +316,7 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         val rappel = r.rappelDu(dernierRappel, maintenant, zone)
         (if (rappel) attente else aHeure.filter { cle(it) !in connues }).forEachIndexed { i, f ->
             val t = f.tache
-            val actions = listOfNotNull("C’est fait" to "$FAIT${t.id}", Taches.dansUneHeure(t, f.date, x.aujourdhui, x.minutes)?.let { "Dans 1 heure" to "$PLUS_TARD${t.id}" })
+            val actions = listOfNotNull("C’est fait" to "$FAIT${t.id}", if (Taches.reglee(t) && !x.configure) null else Taches.dansUneHeure(t, f.date, x.aujourdhui, x.minutes)?.let { "Dans 1 heure" to "$PLUS_TARD${t.id}" })
             // Une seule sonnerie, même pour plusieurs tâches.
             notifier(ID_RAPPEL, if (i == 0) RAPPELS else DISCRET, TachesApp.module.id, "Tâche à faire", listOf(t.texte("nom")), etiquette = t.id, actions = actions)
         }
@@ -359,6 +385,8 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         internal const val ID_VOTE = 30
         internal const val ID_ECHANGE = 31
         internal const val ID_COFFRE = 32
+        internal const val ID_INVITATION = 33
+        internal const val ID_VALIDATION = 34
         internal const val ACCEPTER = "accepter"
         internal const val REFUSER = "refuser"
         internal const val FAIT = "fait/"

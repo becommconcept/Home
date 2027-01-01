@@ -300,12 +300,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     }
     Hors(lien)
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20)).padding(top = d(20, 16))) {
-        Alertes.actives(x.docs).forEach { Alerte(it.texte("texte")); Espace(20, 12) }
-        if (TachesApp in modules) TachesApp.Bandeaux(x, ouvrir)
+        val central = x.role == Role.CENTRAL
+        (if (central) AccueilCentral.bandeaux(x) else Alertes.actives(x.docs)).forEach { Alerte(it.texte("texte")); Espace(20, 12) }
+        if (!central && TachesApp in modules) TachesApp.Bandeaux(x, ouvrir)
         if (!grand) { Bouton("Voir la maison en 3D", Modifier.fillMaxWidth(), icone = R.drawable.ic_tourner) { ouvrir(VUE3D) }; Espace(20, 14) }
         val moment = Moment.de(m.hour)
         val carte = duMoment(x, modules, moment)
-        val montres = modules.associate { it.module.id to if (it.accueil(x)) it.nouveautes(x) else null }
+        val montres = modules.associate { it.module.id to if (if (central) AccueilCentral.annonce(it, x) else it.accueil(x)) it.nouveautes(x) else null }
         LaunchedEffect(montres, carte?.nouveautes) { ecartes.ranger(montres + listOfNotNull(carte?.let { it.id to it.nouveautes })) }
         val carteVisible = carte?.takeIf { !ecartes.cache(it.id, it.nouveautes) }
         // Les modules de la carte partent avec elle : ils ne reviennent pas en tuiles quand le moment change.
@@ -314,8 +315,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
         val pleins = modules.filter { m ->
             montres[m.module.id] != null && m.module.id !in carteVisible?.modules.orEmpty() && !(m.ecartable(x) && ecartes.cache(m.module.id, montres[m.module.id].orEmpty()))
         }
-        if (pleins.isNotEmpty() || modules.isEmpty()) Tuiles(x, moment.ordonner(pleins).sortedByDescending { it.prioritaire(x) }, ouvrir) { m -> ecarter(m.module.nom, mapOf(m.module.id to m.nouveautes(x))) }
-        if (modules.isNotEmpty()) { if (pleins.isNotEmpty() || carteVisible != null) Espace(30, 16); Cadres(modules, ouvrir) }
+        val ranges = if (central) AccueilCentral.ordonner(pleins) else moment.ordonner(pleins).sortedByDescending { it.prioritaire(x) }
+        if (pleins.isNotEmpty() || modules.isEmpty()) Tuiles(x, ranges, ouvrir) { m -> ecarter(m.module.nom, mapOf(m.module.id to m.nouveautes(x))) }
+        val taches = central && TachesApp in modules && TachesApp.annoncees(x).isNotEmpty()
+        if (taches) { if (pleins.isNotEmpty()) Espace(24, 12); TachesDuJour(x, ouvrir) }
+        if (modules.isNotEmpty()) { if (pleins.isNotEmpty() || carteVisible != null || taches) Espace(30, 16); Cadres(modules, ouvrir) }
         Espace(24, 14)
     }
     annulable?.let { (nom, annuler) ->

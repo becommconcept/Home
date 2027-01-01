@@ -102,7 +102,7 @@ class EcartesTest : Ecrans() {
     }
 
     @Test @Config(qualifiers = TAB) fun tabEcarter() {
-        exemple(); accueil(Role.CENTRAL); texte("2 articles").glisser(.6f); partie("2 articles"); la("Annuler"); photo("tab-ecarte")
+        exemple(); quand = samedi.atTime(14, 0); maison.regles.Repas.ecrire(central, samedi, "midi", "Gratin"); accueil(Role.CENTRAL); texte("Gratin").glisser(.6f); partie("Gratin"); la("Annuler"); photo("tab-ecarte")
     }
 
     @Test fun lAlerteReste() {

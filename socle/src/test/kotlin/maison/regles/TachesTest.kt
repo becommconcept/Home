@@ -6,9 +6,15 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import java.time.ZoneId
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import maison.jeux.chessy.Effets
+import maison.jeux.chessy.StatChessy
 import maison.socle.Central
 import maison.socle.deType
 import maison.socle.ecrire
+import maison.socle.supprimer
 
 class TachesTest {
     private val dossier = Files.createTempDirectory("taches").toFile()
@@ -122,5 +128,39 @@ class TachesTest {
     @Test fun `une fois tombee pendant une absence n est pas un retard`() {
         n.ecrire("profil", "a", "nom" to "A"); creer(Taches.SEMAINE, qui = "a"); Presences.noterAbsence(n, "a", mardi, mardi.plusDays(2))
         assertEquals(listOf(0, 0), listOf(1L, 3L).map { Taches.aFaire(docs, mardi.plusDays(it), 0, null).size }); assertEquals(1, Taches.aFaire(docs, mardi.plusDays(8), 0, null).size)
+    }
+
+    private fun ms(d: LocalDate, heure: Int) = d.atTime(heure, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private fun effet(qui: String, d: LocalDate, heure: Int) = Effets.de(docs, qui, ms(d, heure))
+
+    @Test fun `une tache faite donne un bonus et oubliee un malus`() {
+        n.ecrire("profil", "a", "nom" to "A"); n.ecrire("profil", "b", "nom" to "B"); val id = Taches.garder(n, null, "Table", Taches.JOUR, 2, null, 19 * 60, "a", mardi); Taches.regler(n, id, listOf("PV", "CRITIQUE"), 1, true, false)
+        assertTrue(effet("a", mardi, 20).isEmpty()); Taches.faire(n, t, mardi, 20 * 60, true, ms(mardi, 20)); val deux = mapOf(StatChessy.PV to .1, StatChessy.CRITIQUE to .1)
+        assertEquals(deux, effet("a", mardi.plusDays(1), 19)); assertTrue(effet("b", mardi, 21).isEmpty()); assertTrue(effet("a", mardi.plusDays(1), 20).isEmpty())
+        Taches.faire(n, t, mardi, 20 * 60, false); assertTrue(effet("a", mardi, 21).isEmpty()); assertEquals(deux.mapValues { -.1 }, effet("a", mardi.plusDays(1), 8))
+        // Rattrapée le lendemain matin : le malus s'en va. Absent, on n'a rien oublié.
+        Taches.faire(n, t, mardi.plusDays(1), 8 * 60, true, ms(mardi.plusDays(1), 8)); assertEquals(deux, effet("a", mardi.plusDays(1), 9))
+        Presences.noterAbsence(n, "a", mardi.plusDays(1), mardi.plusDays(3)); assertTrue(effet("a", mardi.plusDays(3), 12).isEmpty())
+    }
+
+    @Test fun `un administrateur valide ou refuse`() {
+        val id = Taches.garder(n, null, "Chambre", Taches.SEMAINE, 2, null, 0, "a", mardi); Taches.regler(n, id, listOf(Taches.TOUTES), 14, true, true); assertTrue(Taches.reglee(t))
+        Taches.faire(n, t, mardi, 600, true, ms(mardi, 10)); assertEquals(1, Taches.aValider(docs).size); assertTrue(effet("a", mardi, 11).isEmpty() && effet("a", mardi.plusDays(1), 11).isEmpty())
+        Taches.valider(n, t, false); assertTrue(Taches.aValider(docs).isEmpty()); assertEquals(mardi, Taches.ouverte(docs, t, mardi, 700)?.date)
+        Taches.faire(n, t, mardi, 700, true, ms(mardi, 12)); Taches.valider(n, t, true, ms(mardi, 13)); assertEquals(StatChessy.entries.size, effet("a", mardi.plusDays(14), 12).size); assertTrue(effet("a", mardi.plusDays(14), 13).isEmpty())
+    }
+
+    @Test fun `les taches des enfants suivent la garde et ne reviennent pas une fois retirees`() {
+        n.ecrire("profil", "e", "nom" to "E", "enfant" to true); n.ecrire("profil", "p", "nom" to "P"); Presences.creer(n, mardi, true); Taches.desEnfants(n, mardi); Taches.desEnfants(n, mardi); assertEquals(2, docs.deType(Taches.TYPE).size)
+        fun chambre() = docs.deType(Taches.TYPE).single { it.id == "chambre-e" }
+        val depart = mardi.plusDays(3)
+        fun nombre(d: LocalDate, moi: String?, h: Int = 20 * 60) = Taches.aFaire(docs, d, h, moi).map { it.tache.id }
+        assertEquals(listOf("table-e"), nombre(mardi, "e")); assertTrue(nombre(mardi, "p").isEmpty())
+        // Le jour du départ : la chambre est due, pas la table du soir.
+        assertEquals(listOf("chambre-e"), nombre(depart, "e").filter { Taches.le(docs.deType(Taches.TYPE).single { d -> d.id == it }, depart) != null && it != "table-e" }); assertTrue(nombre(depart.plusDays(1), "e").isEmpty())
+        assertEquals(depart.plusWeeks(2), Taches.prochaine(docs, chambre(), depart.plusDays(1), 0))
+        // La garde s'inverse : la tâche se décale d'une semaine.
+        Presences.changer(n, Presences.du(docs, depart).lundi, true, true); Taches.entretenir(n, mardi); assertTrue(Taches.le(chambre(), depart) == null && Taches.le(chambre(), depart.plusWeeks(1)) != null)
+        n.supprimer(Taches.TYPE, "table-e"); Taches.desEnfants(n, mardi); assertFalse(docs.deType(Taches.TYPE).any { it.id == "table-e" })
     }
 }

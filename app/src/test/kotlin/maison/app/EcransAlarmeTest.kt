@@ -102,7 +102,11 @@ class EcransAlarmeTest : Ecrans() {
     }
 
     @Test @Config(qualifiers = TAB) fun tabAlarme() { exemple(); afficher(Role.CENTRAL, depart = "alarme", seul = false); photo("tab-alarme") }
-    @Test @Config(qualifiers = TAB) fun tabAccueilAvecAlarme() { exemple(); garder(mode = ModeAlarme.NUIT); afficher(Role.CENTRAL); photo("tab-accueil-alarme"); regle.onNodeWithText("Active, mode nuit").assertExists() }
+    @Test @Config(qualifiers = TAB) fun tabAccueilAvecAlarme() {
+        // Active, elle ne s'annonce pas sur l'écran central ; déclenchée, si.
+        exemple(); garder(mode = ModeAlarme.NUIT); afficher(Role.CENTRAL); regle.onNodeWithText("Active, mode nuit").assertDoesNotExist()
+        central.ecrire(Alarme.TYPE, "maison", "phase" to "SIRENE"); regle.waitForIdle(); photo("tab-accueil-alarme"); regle.onNodeWithText("La sirène sonne").assertExists()
+    }
 
     @Test @Config(qualifiers = TAB) fun tabGarde() {
         exemple(); dire(OrdreAlarme.Code("1234")); garder()

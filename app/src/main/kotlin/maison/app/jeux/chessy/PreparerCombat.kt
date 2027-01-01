@@ -47,6 +47,9 @@ import maison.jeux.chessy.Avatar
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Defense
 import maison.jeux.chessy.Duel
+import maison.jeux.chessy.Effets
+import maison.jeux.chessy.GenrePartie
+import maison.jeux.chessy.Rarete
 import maison.jeux.chessy.Expedition
 import maison.jeux.chessy.Foyer
 import maison.jeux.chessy.Heros
@@ -112,11 +115,13 @@ internal fun Fenetre(titre: String, action: String, fermer: () -> Unit, faire: (
 
 @Composable
 internal fun PreparerDefense(x: Contexte, h: Heros, foyer: Foyer, moi: String, fermer: () -> Unit, lancer: (Affrontement) -> Unit) {
-    var equipe by rememberSaveable { mutableIntStateOf(1) }; val amis = allies(x, h, moi, equipe - 1)
-    Fenetre("Défendre la maison", "Au portail", fermer, { lancer(Chessy.defense(h, foyer, x.nom(moi), amis, System.currentTimeMillis())) }) {
+    var equipe by rememberSaveable { mutableIntStateOf(1) }; val amis = allies(x, h, moi, equipe - 1); var invites by rememberSaveable { mutableStateOf(emptyList<String>()) }; val seul = invites.isEmpty(); var renforts by rememberSaveable { mutableStateOf(true) }
+    Fenetre("Défendre la maison", if (seul) "Au portail" else "Inviter", fermer, { if (seul) System.currentTimeMillis().let { lancer(Chessy.defense(h, foyer, x.nom(moi), amis, it, Effets.de(x.docs, moi, it))) } else { inviter(x, GenrePartie.DEFENSE, invites, renforts); fermer() } }) {
         Corps("Zombies de niveau ${foyer.niveau}, ${Defense.parHeros(foyer.niveau)} par héros. Chaque vague est plus forte que la précédente.")
-        Choix("Équipe", listOf("Seul" to 1, "À deux" to 2, "À quatre" to 4), equipe) { equipe = it }
-        if (amis.isNotEmpty()) Note("Avec ${amis.joinToString { it.nom }}. L’application joue pour eux.")
+        Inviter(x, moi, invites) { invites = it }
+        if (seul) Choix("Ou jouer sans eux, avec l’application", listOf("Seul" to 1, "À deux" to 2, "À quatre" to 4), equipe) { equipe = it }
+        else if (invites.size < 3) Choix("Places libres", listOf("Jouées par l’application" to true, "Laissées vides" to false), renforts) { renforts = it }
+        if (seul && amis.isNotEmpty()) Note("Avec ${amis.joinToString { it.nom }}. L’application joue pour eux.")
         Note(if (h.defenses > 0) "Vous gardez vos gains, même si vous tombez." else "Vos défenses du jour sont faites : celle-ci ne rapporte rien, sauf un record.")
     }
 }
@@ -126,11 +131,14 @@ internal fun PreparerDuel(x: Contexte, h: Heros, foyer: Foyer, moi: String, ferm
     // Les héros du foyer d'abord. Sans eux, des mannequins d'entraînement de chaque autre rôle.
     val adversaires = allies(x, h, moi, 3).map { it.copy(nom = it.nom.removeSuffix(" en renfort")) }
     var rang by rememberSaveable { mutableIntStateOf(0) }; var stat by rememberSaveable { mutableStateOf(StatChessy.PV) }
+    var invites by rememberSaveable { mutableStateOf(emptyList<String>()) }; val seul = invites.isEmpty(); var contre by rememberSaveable { mutableStateOf(true) }
     val autre: Allie = adversaires.getOrElse(rang) { adversaires[0] }
-    Fenetre("Arène du boulodrome", "Commencer", fermer, { lancer(Chessy.duel(h, foyer, x.nom(moi), autre, stat, System.currentTimeMillis())) }) {
-        Corps("Duel équitable : la puissance est égalisée, et l’autre héros connaît autant de compétences que vous. L’application joue pour l’autre héros.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { adversaires.forEachIndexed { i, a -> Portrait(a.role, a.avatar, a.nom, i == rang, Modifier.weight(1f)) { rang = i } } }
-        Choix("Stat à travailler", listOf(StatChessy.PV, h.arme, StatChessy.CRITIQUE, StatChessy.ESQUIVE, StatChessy.BLOCAGE, StatChessy.VITESSE).map { it.nom to it }, stat) { stat = it }
+    Fenetre("Arène du boulodrome", if (seul) "Commencer" else "Inviter", fermer, { if (seul) System.currentTimeMillis().let { lancer(Chessy.duel(h, foyer, x.nom(moi), autre, stat, it, Effets.de(x.docs, moi, it))) } else { inviter(x, GenrePartie.ARENE, invites, contre = contre, stat = stat); fermer() } }) {
+        Inviter(x, moi, invites) { invites = it }
+        if (!seul) Choix("Comment ?", listOf("Les uns contre les autres" to true, "Ensemble contre l’application" to false), contre) { contre = it }
+        else Corps("Ou un duel équitable contre l’application : la puissance est égalisée, et l’autre héros connaît autant de compétences que vous.")
+        if (seul) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { adversaires.forEachIndexed { i, a -> Portrait(a.role, a.avatar, a.nom, i == rang, Modifier.weight(1f)) { rang = i } } }
+        ChoixStat(h, stat) { stat = it }
         val k = Chessy.rattrapage(h, foyer)
         Note(if (h.duels > 0) "Victoire : +${entier(Duel.xp(h.niveau, true) * k)} d’expérience. Défaite : +${entier(Duel.xp(h.niveau, false) * k)}." else "Vos duels du jour sont faits : celui-ci ne rapporte rien.")
     }
@@ -139,25 +147,27 @@ internal fun PreparerDuel(x: Contexte, h: Heros, foyer: Foyer, moi: String, ferm
 /** Mme Picazombie vient une fois par jour. Toute la maison se bat : une équipe de quatre. */
 @Composable
 internal fun PreparerBoss(x: Contexte, h: Heros, foyer: Foyer, moi: String, fermer: () -> Unit, lancer: (Affrontement) -> Unit) {
-    val amis = allies(x, h, moi, 3)
-    Fenetre("Mme Picazombie", "L’affronter", fermer, { lancer(Chessy.boss(h, foyer, x.nom(moi), amis, System.currentTimeMillis())) }) {
+    val amis = allies(x, h, moi, 3); var invites by rememberSaveable { mutableStateOf(emptyList<String>()) }; val seul = invites.isEmpty()
+    Fenetre("Mme Picazombie", if (seul) "L’affronter" else "Inviter", fermer, { if (seul) System.currentTimeMillis().let { lancer(Chessy.boss(h, foyer, x.nom(moi), amis, it, Effets.de(x.docs, moi, it))) } else { inviter(x, GenrePartie.BOSS, invites); fermer() } }) {
         Image(painterResource(R.drawable.chessy_picazombie), null, Modifier.align(Alignment.CenterHorizontally).size(170.dp))
         Corps("Elle veut repeindre toute la maison. Vous n’avez qu’un essai par jour.")
         Note("Rouge vif fait saigner, période bleue vole une énergie. Avant sa grande fresque, qui touche toute l’équipe, elle prévient : esquivez ou gardez-vous.")
-        Note("Avec ${amis.joinToString { it.nom }}. L’application joue pour eux.")
+        Inviter(x, moi, invites) { invites = it }
+        Note(if (seul) "Avec ${amis.joinToString { it.nom }}. L’application joue pour eux." else "L’application joue les places libres, pour une équipe de quatre.")
         Note("Victoire : ${3 * (10 + foyer.niveau)} pièces et un objet rare ou mieux.")
     }
 }
 
-/** Douze heures dehors, sans pouvoir jouer. Le départ se fait relié à la maison : c'est l'écran central qui compte le temps. */
+/** Une à douze heures dehors, sans pouvoir jouer. Le départ se fait relié à la maison : c'est l'écran central qui compte le temps. */
 @Composable
 internal fun PreparerExpedition(x: Contexte, h: Heros, jour: Long, fermer: () -> Unit) {
-    val relie = LocalInterieure.current.relie; val retour = heure(x.maintenant + Expedition.DUREE)
-    AlertDialog(fermer, confirmButton = { Bouton("Partir", fort = true, actif = relie) { Chessy.demander(x.noeud, OrdreChessy.Partir(h.version, jour, x.maintenant)); fermer() } }, dismissButton = { Bouton("Annuler", clic = fermer) }, title = { Titre("Partir en expédition ?") }, text = {
+    val relie = LocalInterieure.current.relie; var heures by rememberSaveable { mutableIntStateOf(Expedition.LONGUE) }; val retour = heure(x.maintenant + heures * Expedition.HEURE)
+    AlertDialog(fermer, confirmButton = { Bouton("Partir", fort = true, actif = relie) { Chessy.demander(x.noeud, OrdreChessy.Partir(h.version, jour, x.maintenant, heures)); fermer() } }, dismissButton = { Bouton("Annuler", clic = fermer) }, title = { Titre("Partir en expédition ?") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-            Image(painterResource(R.drawable.chessy_coffre), null, Modifier.align(Alignment.CenterHorizontally).size(130.dp))
-            Corps("Votre héros quitte la maison pendant 12 heures, jusqu’à $retour. D’ici là, il ne peut rien faire.")
-            Note("Il revient avec un coffre : un objet au hasard et des pièces." + if (x.aujourdhui.monthValue == 1) " En janvier, il y a parfois une galette des rois." else "")
+            Image(painterResource(R.drawable.chessy_coffre), null, Modifier.align(Alignment.CenterHorizontally).size(110.dp))
+            Choix("Durée", (1..Expedition.LONGUE).map { "$it h" to it }, heures) { heures = it }
+            Corps("Votre héros quitte la maison jusqu’à $retour. D’ici là, il ne peut rien faire.")
+            Note("Il revient avec un coffre : un objet au hasard, ${Chessy.meilleur(heures).let { if (it == Rarete.COMMUN) "commun" else "jusqu’à ${it.nom.lowercase()}" }}, et des pièces. Plus il reste dehors, plus le coffre est riche." + if (x.aujourdhui.monthValue == 1) " En janvier, il y a parfois une galette des rois." else "")
             if (h.bossLe(jour)) Note("Vous n’avez pas encore affronté Mme Picazombie aujourd’hui.", couleur = Mer.OR)
             if (!relie) Note("Il faut être relié à l’écran central pour partir.", couleur = Mer.OR)
         }

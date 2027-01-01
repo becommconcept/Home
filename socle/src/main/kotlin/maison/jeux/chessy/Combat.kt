@@ -87,9 +87,9 @@ class Combattant(
         val part = pv / this.pvMax; role = f.role; pvMax = f.pvMax; degats = f.degats; soin = f.soin; critique = f.critique; esquive = f.esquive; blocage = f.blocage; vitesse = f.vitesse
         pv = pvMax * part; provoque = 0; riposte = false; forteresse = false; energie = min(5, energie + 1); bascule = Combat.BASCULE
     }
-    /** Galette des rois : toutes les stats montent ensemble, dans tous les rôles. */
-    internal fun renforcer(k: Double) {
-        pvMax *= k; pv *= k; degats *= k; soin *= k; critique *= k; esquive *= k; blocage *= k; vitesse *= k
+    /** Galette des rois et tâches de la maison : `k` donne le multiple de chaque stat, dans tous les rôles. */
+    internal fun renforcer(k: (StatChessy) -> Double) {
+        k(StatChessy.PV).let { pvMax *= it; pv *= it }; degats *= k(StatChessy.DEGATS); soin *= k(StatChessy.SOIN); critique *= k(StatChessy.CRITIQUE); esquive *= k(StatChessy.ESQUIVE); blocage *= k(StatChessy.BLOCAGE); vitesse *= k(StatChessy.VITESSE)
         formes.values.forEach { it.renforcer(k) }
     }
     var place = 0; internal set

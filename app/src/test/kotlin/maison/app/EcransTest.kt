@@ -113,7 +113,7 @@ class EcransTest : Ecrans() {
 
     @Test @Config(qualifiers = TAB) fun tabTacheEnRetard() {
         exemple(); central.ecrire(Taches.TYPE, "r", "nom" to "Appeler le plombier", "rythme" to "unique", "depart" to "2026-12-25", "depuis" to "2026-12-20", "qui" to "1")
-        afficher(Role.CENTRAL, seul = false); regle.onNodeWithText("Prénom 1, à faire depuis hier").assertExists(); photo("tab-tache-retard")
+        afficher(Role.CENTRAL, seul = false); regle.onNodeWithText("À faire depuis hier").assertExists(); photo("tab-tache-retard")
         regle.onNodeWithText("Appeler le plombier").performTouchInput { longClick() }; regle.onNodeWithText("Reporter à demain").performClick(); regle.onNodeWithText("Appeler le plombier").assertDoesNotExist()
         assertEquals("2026-12-27", central.docs.value.deType("tache").single { it.id == "r" }.texte("reporteA"))
     }
@@ -136,7 +136,7 @@ class EcransTest : Ecrans() {
         maison.regles.Alertes.batterie(central, 20, false, 1); afficher(Role.CENTRAL, seul = false); photo("tab-taches")
         regle.onNodeWithText("Poubelles").performTouchInput { longClick() }; regle.onNodeWithText("Reporter à 18:50").performClick(); regle.onNodeWithText("Poubelles").assertDoesNotExist()
         assertEquals(18 * 60 + 50L, poubelles().nombre("reporteHeure"))
-        regle.onAllNodesWithText("C’est fait").onFirst().performClick(); regle.onAllNodesWithText("C’est fait").onFirst().performClick(); regle.onNodeWithText("C’est fait").assertDoesNotExist()
+        listOf("Mettre la table", "Sortir les poubelles").forEach { regle.onNodeWithText(it).performScrollTo().performClick(); regle.waitForIdle(); regle.onNodeWithText(it).assertDoesNotExist() }
         assertEquals(2, central.docs.value.deType("tache").count { it.texte("fait") == "2026-12-26" })
     }
 

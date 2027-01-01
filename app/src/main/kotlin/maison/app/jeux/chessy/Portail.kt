@@ -76,6 +76,9 @@ import maison.app.t
 import maison.jeux.chessy.Affrontement
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Coffre
+import maison.jeux.chessy.Effets
+import maison.jeux.chessy.Parties
+import maison.jeux.chessy.StatChessy
 import maison.jeux.chessy.Heros
 import maison.jeux.chessy.OrdreChessy
 import maison.socle.Role
@@ -120,8 +123,13 @@ private fun BoxScope.Etat(x: Contexte, h: Heros, sous: String) = Column(Modifier
         Pieces(h.pieces)
     }
     if (h.galetteA(System.currentTimeMillis())) Bandeau("Galette des rois : +10 % partout, encore ${reste(h.regal)}", Mer.OR)
+    // Du plus proche de sa fin au plus lointain. Le détail est dans « Mon héros ».
+    x.moi?.let { Effets.de(x.docs, it, x.maintenant) }?.takeIf { it.isNotEmpty() }?.let { e -> Bandeau("Tâches de la maison : ${texteEffets(e)}", if (e.values.any { it < 0 }) Mer.FEU else Mer.PRET) }
     AvisChessy(x)
 }
+
+/** « +10 % partout », ou stat par stat quand elles diffèrent. */
+internal fun texteEffets(e: Map<StatChessy, Double>): String = e.entries.groupBy({ it.value }, { it.key }).entries.sortedByDescending { it.key }.joinToString { (v, l) -> "${if (v > 0) "+" else "−"}${Math.round(kotlin.math.abs(v) * 100)} % " + if (l.size == StatChessy.entries.size) "partout" else l.joinToString(" et ") { if (it == StatChessy.PV) "PV" else it.nom.lowercase() } }
 
 /** Accueil du jeu sur un téléphone, sur tout l'écran : les lieux sur la maison, le reste en petites icônes en bas à droite. */
 @Composable
@@ -136,16 +144,15 @@ internal fun Portail(x: Contexte, h: Heros, moi: String, jour: Long, lancer: (Af
             Image(painterResource(R.drawable.chessy_picazombie), null, poser(.33f, .6f).size(128.dp).clickable(onClickLabel = "Affronter", role = Fonction.Button) { prepare = "boss" })
             Lieu("Mme Picazombie", poser(.33f, .77f), Mer.OR) { prepare = "boss" }
         }
-        Lieu(if (recus > 0) "Salon : $recus" else "Salon", poser(.37f, .36f), if (recus > 0) Mer.OR else Mer.CYAN) { page.ouvrir(ChessyApp.SALON) }
-        Lieu("Inventaire", poser(.58f, .53f)) { page.ouvrir(ChessyApp.INVENTAIRE) }
         Lieu("Expédition", poser(.8f, .68f)) { prepare = "expedition" }
         Lieu("Portail attaqué", poser(.53f, .98f), Mer.FEU) { prepare = "defense" }
         Etat(x, h, "${combien(h.defenses, "défense")}, ${combien(h.duels, "duel")} à jouer")
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(14.dp, 10.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
             Bouton("Défendre", Modifier.weight(1f), fort = true) { prepare = "defense" }
-            Column {
+            Column(horizontalAlignment = Alignment.End) {
                 Row { Coin(R.drawable.ic_boutique, "Boutique") { page.ouvrir(ChessyApp.BOUTIQUE) }; Coin(R.drawable.ic_heros, "Mon héros") { page.ouvrir(ChessyApp.FICHE) }; Coin(R.drawable.ic_arene, "Arène", h.duels) { prepare = "arene" } }
-                Row { Coin(R.drawable.ic_talents, "Talents", h.pointsLibres) { page.ouvrir(ChessyApp.TALENTS) }; Coin(R.drawable.ic_famille, "Foyer") { page.ouvrir(ChessyApp.FOYER) }; Sortir() }
+                Row { Coin(R.drawable.ic_talents, "Talents", h.pointsLibres) { page.ouvrir(ChessyApp.TALENTS) }; Coin(R.drawable.ic_inventaire, "Inventaire", h.galettes) { page.ouvrir(ChessyApp.INVENTAIRE) }; Coin(R.drawable.ic_echange, "Échange", recus) { page.ouvrir(ChessyApp.ECHANGE) } }
+                Row { Coin(R.drawable.ic_famille, "Foyer") { page.ouvrir(ChessyApp.FOYER) }; Sortir() }
             }
         }
     }
@@ -154,6 +161,9 @@ internal fun Portail(x: Contexte, h: Heros, moi: String, jour: Long, lancer: (Af
         "defense" -> PreparerDefense(x, h, foyer, moi, fermer, partir); "arene" -> PreparerDuel(x, h, foyer, moi, fermer, partir)
         "boss" -> if (boss) PreparerBoss(x, h, foyer, moi, fermer, partir); "expedition" -> PreparerExpedition(x, h, jour, fermer)
     }
+    // Invitation fermée sans répondre : elle ne revient qu'à la prochaine ouverture du jeu.
+    var vue by remember { mutableStateOf(emptySet<String>()) }
+    Parties.invitations(x.docs, moi, x.maintenant).entries.firstOrNull { it.key !in vue }?.let { (id, p) -> Invitation(x, h, jour, id, p) { vue = vue + id } }
 }
 
 private fun combien(n: Int, nom: String) = if (n == 0) "aucun${if (nom == "défense") "e" else ""} $nom" else pluriel(n, nom)
@@ -185,7 +195,7 @@ internal fun CoffreOuvert(h: Heros, c: Coffre, fermer: () -> Unit) = AlertDialog
         Image(painterResource(if (c.galette) R.drawable.chessy_galette else R.drawable.chessy_coffre), null, Modifier.size(140.dp))
         if (c.galette) Corps("Une galette des rois ! Mangez-la dans l’inventaire, juste avant un combat.", graisse = 800)
         LigneObjet(h, c.objet, false); Corps("+${entier(c.pieces.toDouble())} pièces")
-        Note("L’objet est rangé dans l’inventaire, au garage.")
+        Note("L’objet est rangé dans l’inventaire.")
     }
 })
 

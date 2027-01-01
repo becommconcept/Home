@@ -37,7 +37,10 @@ object TondeuseApp : ModuleApp {
     private fun etat(x: Contexte) = Service.etat(x.docs, ServiceTondeuse.ID)
     /** Sur sa base, elle n'a rien à dire : elle reste dans l'onglet Maison. */
     override fun accueil(x: Contexte) = etat(x)?.let { it.texte("etat") in DEHORS || it.a("panne") } == true
-    override fun nouveautes(x: Contexte) = etat(x)?.let { e -> setOf(if (e.a("panne") || e.texte("etat") == Stiga.BLOQUEE) "souci ${e.texte("panne")}" else "sortie ${x.aujourdhui}") }.orEmpty()
+    override fun nouveautes(x: Contexte) = etat(x)?.let { e -> setOf(if (souci(e)) "souci ${e.texte("panne")}" else "sortie ${x.aujourdhui}") }.orEmpty()
+
+    private fun souci(e: Doc) = e.a("panne") || e.texte("etat") == Stiga.BLOQUEE
+    fun souci(x: Contexte) = etat(x)?.let(::souci) == true
 
     private fun titre(e: Doc) = when (e.texte("etat")) {
         Stiga.TONTE -> "En train de tondre"

@@ -52,6 +52,12 @@ Un administrateur choisit un fichier d'installation dans Réglages, Mises à jou
 
 Les échecs partagent la liste des coups. La bataille navale cache les flottes : l'écran central arbitre seul la partie et ne donne à chaque téléphone que ce qu'il a le droit de voir. Guerre de Territoires et Qui a posé la Bombe ? suivent le même principe, sur un socle commun. La page « Jeux » montre les parties en cours et le tableau des scores de la semaine. Dans Chessy Zombies, chacun fait grandir un héros sur son téléphone et l'écran central rejoue ses combats pour en valider les gains. Voir [jeux.md](jeux.md), [bataille-navale.md](bataille-navale.md) et [chessy-zombies.md](chessy-zombies.md).
 
+## Accueil de l'écran central
+
+Il n'annonce que ce qui est inscrit dans `AccueilCentral.kt` : alarme déclenchée, robot ou tondeuse en difficulté, minuteurs, anniversaires du jour, menu, arrivées et tâches du jour de chacun. Les autres modules n'y ont que leur icône ; les téléphones gardent toutes leurs tuiles.
+
+Un jour neutralisé (férié, télétravail, congés) n'a pas d'heure d'arrivée (`Arrivees.motif` dans `socle/.../regles/Arrivees.kt`). Les jours fériés sont calculés sur l'appareil (`Feries.kt`).
+
 ## Ajouter un module
 
 1. Déclarer un `Module` (identifiant, nom, onglet, types de données, rôles).

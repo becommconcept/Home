@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Echange
 import maison.jeux.chessy.EtatEchange
+import maison.jeux.chessy.GenrePartie
+import maison.jeux.chessy.Partie
+import maison.jeux.chessy.Parties
 import maison.jeux.chessy.Expedition
 import maison.jeux.chessy.Heros
 import maison.jeux.chessy.RoleChessy
@@ -120,9 +123,15 @@ class AvisTest {
     }
 
     @Test fun `le retour d expedition est annonce une seule fois`() {
-        val fin = maintenant + Expedition.DUREE; fun poser(e: Expedition?) { foyer.ecrire(Chessy.TYPE, "1", "contenu" to json.encodeToJsonElement(Heros.serializer(), Heros(RoleChessy.TANK, 1, expedition = e))); suite() }
+        val fin = maintenant + 12 * Expedition.HEURE; fun poser(e: Expedition?) { foyer.ecrire(Chessy.TYPE, "1", "contenu" to json.encodeToJsonElement(Heros.serializer(), Heros(RoleChessy.TANK, 1, expedition = e))); suite() }
         suite(); poser(Expedition(fin, 1)); assertNull(avis(Avis.ID_COFFRE)); maintenant = fin; avis.examiner(); assertEquals("Il rapporte un coffre à ouvrir.", texte(Avis.ID_COFFRE))
         systeme.cancel(Avis.ID_COFFRE); avis.examiner(); assertNull(avis(Avis.ID_COFFRE)); poser(null); assertNull(avis(Avis.ID_COFFRE))
+    }
+
+    @Test fun `une invitation a jouer et une tache a valider sont annoncees une seule fois`() {
+        suite(); foyer.ecrire(Parties.TYPE, "p", "contenu" to json.encodeToJsonElement(Partie.serializer(), Partie(GenrePartie.DEFENSE, "2", maintenant, 1, listOf("1")))); suite(); assertEquals("Chessy Zombies : Défense du portail.", texte(Avis.ID_INVITATION)); systeme.cancel(Avis.ID_INVITATION); avis.examiner(); assertNull(avis(Avis.ID_INVITATION))
+        foyer.ecrire("profil", "3", "admin" to true); foyer.ecrire(Taches.TYPE, "c", "nom" to "Chambre", "qui" to "2", "valider" to true, "aValider" to "2026-12-25", "faitLe" to "2026-12-25"); suite(); assertNull(avis(Avis.ID_VALIDATION))
+        foyer.ecrire("profil", "1", "admin" to true); suite(); assertEquals("Chambre (Prénom 2)", texte(Avis.ID_VALIDATION)); systeme.cancel(Avis.ID_VALIDATION); avis.examiner(); assertNull(avis(Avis.ID_VALIDATION))
     }
 
     @Test fun `un vote est demande une seule fois`() {

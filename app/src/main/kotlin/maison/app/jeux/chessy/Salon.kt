@@ -40,9 +40,9 @@ import maison.socle.Telephone
 import maison.socle.nouvelId
 import maison.socle.versionArbitre
 
-/** Salon : les joueurs s'y échangent les objets de leur sac, trouvés ou achetés. L'écran central fait l'échange. */
+/** Échange : les joueurs se donnent ou s'échangent les objets de leur sac, trouvés ou achetés. L'écran central fait l'échange. */
 @Composable
-internal fun ColumnScope.Salon(x: Contexte, h: Heros, moi: String, jour: Long) {
+internal fun ColumnScope.PageEchange(x: Contexte, h: Heros, moi: String, jour: Long) {
     var nouveau by rememberSaveable { mutableStateOf(false) }
     val echanges = remember(x.docs) { Chessy.echanges(x.docs) }; val relie = LocalInterieure.current.relie; val ancien = (x.noeud as? Telephone)?.versionCentrale?.value?.let { it < versionArbitre(Chessy.ORDRE) } == true
     // Une seule demande à la fois : la suivante s'appuie sur le sac que l'écran central vient de confirmer.
@@ -50,7 +50,7 @@ internal fun ColumnScope.Salon(x: Contexte, h: Heros, moi: String, jour: Long) {
     val recus = echanges.filterValues { it.attend(moi) && x.profil(it.de) != null }; val miens = echanges.filterValues { it.de == moi }
     val autres = Chessy.heros(x.docs).filterKeys { it != moi && x.profil(it) != null }
     if (nouveau) return Proposition(x, h, moi, autres, pret, { nouveau = false }) { pour, o, d -> nouveau = false; Chessy.demander(x.noeud, OrdreChessy.Proposer(h.version, jour, nouvelId(), pour, o, d)) }
-    BarreJeu("Salon", "Échangez vos équipements") { Pieces(h.pieces) }
+    BarreJeu("Échange", "Donnez ou échangez vos équipements") { Pieces(h.pieces) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp)) {
         if (ancien) AvisChessy(x) else if (!relie) Bandeau("Les échanges demandent d’être relié à l’écran central.", Mer.OR)
         recus.forEach { (id, e) -> Carte(Modifier.fillMaxWidth(), marge = 12.dp) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

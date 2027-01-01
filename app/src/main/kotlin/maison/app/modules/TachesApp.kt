@@ -35,6 +35,7 @@ import maison.app.defile
 import maison.app.Bouton
 import maison.app.Calendrier
 import maison.app.Champ
+import maison.app.ChoixAdmin
 import maison.app.Coche
 import maison.app.Confirmer
 import maison.app.Contexte
@@ -50,12 +51,15 @@ import maison.app.Trait
 import maison.app.Vide
 import maison.app.c
 import maison.app.d
+import maison.jeux.chessy.Effets
+import maison.jeux.chessy.StatChessy
 import maison.regles.Arrivees
 import maison.regles.Taches
 import maison.socle.Cle
 import maison.socle.Doc
 import maison.socle.Module
 import maison.socle.Onglet
+import maison.socle.Role
 import maison.socle.deType
 import maison.socle.supprimer
 
@@ -71,6 +75,7 @@ object TachesApp : ModuleApp {
     private const val NOUVELLE = "nouvelle"
     /** Au-delà, l'accueil n'annonce plus que leur nombre. */
     private const val BANDEAUX = 3
+    private val DUREES = mapOf(1 to "24 heures", 3 to "3 jours", 7 to "1 semaine", 14 to "2 semaines")
     private val COURT = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
     private fun qui(x: Contexte, id: String) = if (id.isEmpty()) "Pour tout le monde" else x.nom(id)
@@ -121,7 +126,15 @@ object TachesApp : ModuleApp {
         val ici = LocalInterieure.current
         ici.id?.let { id -> return Edition(x, x.docs[Cle(Taches.TYPE, id)]?.takeIf { !it.supprime }, id == NOUVELLE, ici.retour) }
         var options by rememberSaveable { mutableStateOf<String?>(null) }
+        var demande by rememberSaveable { mutableStateOf("") }
         Column(Modifier.defile()) {
+            val attente = Taches.aValider(x.docs)
+            if (attente.isNotEmpty()) {
+                Titre("À valider")
+                Espace(12, 6)
+                attente.forEach { t -> Trait(); AValider(x, t) { oui -> if (x.configure) Taches.valider(x.noeud, t, oui) else demande = "$oui ${t.id}" } }
+                Espace(40, 24)
+            }
             Titre("Aujourd’hui")
             Espace(12, 6)
             val jour = Taches.duJour(x.docs, x.aujourdhui, x.minutes)
@@ -134,6 +147,7 @@ object TachesApp : ModuleApp {
                 Coche(faite, { Taches.faire(x.noeud, t, x.aujourdhui, x.minutes, it) }, Modifier.fillMaxWidth(), appuiLong = { options = t.id }) {
                     Corps(t.texte("nom"), graisse = 700, couleur = if (faite || tard) c.discret else c.encre)
                     Note(qui(x, t.texte("qui")) + if (tard) ", à partir de ${Arrivees.texte(Taches.le(t, x.aujourdhui) ?: 0)}" else fois?.let { retard(x, it.date) }.orEmpty())
+                    if (t.texte("aValider").isNotEmpty()) Note("En attente d’un administrateur", couleur = c.info)
                 }
             }
             Espace(40, 24)
@@ -149,6 +163,26 @@ object TachesApp : ModuleApp {
             Espace(30, 16)
         }
         Options(x, options, { options = null }, ici.ouvrir)
+        // Écran central : on se désigne d'abord.
+        if (demande.isNotEmpty()) Administrateur(x, { demande = "" }) { x.docs[Cle(Taches.TYPE, demande.substringAfter(' '))]?.let { Taches.valider(x.noeud, it, demande.startsWith("true")) }; demande = "" }
+    }
+
+    /** Une personne qui n'est pas administrateur voit seulement que la tâche attend. */
+    @Composable
+    private fun AValider(x: Contexte, t: Doc, repondre: (Boolean) -> Unit) = Column(Modifier.fillMaxWidth().padding(vertical = d(14, 8)), Arrangement.spacedBy(d(12, 8))) {
+        Column { Corps(t.texte("nom"), graisse = 700); Note(qui(x, t.texte("qui")) + ", faite ${runCatching { LocalDate.parse(t.texte("faitLe")) }.getOrNull()?.let { le(it, x.aujourdhui) }.orEmpty()}") }
+        if (x.configure || x.role == Role.CENTRAL) Row(horizontalArrangement = Arrangement.spacedBy(d(12, 8))) { Bouton("À refaire", Modifier.weight(1f)) { repondre(false) }; Bouton("Valider", Modifier.weight(1f), fort = true, icone = R.drawable.ic_coche) { repondre(true) } }
+        else Note("Un administrateur doit vérifier.")
+    }
+
+    @Composable
+    private fun Administrateur(x: Contexte, fermer: () -> Unit, oui: () -> Unit) = AlertDialog(fermer, confirmButton = { Bouton("Annuler", clic = fermer) }, text = { Column(verticalArrangement = Arrangement.spacedBy(d(16, 12))) { ChoixAdmin(x, oui) } })
+
+    /** « +10 % PV et Critique pendant 24 heures, −10 % si oubliée ». */
+    private fun effet(t: Doc): String? {
+        if (!Taches.reglee(t)) return null
+        val stats = Effets.stats(t); val noms = if (stats.size == StatChessy.entries.size) "sur toutes les stats" else "en " + stats.joinToString { it.nom }
+        return listOfNotNull(if (stats.isEmpty()) null else "+10 % $noms pendant ${DUREES.getOrElse(Taches.bonusJours(t)) { "${Taches.bonusJours(t)} jours" }}", if (t.oui("malus")) "−10 % si oubliée" else null, if (t.oui("valider")) "à valider par un administrateur" else null).joinToString().let { "Zombies : $it" }
     }
 
     @OptIn(ExperimentalFoundationApi::class)
@@ -169,6 +203,7 @@ object TachesApp : ModuleApp {
         val heure = t.nombre("heure").toInt()
         Note(rythme + if (heure > 0) ", à partir de ${Arrivees.texte(heure)}" else "")
         Note(qui(x, t.texte("qui")))
+        effet(t)?.let { Note(it) }
         if (retard) Note("À faire depuis ${le(prochaine!!, x.aujourdhui)}", couleur = c.info)
         if (report != null) Note("Reportée à ${le(report, x.aujourdhui)}".replace("à le ", "au "), couleur = c.info)
     }
@@ -182,10 +217,16 @@ object TachesApp : ModuleApp {
 
     /** Choix ouverts par un appui long. */
     @Composable
-    private fun Options(x: Contexte, id: String?, fermer: () -> Unit, modifier: (String) -> Unit) {
+    internal fun Options(x: Contexte, id: String?, fermer: () -> Unit, modifier: (String) -> Unit) {
         val t = id?.let { x.docs[Cle(Taches.TYPE, it)] }?.takeIf { !it.supprime } ?: return
         val prevue = Taches.prochaine(x.docs, t, x.aujourdhui, x.minutes)
-        var calendrier by remember(id) { mutableStateOf(false) }
+        var calendrier by remember(id) { mutableStateOf(false) }; var admin by remember(id) { mutableStateOf(x.configure) }
+        // Elle compte dans le jeu : sans cette règle, il suffirait de la reporter pour éviter un malus.
+        if (Taches.reglee(t) && !admin) {
+            if (x.role == Role.CENTRAL) Administrateur(x, fermer) { admin = true }
+            else AlertDialog(fermer, confirmButton = { Bouton("C’est compris", clic = fermer) }, title = { Titre(t.texte("nom")) }, text = { Column(verticalArrangement = Arrangement.spacedBy(d(16, 10))) { Corps("Seul un administrateur peut modifier ou reporter cette tâche."); effet(t)?.let { Note(it) } } })
+            return
+        }
         fun reporter(a: LocalDate, heure: Int? = null) { if (prevue != null) Taches.reporter(x.noeud, t, prevue, a, heure); fermer() }
         if (calendrier && prevue != null) return Calendrier(maxOf(prevue, x.aujourdhui).plusDays(1), { calendrier = false }) { reporter(maxOf(it, x.aujourdhui)) }
         AlertDialog(
@@ -223,6 +264,11 @@ object TachesApp : ModuleApp {
         var qui by rememberSaveable { mutableStateOf(t?.texte("qui").orEmpty()) }
         var horloge by rememberSaveable { mutableStateOf(false) }
         var retirer by rememberSaveable { mutableStateOf(false) }
+        var stats by rememberSaveable { mutableStateOf(t?.let(Taches::stats).orEmpty()) }
+        var jours by rememberSaveable { mutableIntStateOf(t?.let(Taches::bonusJours) ?: 1) }
+        var malus by rememberSaveable { mutableStateOf(t?.oui("malus") == true) }
+        var valider by rememberSaveable { mutableStateOf(t?.oui("valider") == true) }
+        var admin by rememberSaveable { mutableStateOf(x.configure || x.role == Role.CENTRAL && t != null && Taches.reglee(t)) }; var demande by rememberSaveable { mutableStateOf(false) }
         val espace = Arrangement.spacedBy(d(12, 8))
         Column(Modifier.defile(), Arrangement.spacedBy(d(20, 12))) {
             Champ(nom, { nom = it }, "Nom de la tâche", Modifier.fillMaxWidth())
@@ -247,16 +293,30 @@ object TachesApp : ModuleApp {
                 Bouton("Tout le monde", fort = qui.isEmpty()) { qui = "" }
                 x.profils.forEach { p -> Bouton(p.texte("nom"), fort = qui == p.id) { qui = p.id } }
             }
+            if (admin) {
+                Titre("Dans Chessy Zombies")
+                Note("Une fois faite, la tâche renforce de 10 % le héros de la personne. Pour tout le monde, elle renforce tous les héros.")
+                FlowRow(horizontalArrangement = espace, verticalArrangement = espace) {
+                    Bouton("Aucun bonus", fort = stats.isEmpty()) { stats = emptyList() }
+                    Bouton("Toutes les stats", fort = Taches.TOUTES in stats) { stats = listOf(Taches.TOUTES) }
+                    StatChessy.entries.forEach { s -> Bouton(s.nom, fort = s.name in stats) { stats = if (s.name in stats) stats - s.name else stats - Taches.TOUTES + s.name } }
+                }
+                if (stats.isNotEmpty()) { Corps("Pendant combien de temps ?"); FlowRow(horizontalArrangement = espace, verticalArrangement = espace) { DUREES.forEach { (j, texte) -> Bouton(texte, fort = jours == j) { jours = j } } } }
+                Coche(malus, { malus = it }, Modifier.fillMaxWidth()) { Corps("Malus si elle est oubliée"); Note("−10 % le lendemain, jusqu’à ce qu’elle soit faite. Une personne absente n’est pas concernée.") }
+                Coche(valider, { valider = it }, Modifier.fillMaxWidth()) { Corps("À valider par un administrateur"); Note("Le bonus ne commence qu’une fois la tâche vérifiée.") }
+            } else if (x.role == Role.CENTRAL) Bouton("Bonus dans Chessy Zombies", Modifier.fillMaxWidth(), icone = R.drawable.ic_chessy) { demande = true }
             Row(horizontalArrangement = espace) {
                 Bouton("Annuler", Modifier.weight(1f), clic = fermer)
                 Bouton(if (t == null) "Ajouter" else "Garder", Modifier.weight(1f), fort = true, actif = nom.isNotBlank()) {
                     Taches.garder(x.noeud, t, nom, rythme, jour, if (rythme == Taches.UNIQUE) date else if (seconde) premiere.plusWeeks(1) else premiere, heure, qui, x.aujourdhui)
+                        .let { id -> if (admin && (stats.isNotEmpty() || malus || valider || t != null && Taches.reglee(t))) Taches.regler(x.noeud, id, stats, jours, malus, valider) }
                     fermer()
                 }
             }
             if (t != null) Bouton("Retirer cette tâche", Modifier.fillMaxWidth(), icone = R.drawable.ic_corbeille) { retirer = true }
             Espace(20, 12)
         }
+        if (demande) Administrateur(x, { demande = false }) { admin = true; demande = false }
         if (horloge) Horloge(heure, { horloge = false }) { heure = it; horloge = false }
         if (calendrier) Calendrier(maxOf(date, x.aujourdhui), { calendrier = false }) { date = maxOf(it, x.aujourdhui); calendrier = false }
         if (retirer && t != null) Confirmer("Retirer cette tâche ?", "Elle disparaîtra de tous les appareils.", "Retirer", { retirer = false }) { x.noeud.supprimer(Taches.TYPE, t.id); fermer() }

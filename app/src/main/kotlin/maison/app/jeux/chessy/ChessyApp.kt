@@ -1,5 +1,6 @@
 package maison.app.jeux.chessy
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -70,9 +71,11 @@ import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Coffre
 import maison.jeux.chessy.Combattant
 import maison.jeux.chessy.Echange
+import maison.jeux.chessy.EtapePartie
 import maison.jeux.chessy.EtatEchange
 import maison.jeux.chessy.Heros
 import maison.jeux.chessy.OrdreChessy
+import maison.jeux.chessy.Parties
 import maison.jeux.chessy.RoleChessy
 import maison.jeux.chessy.Zombie
 import maison.socle.Module
@@ -95,14 +98,17 @@ object ChessyApp : ModuleApp {
         val h = Chessy.heros(x.docs)[moi] ?: return false
         h.expedition?.let { return x.maintenant >= it.fin }
         if (Chessy.echanges(x.docs).values.any { it.attend(moi) }) return true
+        if (Parties.invitations(x.docs, moi, x.maintenant).isNotEmpty() || Parties.enCours(x.docs, moi, x.maintenant) != null) return true
         return x.aujourdhui.toEpochDay() - h.jour <= 2 && Chessy.mien(x.docs, moi, x.aujourdhui.toEpochDay())!!.let { it.defenses + it.duels > 0 || it.bossLe(x.aujourdhui.toEpochDay()) }
     }
-    /** Écartée, la tuile ne revient que le lendemain, ou pour un nouvel échange. */
-    override fun nouveautes(x: Contexte) = setOf("${x.aujourdhui}") + Chessy.echanges(x.docs).filterValues { it.attend(x.moi) }.keys + listOfNotNull(Chessy.heros(x.docs)[x.moi]?.expedition?.let { "coffre ${it.fin}" })
+    /** Écartée, la tuile ne revient que le lendemain, ou pour un nouvel échange ou une invitation. */
+    override fun nouveautes(x: Contexte) = setOf("${x.aujourdhui}") + Chessy.echanges(x.docs).filterValues { it.attend(x.moi) }.keys + Parties.invitations(x.docs, x.moi, x.maintenant).keys + listOfNotNull(Chessy.heros(x.docs)[x.moi]?.expedition?.let { "coffre ${it.fin}" })
     override fun resume(x: Contexte): Pair<String, String> {
         val jour = x.aujourdhui.toEpochDay(); val h = x.moi?.takeIf { x.role == Role.TELEPHONE }?.let { Chessy.mien(x.docs, it, jour) }
             ?: return "Défendre la maison des zombies" to "Niveau du foyer : ${Chessy.foyer(x.docs, jour).niveau}"
         if (h.expedition != null) return if (x.maintenant >= h.expedition!!.fin) "Votre héros est de retour" to "Il rapporte un coffre à ouvrir" else "Votre héros est en expédition" to "Retour à ${heure(h.expedition!!.fin)}"
+        Parties.enCours(x.docs, x.moi, x.maintenant)?.let { return "Un combat vous attend" to it.value.genre.nom }
+        Parties.invitations(x.docs, x.moi, x.maintenant).values.firstOrNull()?.let { return "${x.nom(it.hote)} vous invite à jouer" to it.genre.nom }
         Chessy.echanges(x.docs).values.firstOrNull { it.attend(x.moi) }?.let { return "${x.nom(it.de)} vous propose ${if (it.demande == null) "un cadeau" else "un échange"}" to it.objet.nom(h.role) }
         if (h.bossLe(jour)) return "Mme Picazombie attaque la maison" to "Un seul essai aujourd’hui"
         return "La maison est attaquée" to "${pluriel(h.defenses, "défense")} et ${pluriel(h.duels, "duel")} à jouer"
@@ -118,6 +124,11 @@ object ChessyApp : ModuleApp {
 
     /** Combat en cours sur cet appareil. Gardé hors de l'écran : tourner le téléphone ne le perd pas. */
     internal var combat by mutableStateOf<Affrontement?>(null)
+    /** Renseigné quand ce combat se mène à plusieurs. */
+    internal var commun by mutableStateOf<Commun?>(null)
+    /** Combat à plusieurs terminé : le héros d'avant, puis celui qui a reçu sa part. */
+    internal var bilan by mutableStateOf<Triple<Affrontement, Heros, Heros>?>(null)
+    private val reclames = mutableSetOf<String>()
 
     @Composable
     private fun SurTelephone(x: Contexte, moi: String) {
@@ -127,18 +138,32 @@ object ChessyApp : ModuleApp {
         // Coffre ouvert à l'instant : le héros l'a déjà, il reste à le montrer.
         var coffre by remember { mutableStateOf<Coffre?>(null) }
         // Le jeu a été remis à zéro pendant un combat : il n'y a plus de héros pour le finir.
-        LaunchedEffect(h == null) { if (h == null) combat = null }
-        val accueil = h?.avatar != null && enCours == null && (h.expedition != null && page.id != FOYER || page.id == null)
+        LaunchedEffect(h == null) { if (h == null) { combat = null; commun = null; bilan = null } }
+        val partie = Parties.enCours(x.docs, moi, x.maintenant)
+        // Lancé par l'hôte : le combat s'ouvre chez tout le monde.
+        LaunchedEffect(partie?.key, partie?.value?.etape, enCours == null) { if (partie != null && h != null && combat == null && partie.value.etape == EtapePartie.EN_COURS) { bilan = null; commun = Commun(x.noeud, partie.key, moi); combat = partie.value.combat(moi) } }
+        // Sa part se prend dès que le combat est fini, même si on l'a quitté avant la fin.
+        val finie = Parties.aEncaisser(x.docs, moi).firstOrNull { it !in reclames }
+        LaunchedEffect(finie, enCours == null, h == null) {
+            if (finie == null || combat != null || h == null) return@LaunchedEffect
+            val docs = x.noeud.docs.value; val avant = Chessy.mien(docs, moi, jour) ?: return@LaunchedEffect; val a = Parties.part(docs, finie, moi) ?: return@LaunchedEffect
+            val ordre = OrdreChessy.Encaisser(avant.version, jour, finie); val apres = Chessy.appliquer(avant, ordre, moi, docs = docs) ?: return@LaunchedEffect
+            reclames += finie; Chessy.demander(x.noeud, ordre); bilan = Triple(a, avant, apres)
+        }
+        val fini = bilan
+        val accueil = h?.avatar != null && enCours == null && fini == null && partie == null && (h.expedition != null && page.id != FOYER || page.id == null)
         if (accueil) { if (h.expedition != null) EnExpedition(x, h, jour) { coffre = it } else Portail(x, h, moi, jour) { combat = it } }
         else Column(Modifier.fillMaxSize().background(Mer.FOND).windowInsetsPadding(WindowInsets.displayCutout).navigationBarsPadding()) {
             when {
-                enCours != null && h != null -> EcranCombat(x, h, enCours) { combat = null; if (it) page.ouvrir(INVENTAIRE) }
+                enCours != null && h != null -> EcranCombat(x, h, enCours, commun) { combat = null; commun = null; if (it) page.ouvrir(INVENTAIRE) }
+                fini != null -> { val fermer = { equipement: Boolean -> bilan = null; if (equipement) page.ouvrir(INVENTAIRE) }; BackHandler { fermer(false) }; Bilan(fini.first, fini.second, fini.third, fermer) }
+                partie != null && h?.avatar != null -> if (partie.value.etape == EtapePartie.INVITATION) PagePartie(x, moi, partie.key, partie.value)
                 h?.avatar == null && incarne == null -> ChoixAvatar { if (h == null) incarne = it else Chessy.demander(x.noeud, OrdreChessy.Incarner(h.version, jour, it)) }
                 h == null || page.id == ROLES -> ChoixRole(x, h, jour, h?.avatar ?: incarne ?: Avatar.GARCON)
                 page.id == FICHE -> Fiche(x, h, jour)
                 page.id == BOUTIQUE -> Boutique(x, h, jour)
                 page.id == TALENTS -> ArbreTalents(x, h, jour)
-                page.id == SALON -> Salon(x, h, moi, jour)
+                page.id == ECHANGE -> PageEchange(x, h, moi, jour)
                 page.id == INVENTAIRE -> Inventaire(x, h, jour)
                 else -> PageFoyer(x, h, moi, jour)
             }
@@ -150,7 +175,7 @@ object ChessyApp : ModuleApp {
     internal const val BOUTIQUE = "boutique"
     internal const val ROLES = "roles"
     internal const val TALENTS = "talents"
-    internal const val SALON = "salon"
+    internal const val ECHANGE = "echange"
     internal const val INVENTAIRE = "inventaire"
     internal const val FOYER = "foyer"
 }

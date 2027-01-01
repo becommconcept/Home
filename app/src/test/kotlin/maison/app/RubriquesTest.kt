@@ -88,7 +88,7 @@ class RubriquesTest : Ecrans() {
         onglet("Accueil").performClick(); regle.onNodeWithText("Prénom 3, 14 ans").assertExists(); regle.onNodeWithText("Aujourd’hui. Puis Mamie, le 2 janvier").assertExists(); photo("rub-tel-accueil")
     }
 
-    @Test @Config(qualifiers = TAB) fun tabAccueilAnniversaire() { exemple(); Anniversaires.noter(central, null, "Mamie", 2, 1, 1956); afficher(Role.CENTRAL); photo("rub-tab-accueil"); regle.onNodeWithText("Mamie, 71 ans").assertExists() }
+    @Test @Config(qualifiers = TAB) fun tabAccueilAnniversaire() { exemple(); Anniversaires.noter(central, null, "Mamie", 26, 12, 1956); afficher(Role.CENTRAL); photo("rub-tab-accueil"); regle.onNodeWithText("Mamie, 70 ans").assertExists() }
 
     @Test fun version() {
         regle.setContent { Theme(false, false, heure) { Entete("Réglages", "Ce téléphone", {}) { VersionApp() } } }

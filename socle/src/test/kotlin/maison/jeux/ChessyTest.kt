@@ -220,4 +220,18 @@ val seul = tenir(RoleChessy.EPEISTE); val change = listOf(RoleChessy.TANK, RoleC
             println("Picazombie, rang $n : $parts"); assertTrue(parts.values.all { it in .45..(.95) }, "rang $n : $parts")
         }
     }
+
+    @Test fun `une expedition courte rapporte moins et jamais un objet trop rare`() {
+        fun coffres(heures: Int) = (1..400).map { i -> neuf(qui = "$i").let { h -> Chessy.coffre(h.copy(version = i, expedition = Expedition(0, jour, heures)), java.time.LocalDate.of(2027, 1, 15).toEpochDay()) } }
+        val une = coffres(1); val six = coffres(6); val douze = coffres(12)
+        assertTrue(une.all { it.objet.rarete == Rarete.COMMUN && it.pieces >= 1 }); assertTrue(six.all { it.objet.rarete <= Rarete.RARE }); assertTrue(douze.any { it.objet.rarete >= Rarete.EPIQUE })
+        assertTrue(une.sumOf { it.pieces } * 6 < douze.sumOf { it.pieces }); assertTrue(une.count { it.galette } < six.count { it.galette } && six.count { it.galette } < douze.count { it.galette })
+        assertNull(Chessy.appliquer(neuf(), OrdreChessy.Partir(1, jour, 0, 13), "1")); assertNull(Chessy.appliquer(neuf(), OrdreChessy.Partir(1, jour, 0, 0), "1"))
+    }
+
+    @Test fun `les effets des taches changent les stats du combat et seulement elles`() {
+        val h = neuf(); val f = Foyer(); fun moi(e: Map<StatChessy, Double>) = Chessy.defense(h, f, "", emptyList(), effets = e).moi
+        val n = moi(emptyMap()); val m = moi(mapOf(StatChessy.PV to .1, StatChessy.ESQUIVE to -.1))
+        assertEquals(n.pvMax * 1.1, m.pvMax, 1e-9); assertEquals(n.esquive * .9, m.esquive, 1e-9); assertEquals(n.degats, m.degats, 1e-9)
+    }
 }

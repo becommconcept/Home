@@ -260,7 +260,7 @@ class EcransFamilleTest : Ecrans() {
         val (voiture, recharge) = listOf("Batterie à 54 %", "Branchée, en attente").map { regle.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
         assertTrue(recharge.top > voiture.bottom)
     }
-    @Test @Config(qualifiers = TAB) fun tabAppareils() { appareils(); afficher(Role.CENTRAL); regle.onNodeWithText("Branchée, en attente").performScrollTo(); photo("tab-appareils") }
+    @Test @Config(qualifiers = TAB) fun tabAppareils() { appareils(); afficher(Role.CENTRAL, depart = "recharge"); regle.onNodeWithText("Branchée, en attente").assertExists(); photo("tab-appareils") }
 
     @Test @Config(qualifiers = TAB) fun tabConnexions() {
         var recu = ""

@@ -36,9 +36,9 @@ data class Objet(val place: PlaceObjet, val niveau: Int, val rarete: Rarete = Ra
     fun nom(role: RoleChessy) = (if (place == PlaceObjet.ARME) when (role) { RoleChessy.TANK -> "Masse et bouclier"; RoleChessy.EPEISTE -> "Épée"; RoleChessy.TIREUR -> "Arc"; RoleChessy.SOIGNEUR -> "Bâton" } else place.modeles[modele % place.modeles.size]) + " " + SUITES[suite % SUITES.size]
 }
 
-/** Sortie de douze heures. `fin` : heure du retour, donnée par l'écran central. `depart` : jour du départ. */
+/** Sortie d'une à douze heures. `fin` : heure du retour, donnée par l'écran central. `depart` : jour du départ. */
 @Serializable
-data class Expedition(val fin: Long, val depart: Long) { companion object { const val DUREE = 12 * 3_600_000L } }
+data class Expedition(val fin: Long, val depart: Long, val heures: Int = LONGUE) { companion object { const val HEURE = 3_600_000L; const val LONGUE = 12 } }
 
 /** Ce qu'une expédition rapporte. */
 data class Coffre(val objet: Objet, val pieces: Int, val galette: Boolean)

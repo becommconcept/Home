@@ -44,8 +44,6 @@ import maison.app.modules.PhotosApp
 import maison.app.modules.degres
 import maison.app.modules.enMs
 import maison.app.modules.TachesApp
-import maison.regles.Alertes
-import maison.regles.Conversation
 import maison.regles.Meteos
 import maison.regles.Reglages
 import maison.regles.Saints
@@ -110,8 +108,8 @@ private fun Infos(x: Contexte, taches: Boolean, modifier: Modifier) {
         if (e != null) Row(Modifier.padding(top = d(14, 6)), Arrangement.spacedBy(d(16, 8)), Alignment.CenterVertically) {
             IconeTemps(e.ciel, d(72, 32), LocalNuit.current); Texte("${degres(e.temperature)}, ${e.ciel.nom.lowercase()}", t(42, 18), graisse = 600, couleur = Color.White)
         }
-        val depuis = Conversation.messages(x.docs, null).lastOrNull()?.takeIf { it.texte("auteur").isNotEmpty() && x.maintenant - it.nombre("quand") < 60 * 60_000L }
-        val lignes = Alertes.actives(x.docs).map { it.texte("texte") } + (if (taches) TachesApp.annoncees(x).map { "À faire : ${it.tache.texte("nom")}" } else emptyList()) + listOfNotNull(depuis?.let { "Nouveau message de ${x.nom(it.texte("auteur"))}" })
+        // Comme sur l'accueil de l'écran central : ni messages, ni problèmes d'autres appareils.
+        val lignes = AccueilCentral.alertes(x).map { it.texte("texte") } + if (taches) TachesApp.annoncees(x).map { "À faire : ${it.tache.texte("nom")}" } else emptyList()
         lignes.take(3).forEach { Texte(it, t(34, 16), Modifier.padding(top = d(16, 8)), 700, Color(0xFFFFDDB5)) }
     }
 }

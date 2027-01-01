@@ -97,6 +97,10 @@ import maison.app.jeux.commun.rememberSon
 import maison.app.t
 import maison.jeux.chessy.Action
 import maison.jeux.chessy.Affrontement
+import maison.jeux.chessy.Arene
+import maison.jeux.chessy.Conduite
+import maison.jeux.chessy.Parties
+import maison.jeux.chessy.Pas
 import maison.jeux.chessy.Boss
 import maison.jeux.chessy.Chessy
 import maison.jeux.chessy.Combattant
@@ -148,7 +152,7 @@ private class Nombre(val texte: String, val couleur: Color, val lieu: Offset, va
 private class Trait(val de: Offset, val vers: Offset, val couleur: Color, val fleche: Boolean) { val avance = Animatable(0f) }
 
 /** Ce que le joueur a devant lui : la scène, et le panneau du bas qui change selon le moment. */
-private class Scene(val a: Affrontement, private val vibrer: (Boolean) -> Unit) {
+private class Scene(val a: Affrontement, val commun: Commun?, private val vibrer: (Boolean) -> Unit) {
     var figures by mutableStateOf(emptyList<Figure>()); private set
     val nombres = mutableStateListOf<Nombre>()
     var trait by mutableStateOf<Trait?>(null)
@@ -163,45 +167,78 @@ private class Scene(val a: Affrontement, private val vibrer: (Boolean) -> Unit) 
     var tour by mutableIntStateOf(0)
     var titre by mutableStateOf(""); private set
 
+    /** Le joueur dont on attend le geste, quand ce n'est pas celui de ce téléphone. */
+    var attendu by mutableStateOf<String?>(null)
+    /** Nombre de pas du combat commun déjà montrés. */
+    private var rang = 0
+    /** À l'arène, chacun voit son camp à gauche. */
+    fun adverse(c: Combattant) = c.ennemi != a.moi.ennemi
+
     class Pause(val objet: Objet?, val suite: CompletableDeferred<Boolean>)
 
     fun installer() {
         val l = a.combat.tous; val foule = l.size > 5; val rangs = intArrayOf(0, 0)
         figures = l.map { c ->
-            val place = if (a is Boss && c.ennemi) Offset(268f, 440f) else if (a is Duel) if (c.ennemi) Offset(292f, 418f) else Offset(104f, 446f) else (if (c.ennemi) if (foule) ZOMBIES_FOULE else ZOMBIES else if (foule) HEROS_FOULE else HEROS)[rangs[if (c.ennemi) 1 else 0]++]
+            val loin = adverse(c); val place = if (a is Boss && loin) Offset(268f, 440f) else if (l.size == 2 && a !is Defense) if (loin) Offset(292f, 418f) else Offset(104f, 446f) else (if (loin) if (foule) ZOMBIES_FOULE else ZOMBIES else if (foule) HEROS_FOULE else HEROS)[rangs[if (loin) 1 else 0]++]
             Figure(c, place, (if (c.zombie == Zombie.COLOSSE) 1.65f else if (c.zombie == Zombie.PICAZOMBIE) 1.9f else 1f) * if (foule) .8f else 1f)
         }
-        titre = when (a) { is Defense -> "Vague ${a.vagues + 1}"; is Boss -> "Picazombie"; is Duel -> "Arène" }
+        titre = when (a) { is Defense -> "Vague ${a.vagues + 1}"; is Boss -> "Picazombie"; is Duel, is Arene -> "Arène" }
     }
 
     private suspend fun attendre(ms: Int) = delay((ms / vitesse).toLong())
     private fun duree(ms: Int) = tween<Float>(ms / vitesse)
     private fun figure(place: Int) = figures.getOrNull(place)
 
+    /** Retour dans un combat commun, ou retard sur les autres : ce qui est déjà joué n'est pas remontré. Faux si le combat s'est arrêté. */
+    private fun rattraper(): Boolean {
+        val pas = commun?.pas() ?: return true; if (pas.size - rang <= if (rang == 0) 0 else RETARD) return true
+        val suite = Conduite(a); while (rang < pas.size) suite.poser(pas[rang++])
+        cible = -1; installer(); return pas.last().encore
+    }
+
+    /** Le pas suivant du combat commun. `proposer` : ce que ce joueur a à décider, s'il en est chargé. Les autres relancent celui qui ne répond plus. */
+    private suspend fun suivant(commun: Commun, proposer: (suspend () -> Pas)?): Pas? = coroutineScope {
+        val r = rang
+        val a = launch {
+            if (proposer != null) commun.jouer(r, proposer())
+            else { delay(Parties.PATIENCE + commun.rang * 2_000L); while (true) { commun.presser(r); delay(10_000) } }
+        }
+        commun.attendre(r).also { a.cancel(); choix = null; if (it != null) rang++ }
+    }
+
     /** Joue le combat jusqu'à sa fin ou jusqu'à la retraite. Reprend où il en était si l'écran a été recréé. */
     suspend fun derouler() {
-        installer(); annoncer(titre, 700); attendre(500)
+        installer(); if (!rattraper()) return; annoncer(titre, 700); attendre(500)
         while (true) {
+            if (!rattraper()) break
             val issue = a.combat.issue
             if (issue == false || issue == true && a !is Defense) break
             if (issue == true) {
                 val d = a as Defense; val objet = d.gagner(); figures.forEach { it.pv = it.c.pv.toFloat(); it.relire(); if (it.c.vivant) it.presence.snapTo(1f) }
                 acteur = null; val p = Pause(objet, CompletableDeferred()); pause = p
-                val encore = if (auto) { annoncer("Vague ${d.vagues} repoussée", 900); attendre(900); true } else p.suite.await()
+                val encore = if (commun != null) suivant(commun, if (commun.chef == commun.moi) ({ Pas(null, if (auto) true else p.suite.await()) }) else null)?.encore == true
+                else if (auto) { annoncer("Vague ${d.vagues} repoussée", 900); attendre(900); true } else p.suite.await()
                 pause = null; if (!encore) break
                 d.continuer(); installer(); annoncer(titre, 700); attendre(500); continue
             }
             val debut = mutableListOf<Fait>(); val c = a.prochain(debut); montrer(debut); if (c == null) continue
             acteur = c; tour++
-            val faits = if (c === a.moi) {
+            suspend fun choisir(): GesteChessy {
                 if (a.combat.cibles(c).none { it.place == cible }) cible = a.combat.plusFaible(c).place
                 val g = if (auto) { attendre(260); a.combat.conseil(c) } else CompletableDeferred<GesteChessy>().let { choix = it; it.await() }
-                choix = null; a.jouer(g)
-            } else { attendre(220); a.laisserJouer(c) }
+                choix = null; return g
+            }
+            val qui = a.joueur(c)
+            val faits = if (commun != null && qui != null) {
+                attendu = qui.nom.takeIf { c !== a.moi }
+                val g = suivant(commun, if (c === a.moi) ({ Pas(choisir()) }) else null)?.geste; attendu = null
+                a.jouer(g ?: break, c)
+            } else if (c === a.moi) a.jouer(choisir()) else { attendre(220); a.laisserJouer(c) }
             montrer(faits); attendre(120)
         }
         acteur = null; attendre(500)
     }
+    private companion object { const val RETARD = 6 }
 
     private fun annoncer(texte: String, ms: Int) { annonce = texte; finAnnonce = System.currentTimeMillis() + ms / vitesse }
     private var finAnnonce = 0L
@@ -238,7 +275,7 @@ private class Scene(val a: Affrontement, private val vibrer: (Boolean) -> Unit) 
                 attendre(250)
             }
             Genre.SOIN -> { nombre(f.vers, "+${f.valeur}", Mer.PRET); figure(f.vers)?.let { it.pv = f.pv.toFloat(); if (it.presence.value < 1f) launch { it.presence.animateTo(1f, duree(250)) } }; attendre(320) }
-            Genre.ESQUIVE -> { partir(f); nombre(f.vers, "Esquive", Mer.EAU); figure(f.vers)?.let { g -> launch { g.pas.animateTo(Offset(if (g.c.ennemi) 22f else -22f, 0f), tween(140 / vitesse)); g.pas.animateTo(Offset.Zero, tween(140 / vitesse)) } }; attendre(300) }
+            Genre.ESQUIVE -> { partir(f); nombre(f.vers, "Esquive", Mer.EAU); figure(f.vers)?.let { g -> launch { g.pas.animateTo(Offset(if (adverse(g.c)) 22f else -22f, 0f), tween(140 / vitesse)); g.pas.animateTo(Offset.Zero, tween(140 / vitesse)) } }; attendre(300) }
             Genre.PARADE, Genre.MUR -> { partir(f); nombre(f.vers, if (f.genre == Genre.PARADE) "Paré !" else "Bloqué !", Mer.OR); attendre(300) }
         }
         figures.forEach { it.relire() }
@@ -247,19 +284,22 @@ private class Scene(val a: Affrontement, private val vibrer: (Boolean) -> Unit) 
 
 /** Le combat, puis son bilan. `fermer(vrai)` ouvre ensuite la fiche du héros. */
 @Composable
-internal fun ColumnScope.EcranCombat(x: Contexte, h: Heros, a: Affrontement, fermer: (Boolean) -> Unit) {
+internal fun ColumnScope.EcranCombat(x: Contexte, h: Heros, a: Affrontement, commun: Commun?, fermer: (Boolean) -> Unit) {
     val son = rememberSon("chessy"); val vue = LocalView.current
-    val s = remember(a) { Scene(a) { fort -> if (son.actif) vue.performHapticFeedback(if (fort) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP) } }
+    val s = remember(a) { Scene(a, commun) { fort -> if (son.actif) vue.performHapticFeedback(if (fort) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP) } }
     var quitter by rememberSaveable { mutableStateOf(false) }
     // Le héros d'avant et celui d'après : la demande est partie, le bilan ne dépend plus d'elle.
     var bilan by remember(a) { mutableStateOf<Pair<Heros, Heros>?>(null) }
     fun finir() {
+        // À plusieurs, la part de chacun se prend une fois que l'écran central a constaté la fin.
+        if (commun != null) return fermer(false)
         if (bilan != null) return
         val jour = x.aujourdhui.toEpochDay(); val d = a.depart
         val ordre = when (a) {
-            is Defense -> OrdreChessy.Defendre(d.version, jour, a.foyer, a.allies, a.gestes, a.vagues, a.debut)
-            is Boss -> OrdreChessy.Combattre(d.version, jour, a.foyer, a.allies, a.gestes, a.debut)
-            is Duel -> OrdreChessy.Affronter(d.version, jour, a.foyer, a.adversaire, a.stat, a.gestes, a.debut)
+            is Defense -> OrdreChessy.Defendre(d.version, jour, a.foyer, a.allies, a.gestes, a.vagues, a.debut, a.effets)
+            is Boss -> OrdreChessy.Combattre(d.version, jour, a.foyer, a.allies, a.gestes, a.debut, a.effets)
+            is Duel -> OrdreChessy.Affronter(d.version, jour, a.foyer, a.adversaire, a.stat, a.gestes, a.debut, a.effets)
+            is Arene -> return
         }
         Chessy.demander(x.noeud, ordre); bilan = d to (Chessy.appliquer(d, ordre, x.moi.orEmpty()) ?: h)
     }
@@ -269,8 +309,8 @@ internal fun ColumnScope.EcranCombat(x: Contexte, h: Heros, a: Affrontement, fer
 
     BackHandler { quitter = true }
     CompositionLocalProvider(LocalInterieure provides Interieure(retour = { quitter = true })) {
-        val nombre = a.combat.tous.count { it.ennemi }
-        BarreJeu(s.titre, (when (a) { is Duel -> "Contre ${a.adversaire.nom}"; is Boss -> "Niveau ${a.foyer.niveau}"; is Defense -> "${pluriel(nombre, "zombie")}, niveau ${a.foyer.niveau}" }) + if (a.galette) ", galette +10 %" else "", retour = false) {
+        val nombre = a.combat.tous.count(s::adverse)
+        BarreJeu(s.titre, (when (a) { is Duel -> "Contre ${a.adversaire.nom}"; is Arene -> contre(a); is Boss -> "Niveau ${a.foyer.niveau}"; is Defense -> "${pluriel(nombre, "zombie")}, niveau ${a.foyer.niveau}" }) + if (a.galette) ", galette +10 %" else "", retour = false) {
             Bouton("×${s.vitesse}", petit = true) { s.vitesse = if (s.vitesse == 4) 1 else s.vitesse * 2 }
             Bouton("Auto", petit = true, fort = s.auto) {
                 s.auto = !s.auto
@@ -283,16 +323,16 @@ internal fun ColumnScope.EcranCombat(x: Contexte, h: Heros, a: Affrontement, fer
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds(), Alignment.TopCenter) { Plateau(s, maxWidth, maxHeight) }
     Column(Modifier.fillMaxWidth().background(Mer.ARDOISE).padding(12.dp, 10.dp), Arrangement.spacedBy(8.dp)) {
         val p = s.pause
-        if (p != null && !s.auto) EntreVagues(a as Defense, p) else Commandes(s) { quitter = true }
+        if (p != null && !s.auto) EntreVagues(x, a as Defense, p, commun) else Commandes(s) { quitter = true }
     }
-    if (quitter) Confirmer("Quitter le combat ?", when (a) { is Duel -> "Un duel abandonné ne rapporte rien."; is Boss -> "Mme Picazombie ne reviendra que demain, et vous ne gagnerez rien."; is Defense -> "Les vagues déjà repoussées comptent. Celle-ci sera perdue." }, "Quitter", { quitter = false }) { quitter = false; finir() }
+    if (quitter) Confirmer("Quitter le combat ?", if (commun != null) "L’application jouera pour vous. Vous aurez votre part à la fin du combat." else when (a) { is Duel, is Arene -> "Un duel abandonné ne rapporte rien."; is Boss -> "Mme Picazombie ne reviendra que demain, et vous ne gagnerez rien."; is Defense -> "Les vagues déjà repoussées comptent. Celle-ci sera perdue." }, "Quitter", { quitter = false }) { quitter = false; commun?.quitter(); finir() }
 }
 
 @Composable
 private fun Plateau(s: Scene, large: Dp, haut: Dp) {
     val u = min(large.value, 480f) / LARGE; val monte = min(0f, haut.value - PIED * u)
     Box(Modifier.requiredSize((LARGE * u).dp, haut)) {
-        Image(painterResource(if (s.a is Duel) R.drawable.chessy_arene else R.drawable.chessy_defense), null, Modifier.align(Alignment.TopStart).offset(y = monte.dp).wrapContentHeight(Alignment.Top, unbounded = true).size((LARGE * u).dp, (HAUT * u).dp), contentScale = ContentScale.FillBounds)
+        Image(painterResource(if (s.a is Duel || s.a is Arene) R.drawable.chessy_arene else R.drawable.chessy_defense), null, Modifier.align(Alignment.TopStart).offset(y = monte.dp).wrapContentHeight(Alignment.Top, unbounded = true).size((LARGE * u).dp, (HAUT * u).dp), contentScale = ContentScale.FillBounds)
         s.figures.forEach { f -> key(f) { Personnage(s, f, u, monte) } }
         s.trait?.let { t -> Canvas(Modifier.fillMaxSize().zIndex(100f)) {
             fun lieu(o: Offset) = Offset(o.x * u, o.y * u + monte) * density
@@ -307,11 +347,11 @@ private fun Plateau(s: Scene, large: Dp, haut: Dp) {
 
 @Composable
 private fun BoxScope.Personnage(s: Scene, f: Figure, u: Float, monte: Float) {
-    val taille = f.taille * u; val cible = f.c.ennemi && s.choix != null && s.cible == f.c.place; val joue = s.acteur === f.c
-    val vivant = f.pv > 0; val miroir = f.c.ennemi && f.c.role != null
+    val taille = f.taille * u; val loin = s.adverse(f.c); val cible = loin && s.choix != null && s.cible == f.c.place; val joue = s.acteur === f.c
+    val vivant = f.pv > 0; val miroir = loin && f.c.role != null
     Box(
         Modifier.offset((f.pied.x * u - taille / 2).dp, (f.pied.y * u - taille * .89f + monte).dp).size(taille.dp).zIndex(f.pied.y / 10)
-            .then(if (f.c.ennemi && vivant) Modifier.clickable(role = Fonction.Button, onClickLabel = "Viser") { s.cible = f.c.place } else Modifier)
+            .then(if (loin && vivant) Modifier.clickable(role = Fonction.Button, onClickLabel = "Viser") { s.cible = f.c.place } else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = "${f.c.nom}, ${Math.round(f.pv)} PV sur ${Math.round(f.pvMax)}" + (if (cible) ", visé" else "") + f.etats.joinToString("") { ", $it" } },
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -320,12 +360,14 @@ private fun BoxScope.Personnage(s: Scene, f: Figure, u: Float, monte: Float) {
         }
         Image(painterResource(image(f.c, f.role)), null, Modifier.fillMaxSize().graphicsLayer {
             translationX = f.pas.value.x * u * density + f.choc.value * 7 * density; translationY = f.pas.value.y * u * density
-            transformOrigin = TransformOrigin(.5f, .89f); rotationZ = (1 - f.presence.value) * if (f.c.ennemi) 70f else -70f; alpha = f.presence.value; if (miroir) scaleX = -1f
+            transformOrigin = TransformOrigin(.5f, .89f); rotationZ = (1 - f.presence.value) * if (loin) 70f else -70f; alpha = f.presence.value; if (miroir) scaleX = -1f
         }, colorFilter = if (f.choc.value > .02f) (f.choc.value * .6f).let { ColorFilter.lighting(Color.White, Color(it, it, it)) } else null)
         if (vivant) Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            // À plusieurs, on doit savoir qui est qui.
+            if (s.commun != null) s.a.joueur(f.c)?.let { Texte(if (f.c === s.a.moi) "Vous" else it.nom, t(24, 12), graisse = 800, couleur = if (f.c === s.a.moi) Mer.CYAN else Color.White, lignes = 1) }
             Texte(f.etats.joinToString(), t(24, 12), graisse = 800, couleur = Color.White, lignes = 1)
             Box(Modifier.width((taille * .5f).dp).height(8.dp).clip(CircleShape).background(Mer.FOND).padding(1.5.dp)) {
-                Box(Modifier.fillMaxWidth((f.pv / f.pvMax).coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(if (f.c.ennemi) Color(0xFFFF7A5C) else Mer.PRET))
+                Box(Modifier.fillMaxWidth((f.pv / f.pvMax).coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(if (loin) Color(0xFFFF7A5C) else Mer.PRET))
             }
         }
     }
@@ -349,7 +391,7 @@ private fun Commandes(s: Scene, quitter: () -> Unit) {
     var changer by remember(s.tour) { mutableStateOf(false) }
     Row(Modifier.semantics { contentDescription = "Ordre des tours : ${ordre.joinToString { it.nom }}" }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         ordre.take(4).forEachIndexed { i, c ->
-            Box(Modifier.size(if (i == 0) 44.dp else 36.dp).clip(CircleShape).background(if (i == 0) Mer.CYAN else if (c.ennemi) Color(0xFF5E7A48) else Color(0xFF3E6096)), Alignment.TopCenter) { Image(painterResource(image(c)), null, Modifier.requiredSize(86.dp).offset(y = 16.dp)) }
+            Box(Modifier.size(if (i == 0) 44.dp else 36.dp).clip(CircleShape).background(if (i == 0) Mer.CYAN else if (s.adverse(c)) Color(0xFF5E7A48) else Color(0xFF3E6096)), Alignment.TopCenter) { Image(painterResource(image(c)), null, Modifier.requiredSize(86.dp).offset(y = 16.dp)) }
         }
         Spacer(Modifier.weight(1f))
         val repos = remember(s.tour, attend) { moi.bascule }
@@ -358,13 +400,13 @@ private fun Commandes(s: Scene, quitter: () -> Unit) {
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Corps(if (attend) "À vous de jouer" else s.acteur?.let { if (it === moi) "À vous" else "${it.nom} joue" } ?: "…", graisse = 800)
-            val vise = s.figures.find { it.c.place == s.cible && it.c.ennemi }
+            Corps(if (attend) "À vous de jouer" else s.attendu?.let { "$it réfléchit" } ?: s.acteur?.let { if (it === moi) "À vous" else "${it.nom} joue" } ?: "…", graisse = 800)
+            val vise = s.figures.find { it.c.place == s.cible && s.adverse(it.c) }
             Note("${entier((s.figures.find { it.c === moi }?.pv ?: 0f).toDouble())} PV sur ${entier(moi.pvMax)}" + if (attend && vise != null) ", vous visez ${vise.c.nom}" else "")
         }
         val energie = remember(s.tour, attend) { moi.energie }
         Row(Modifier.semantics { contentDescription = "Énergie : $energie sur 5" }, Arrangement.spacedBy(4.dp)) { for (i in 1..5) Box(Modifier.size(11.dp, 19.dp).clip(RoundedCornerShape(4.dp)).background(if (i <= energie) Mer.OR else Mer.COULEURS.doux)) }
-        if (a !is Duel) Bouton("Potion", petit = true, actif = attend && a.combat.peut(moi, Action.POTION)) { s.choix?.complete(GesteChessy(Action.POTION)) }
+        if (a !is Duel && a !is Arene) Bouton("Potion", petit = true, actif = attend && a.combat.peut(moi, Action.POTION)) { s.choix?.complete(GesteChessy(Action.POTION)) }
     }
     listOf(listOf(Action.ATTAQUE, Action.GARDE, Action.ESQUIVER), listOf(Action.SIGNATURE, Action.AVANCEE, Action.ULTIME)).forEach { rang ->
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { rang.forEach { g ->
@@ -395,20 +437,25 @@ private fun BoutonGeste(nom: String, effet: String, competence: Boolean, actif: 
 }
 
 @Composable
-private fun EntreVagues(d: Defense, p: Scene.Pause) {
+private fun EntreVagues(x: Contexte, d: Defense, p: Scene.Pause, commun: Commun?) {
     Titre("Vague ${d.vagues} repoussée")
     p.objet?.let { LigneObjet(d.depart, it, false) }
     Corps("Vous reprenez des forces : ${entier(d.moi.pv)} PV sur ${entier(d.moi.pvMax)}." + if (d.comptee) " ${entier(d.gains.pieces.toDouble())} pièces gagnées." else "")
+    // L'hôte décide. S'il part, le joueur suivant prend le relais.
+    val chef = commun?.let { Parties.partie(x.docs, it.id)?.chef }
+    if (commun != null && chef != null && chef != commun.moi) return Note("${x.nom(chef)} décide de la suite.")
     Bouton("Tenir la vague ${d.vagues + 1}", Modifier.fillMaxWidth(), fort = true) { p.suite.complete(true) }
     Bouton("Se retirer avec les gains", Modifier.fillMaxWidth()) { p.suite.complete(false) }
 }
 
+private fun contre(a: Arene) = "Contre " + a.combat.tous.filter { it.ennemi != a.moi.ennemi }.joinToString { it.nom }
+
 @Composable
-private fun ColumnScope.Bilan(a: Affrontement, avant: Heros, apres: Heros, fermer: (Boolean) -> Unit) {
-    val butin = when (a) { is Defense -> a.gains.butin; is Boss -> if (a.combat.issue == true) listOf(a.butin) else emptyList(); is Duel -> emptyList() }; val comptee = when (a) { is Defense -> a.comptee; is Duel -> a.comptee; is Boss -> true }
-    val titre = when { a is Defense -> if (a.combat.issue == false) "La maison est envahie" else "Retraite réussie"; a is Boss -> if (a.combat.issue == true) "Mme Picazombie est vaincue" else if (a.combat.issue == false) "Elle a repeint la maison" else "Combat abandonné"; a.combat.issue == true -> "Duel gagné"; a.combat.issue == false -> "Duel perdu"; else -> "Duel abandonné" }
-    CompositionLocalProvider(LocalInterieure provides Interieure(retour = { fermer(false) })) { BarreJeu(titre, when (a) { is Defense -> "${pluriel(a.vagues, "vague")} ${if (a.vagues > 1) "repoussées" else "repoussée"}"; is Duel -> "Contre ${a.adversaire.nom}"; is Boss -> if (a.combat.issue == true) "${pluriel(apres.tableaux, "victoire")} contre elle" else "Elle reviendra demain" }) }
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
+internal fun ColumnScope.Bilan(a: Affrontement, avant: Heros, apres: Heros, fermer: (Boolean) -> Unit) {
+    val butin = when (a) { is Defense -> a.gains.butin; is Boss -> if (a.combat.issue == true) listOf(a.butin) else emptyList(); is Duel, is Arene -> emptyList() }; val comptee = when (a) { is Defense -> a.comptee; is Duel -> a.comptee; is Arene -> a.comptee; is Boss -> avant.boss != apres.boss }
+    val titre = when { a is Defense -> if (a.combat.issue == false) "La maison est envahie" else "Retraite réussie"; a is Boss -> if (a.combat.issue == true) "Mme Picazombie est vaincue" else if (a.combat.issue == false) "Elle a repeint la maison" else "Combat abandonné"; a.gagne == true -> if (a is Arene) "Combat gagné" else "Duel gagné"; a.gagne == false -> if (a is Arene) "Combat perdu" else "Duel perdu"; else -> if (a is Arene) "Combat arrêté" else "Duel abandonné" }
+    CompositionLocalProvider(LocalInterieure provides Interieure(retour = { fermer(false) })) { BarreJeu(titre, when (a) { is Defense -> "${pluriel(a.vagues, "vague")} ${if (a.vagues > 1) "repoussées" else "repoussée"}"; is Duel -> "Contre ${a.adversaire.nom}"; is Arene -> contre(a); is Boss -> if (a.combat.issue == true) "${pluriel(apres.tableaux, "victoire")} contre elle" else "Elle reviendra demain" }) }
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
         Image(painterResource(if (a is Boss && a.combat.issue != true) R.drawable.chessy_picazombie else image(apres.role, apres.avatar)), null, Modifier.align(Alignment.CenterHorizontally).size(170.dp))
         if (apres.niveau > avant.niveau) Bandeau("Niveau ${apres.niveau} atteint", Mer.OR)
         if (apres.pointsLibres > avant.pointsLibres) Bandeau("${pluriel(apres.pointsLibres, "point")} de talent à placer", Mer.OR)
