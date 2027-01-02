@@ -70,7 +70,9 @@ import maison.regles.Ciel
 import maison.regles.Meteos
 import maison.jeux.commun.Etape
 import maison.regles.Reglages as ReglagesMaison
+import maison.services.Service
 import maison.socle.Central
+import maison.socle.Doc
 import maison.socle.Lien
 import maison.socle.Noeud
 import maison.socle.Onglet
@@ -301,7 +303,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Accueil(x: Contexte, 
     Hors(lien)
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = d(48, 20)).padding(top = d(20, 16))) {
         val central = x.role == Role.CENTRAL
-        (if (central) AccueilCentral.bandeaux(x) else Alertes.actives(x.docs)).forEach { Alerte(it.texte("texte")); Espace(20, 12) }
+        (if (central) AccueilCentral.bandeaux(x) else Alertes.visibles(x.docs, x.maintenant)).forEach { Alerte(x, it); Espace(20, 12) }
         if (!central && TachesApp in modules) TachesApp.Bandeaux(x, ouvrir)
         if (!grand) { Bouton("Voir la maison en 3D", Modifier.fillMaxWidth(), icone = R.drawable.ic_tourner) { ouvrir(VUE3D) }; Espace(20, 14) }
         val moment = Moment.de(m.hour)
@@ -364,8 +366,11 @@ private fun Hors(lien: Lien) {
 }
 
 @Composable
-private fun Alerte(texte: String) =
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(d(30, 16))).background(Color(0xFFFFDDB5)).padding(d(28, 14))) { Corps(texte, graisse = 700, couleur = Color(0xFF4A2600)) }
+private fun Alerte(x: Contexte, a: Doc) =
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(d(30, 16))).background(Color(0xFFFFDDB5)).padding(d(28, 14)), Arrangement.spacedBy(d(16, 10)), Alignment.CenterVertically) {
+        Corps(a.texte("texte"), Modifier.weight(1f), graisse = 700, couleur = Color(0xFF4A2600))
+        Alertes.appareil(a).let { id -> Service.etat(x.docs, id)?.let { s -> BoutonPause(x, id, s.texte("nom").ifEmpty { "cet appareil" }) } }
+    }
 
 @Composable
 private fun Barre(entrees: List<Entree>, choisi: String, ouvrir: (String) -> Unit) = Row(

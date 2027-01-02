@@ -73,3 +73,7 @@ gradle :app:assembleRelease
 ```
 
 Les variables `OHME_CLE` et `STIGA_CLE` activent ces deux services ; elles ne sont pas dans ce dépôt. Il faut Gradle 8.14, un JDK 17 ou plus récent et le SDK Android 36. La version signée demande `maison.jks` et la variable `MAISON_CLE`, qui ne sont pas dans ce dépôt.
+
+## Serrure
+
+`Welock.kt` ouvre une serrure WELOCK par le Bluetooth de l'écran central (`BluetoothAndroid.kt`). La serrure donne un nombre, le compte WELOCK en tire l'ordre d'ouverture. Méthode non officielle, décrite par le projet libre [welock-bluetooth](https://github.com/Ebenhoeh80/welock-bluetooth) (licence MIT). Une ouverture passe toujours par `ArbitreSerrure` : téléphone habilité, demande de moins de 30 secondes, jamais deux fois. Aucune réponse de forme inconnue n'est interprétée.

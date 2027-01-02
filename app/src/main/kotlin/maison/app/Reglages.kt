@@ -60,7 +60,7 @@ fun Reglages(app: Maison, x: Contexte, coupes: Set<String>, retour: () -> Unit) 
             }
             if (x.role == Role.CENTRAL || x.configure) { NomsPieces(x); GenreRobots(x) }
             if (x.role == Role.CENTRAL) { ChoixLieu(x); ReglagesVeille(x) }
-            (x.noeud as? Central)?.let { AccesCamera(x, it); ReglageMotDePasse(app.motDePasse) }
+            (x.noeud as? Central)?.let { AccesSerrure(x, it); AccesCamera(x, it); ReglageMotDePasse(app.motDePasse) }
             app.connexions?.let { ReglagesComptes(it, app.internet, x) } ?: run {
                 Section("Comptes et appareils") { Note("Les robots, la tondeuse, la borne et la voiture se relient une seule fois, dans les réglages de l’écran central.") }
                 AccesDistance(app.internet, x)

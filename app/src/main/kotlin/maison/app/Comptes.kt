@@ -20,6 +20,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role as RoleVocal
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import maison.services.Service
+import maison.services.ServiceSerrure
 
 /** Une ligne de la liste des comptes. */
 class LigneCompte(val nom: String, val icone: Int, val etat: String, val alerte: Boolean = false, val contenu: @Composable () -> Unit)
@@ -42,6 +44,7 @@ fun ReglagesComptes(c: Connexions, internet: Internet, x: Contexte) {
     val robots by c.etatRobots.collectAsState()
     val stiga by c.raccordStiga.etat.collectAsState()
     val ohme by c.raccordOhme.etat.collectAsState()
+    val serrure by c.raccordSerrure.etat.collectAsState()
     val bmw by c.etatBmw.collectAsState()
     val distance by internet.etat.collectAsState()
     ListeComptes(listOfNotNull(
@@ -49,6 +52,7 @@ fun ReglagesComptes(c: Connexions, internet: Internet, x: Contexte) {
             ConnexionRobots(robots, { e, m -> c.relierRobots(e, m) }, { c.chercherRobots() }, { c.relierRobot(it) }, { c.relireRobots() }, email, { c.mailRobots(it) }, { c.essayerRobots() }) { c.oublierRobots() }
         },
         if (!c.stigaPossible) null else ligne("Tondeuse Stiga", R.drawable.ic_tondeuse, stiga) { ConnexionStiga(stiga, { e, m -> c.raccordStiga.relier(e, m) }, { c.raccordStiga.relire() }, email, { c.raccordStiga.demanderMail(it) }, { c.raccordStiga.essayer() }) { c.raccordStiga.oublier() } },
+        ligne("Serrure WELOCK", R.drawable.ic_serrure, serrure) { ConnexionSerrure(serrure, Service.etat(x.docs, ServiceSerrure.ID), { a, m -> c.raccordSerrure.relier(a, m) }, { c.raccordSerrure.relire() }) { c.raccordSerrure.oublier() } },
         ligne("Borne Ohme", R.drawable.ic_recharge, ohme) { ConnexionOhme(ohme, { e, m -> c.raccordOhme.relier(e, m) }, { c.raccordOhme.relire() }, email, { c.raccordOhme.demanderMail(it) }) { c.raccordOhme.oublier() } },
         ligne("Voiture BMW", R.drawable.ic_voiture, bmw) { ConnexionBmw(bmw, c::relierBmw, c::oublierBmw) { c.relireBmw() } },
         LigneCompte("Accès à distance, Tailscale", R.drawable.ic_maison, if (distance.erreur) "Le démarrage a échoué" else if (distance.connexion != null) "Connexion à terminer" else if (!distance.actif) "Désactivé" else if (distance.identifie) "Relié" else "Connexion en cours", distance.erreur || distance.connexion != null) { AccesDistance(internet, x, titre = false) },

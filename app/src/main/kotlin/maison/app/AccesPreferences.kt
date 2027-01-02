@@ -24,6 +24,7 @@ import maison.regles.Profils
 import maison.services.Coffre
 import maison.socle.Appareil
 import maison.socle.Central
+import maison.socle.Doc
 
 /** Rangement propre à cet appareil. Il ne contient que des empreintes. */
 class RangementLocal(c: Context) : Coffre {
@@ -104,18 +105,23 @@ fun AccesCamera(x: Contexte, central: Central) {
 }
 
 @Composable
-fun ChoixVoyants(x: Contexte, appareils: List<Appareil>, profils: Map<String, String>, change: (Map<String, String>) -> Unit) = Section("Caméra en direct") {
-    val voyants = Alarme.voyants(x.docs)
-    val admins = Profils.admins(x.docs)
-    Note("Administrateurs habilités à voir la caméra, chacun depuis un seul téléphone.")
-    if (admins.isEmpty()) return@Section Vide("Désignez d’abord un administrateur dans les profils.")
+fun ChoixVoyants(x: Contexte, appareils: List<Appareil>, profils: Map<String, String>, change: (Map<String, String>) -> Unit) = ChoixTelephones(
+    x, "Caméra en direct", "Administrateurs habilités à voir la caméra, chacun depuis un seul téléphone.", Profils.admins(x.docs),
+    "Désignez d’abord un administrateur dans les profils.", Alarme.voyants(x.docs), appareils, profils, change,
+)
+
+/** Personnes habilitées, chacune sur un téléphone. `choisis` : téléphone de chaque personne. */
+@Composable
+fun ChoixTelephones(x: Contexte, titre: String, note: String, personnes: List<Doc>, personne: String, choisis: Map<String, String>, appareils: List<Appareil>, profils: Map<String, String>, change: (Map<String, String>) -> Unit) = Section(titre) {
+    Note(note)
+    if (personnes.isEmpty()) return@Section Vide(personne)
     if (appareils.isEmpty()) return@Section Vide("Reliez d’abord un téléphone.")
-    admins.forEach { p ->
-        val choisi = voyants[p.id]
-        Coche(choisi != null, { oui -> change(if (oui) voyants + (p.id to (appareils.find { profils[it.id] == p.id } ?: appareils.first()).id) else voyants - p.id) }, Modifier.fillMaxWidth()) { Corps(p.texte("nom")) }
+    personnes.forEach { p ->
+        val choisi = choisis[p.id]
+        Coche(choisi != null, { oui -> change(if (oui) choisis + (p.id to (appareils.find { profils[it.id] == p.id } ?: appareils.first()).id) else choisis - p.id) }, Modifier.fillMaxWidth()) { Corps(p.texte("nom")) }
         if (choisi != null) {
             fun precision(a: Appareil?) = a?.let { profils[it.id] }?.let { "Utilisé en ce moment par ${x.nom(it)}" } ?: if (a == null) "À choisir de nouveau" else "Non connecté"
-            Deroulant("Téléphone de ${p.texte("nom")}", appareils, appareils.find { it.id == choisi }, { it?.nom ?: "Téléphone retiré" }, ::precision) { a -> a?.let { change(voyants + (p.id to it.id)) } }
+            Deroulant("Téléphone de ${p.texte("nom")}", appareils, appareils.find { it.id == choisi }, { it?.nom ?: "Téléphone retiré" }, ::precision) { a -> a?.let { change(choisis + (p.id to it.id)) } }
         }
     }
 }

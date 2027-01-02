@@ -50,6 +50,7 @@ import maison.app.modules.NotesApp
 import maison.app.modules.PhotosApp
 import maison.app.modules.RechargeApp
 import maison.app.modules.RobotsApp
+import maison.app.modules.SerrureApp
 import maison.app.modules.TableauApp
 import maison.app.modules.TachesApp
 import maison.app.modules.TondeuseApp
@@ -64,7 +65,7 @@ class Cadre(val nom: String, val couleur: Color, vararg val modules: ModuleApp)
  * les tuiles sont des notifications, les icônes des accès.
  */
 val CADRES = listOf(
-    Cadre("Maison", Color(0xFF5B9DFF), RobotsApp, TondeuseApp, WifiApp, MiroirApp),
+    Cadre("Maison", Color(0xFF5B9DFF), RobotsApp, TondeuseApp, SerrureApp, WifiApp, MiroirApp),
     Cadre("Cuisine", Color(0xFFFF9F45), MenuApp, CoursesApp, MinuteursApp),
     Cadre("Voiture", Color(0xFF4CD08A), VoitureApp, RechargeApp),
     Cadre("Famille", Color(0xFFFFD54A), AppelsApp, ActivitesApp, TachesApp, NotesApp, TableauApp),

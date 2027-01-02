@@ -19,6 +19,7 @@ import maison.app.Repere
 import maison.app.TuileAppareil
 import maison.app.Vide
 import maison.app.d
+import maison.regles.Pauses
 import maison.services.Commandes
 import maison.services.Service
 import maison.services.ServiceTondeuse
@@ -36,11 +37,12 @@ object TondeuseApp : ModuleApp {
     private val EN_MARCHE = setOf(Stiga.TONTE, Stiga.RETOUR, Stiga.PREPARE)
     private fun etat(x: Contexte) = Service.etat(x.docs, ServiceTondeuse.ID)
     /** Sur sa base, elle n'a rien à dire : elle reste dans l'onglet Maison. */
-    override fun accueil(x: Contexte) = etat(x)?.let { it.texte("etat") in DEHORS || it.a("panne") } == true
+    override fun accueil(x: Contexte) = etat(x)?.let { if (enPause(x)) it.texte("etat") in EN_MARCHE else it.texte("etat") in DEHORS || it.a("panne") } == true
     override fun nouveautes(x: Contexte) = etat(x)?.let { e -> setOf(if (souci(e)) "souci ${e.texte("panne")}" else "sortie ${x.aujourdhui}") }.orEmpty()
 
     private fun souci(e: Doc) = e.a("panne") || e.texte("etat") == Stiga.BLOQUEE
-    fun souci(x: Contexte) = etat(x)?.let(::souci) == true
+    private fun enPause(x: Contexte) = Pauses.fin(x.docs, ServiceTondeuse.ID, x.maintenant) != null
+    fun souci(x: Contexte) = !enPause(x) && etat(x)?.let(::souci) == true
 
     private fun titre(e: Doc) = when (e.texte("etat")) {
         Stiga.TONTE -> "En train de tondre"
@@ -64,7 +66,7 @@ object TondeuseApp : ModuleApp {
     /** Montrée à sa base : sa position dans le jardin n'est pas encore lue. */
     override fun reperes(x: Contexte, ouvrir: (String) -> Unit): List<Repere> {
         val e = etat(x)
-        return listOf(Repere(module.id, module.nom, icone, Lieu.TONDEUSE, true, e?.texte("etat") in EN_MARCHE, e != null && (e.texte("etat") == Stiga.BLOQUEE || e.a("panne"))) {
+        return listOf(Repere(module.id, module.nom, icone, Lieu.TONDEUSE, true, e?.texte("etat") in EN_MARCHE, souci(x)) {
             FicheRepere(module.nom, e?.let(::titre) ?: "Pas encore d’état", if (e == null) listOf("À relier dans les réglages") else listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}"), e?.texte("panne")) { ouvrir(module.id) }
         })
     }
@@ -80,7 +82,7 @@ object TondeuseApp : ModuleApp {
                 x, AppliNative.STIGA, listOf(ServiceTondeuse.ID), e.texte("nom"), titre(e),
                 if (attente) listOf("Demande en cours…") else listOf(detail(e), "Lu à ${heureDe(e.nombre("lu"))}"),
                 e.texte("panne").ifEmpty { null }?.let { "Il faut aller voir : $it." } ?: e.texte("erreur").ifEmpty { null },
-                place, { if (!attente) demander(Service.ACTUALISER) },
+                place, { if (!attente) demander(Service.ACTUALISER) }, pause = ServiceTondeuse.ID,
             )
         }
         AideNative(x, AppliNative.STIGA)

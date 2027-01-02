@@ -17,18 +17,21 @@ import androidx.compose.ui.Modifier
 @Composable
 fun TuileAppareil(
     x: Contexte, appli: AppliNative, services: List<String>, nom: String, titre: String, notes: List<String>, souci: String?,
-    modifier: Modifier = Modifier, actualiser: () -> Unit, action: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier, actualiser: () -> Unit, action: (@Composable () -> Unit)? = null, pause: String? = null,
 ) = Carte(modifier, marge = d(22, 12)) {
     Row(horizontalArrangement = Arrangement.spacedBy(d(16, 10)), verticalAlignment = Alignment.CenterVertically) {
         LogoNatif(x, appli, services)
         Column(Modifier.weight(1f)) {
             Texte(nom, t(24, 12), couleur = c.discret, lignes = 1)
             Texte(titre, t(34, 17), graisse = 800, lignes = 2)
-            Texte(notes.filter { it.isNotEmpty() }.joinToString(". ").replace(" %", "\u00A0%"), t(24, 12), couleur = c.discret)
         }
+        pause?.let { BoutonPause(x, it, nom, Modifier.size(d(66, 48))) }
         BoutonRond(R.drawable.ic_actualiser, "Actualiser $nom", Modifier.size(d(66, 48)), clic = actualiser)
     }
+    // Sous la rangée : entre le logo et les boutons, il ne reste que la place d'un titre.
+    Espace(8, 5); Texte(notes.filter { it.isNotEmpty() }.joinToString(". ").replace(" %", "\u00A0%"), t(24, 12), couleur = c.discret)
     souci?.let { Espace(8, 5); Texte(it, t(28, 14), graisse = 600) }
+    pause?.let { pauseDe(x, it) }?.let { Espace(8, 5); Note("$it.") }
     action?.let { Espace(12, 8); it() }
 }
 

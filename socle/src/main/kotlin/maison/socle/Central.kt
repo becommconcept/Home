@@ -24,7 +24,7 @@ const val ORDRE_ARBITRE = "_ordre"
  * Version de l'écran central qui sait arbitrer ce type de demande. Un écran central plus ancien la diffuserait à tous,
  * secrets compris : un nouveau jeu prend donc le numéro de la version qui l'apporte.
  */
-fun versionArbitre(type: String) = when (type) { "naval$ORDRE_ARBITRE" -> 5; "alarme$ORDRE_ARBITRE" -> 7; "chessy$ORDRE_ARBITRE", "chessy_partie$ORDRE_ARBITRE" -> 12; "maj$ORDRE_ARBITRE" -> 11; else -> 6 }
+fun versionArbitre(type: String) = when (type) { "naval$ORDRE_ARBITRE" -> 5; "alarme$ORDRE_ARBITRE" -> 7; "chessy$ORDRE_ARBITRE", "chessy_partie$ORDRE_ARBITRE" -> 12; "maj$ORDRE_ARBITRE" -> 11; "serrure$ORDRE_ARBITRE" -> 13; else -> 6 }
 
 /**
  * Règles que seul l'écran central applique, pour un jeu dont les appareils ne doivent pas tout savoir.
@@ -36,6 +36,8 @@ interface Arbitre {
     val proteges: Set<String>
     /** `profil` : personne qui utilise le téléphone d'origine, d'après la liaison. */
     fun trancher(n: Noeud, central: Boolean, profil: String?, modif: Modif)
+    /** `appareil` : téléphone d'origine, prouvé par sa clé. Le profil, lui, se choisit librement sur un téléphone. */
+    fun trancher(n: Noeud, central: Boolean, profil: String?, appareil: String, modif: Modif) = trancher(n, central, profil, modif)
     /** Appelé après chaque changement d'une donnée, quelle qu'en soit l'origine. */
     fun constater(n: Noeud, doc: Doc) = Unit
 }
@@ -113,11 +115,11 @@ class Central(
         clients.filter { it.appareil == appareil }.forEach { it.canal.fermer() }
     }
 
-    override fun modifier(modif: Modif) { if (!arbitrer(modif, central = true, null)) appliquer(modif) }
+    override fun modifier(modif: Modif) { if (!arbitrer(modif, central = true, null, ID)) appliquer(modif) }
 
     /** Vrai si la demande relève d'un arbitre. Une demande illisible est abandonnée. */
-    private fun arbitrer(modif: Modif, central: Boolean, profil: String?): Boolean = synchronized(verrou) {
-        arbitres.find { modif.type in it.ordres }?.let { runCatching { it.trancher(this, central, profil, modif) }; return true }
+    private fun arbitrer(modif: Modif, central: Boolean, profil: String?, appareil: String): Boolean = synchronized(verrou) {
+        arbitres.find { modif.type in it.ordres }?.let { runCatching { it.trancher(this, central, profil, appareil, modif) }; return true }
         !central && arbitres.any { modif.type in it.proteges }
     }
 
@@ -213,7 +215,7 @@ class Central(
             }
             val reception = Reception(fichiers)
             while (true) when (val m = canal.lire().also { client.vu = horloge() }) {
-                is Message.Envoi -> { if (!arbitrer(m.modif, central = false, client.profil) && etat.value[m.modif.cle]?.visiblePar(client.profil) != false) appliquer(m.modif); client.file.add(Message.Recu(m.modif.op)) }
+                is Message.Envoi -> { if (!arbitrer(m.modif, central = false, client.profil, client.appareil) && etat.value[m.modif.cle]?.visiblePar(client.profil) != false) appliquer(m.modif); client.file.add(Message.Recu(m.modif.op)) }
                 is Message.Piece -> reception.recevoir(m)?.let { client.file.add(Message.FichierRecu(it)); distribuer(it) }
                 // L'écran central inscrit lui-même l'origine : un appareil ne peut pas se faire passer pour un autre.
                 is Message.Direct -> relayer(m.copy(de = client.appareil))
@@ -250,8 +252,8 @@ class Central(
     companion object {
         const val PORT = 47810
         const val ID = "central"
-        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. 5 : bataille navale arbitrée. 6 : territoires et bombe. 7 : alarme. 8 : Chessy Zombies. 9 : ses talents. 10 : ses expéditions et Mme Picazombie. 11 : mises à jour de l'application. 12 : combats à plusieurs et bourse commune de Chessy Zombies. */
-        internal const val VERSION = 12
+        /** 2 : photos et sons. 3 : passages directs, pour les appels. 4 : données privées. 5 : bataille navale arbitrée. 6 : territoires et bombe. 7 : alarme. 8 : Chessy Zombies. 9 : ses talents. 10 : ses expéditions et Mme Picazombie. 11 : mises à jour de l'application. 12 : combats à plusieurs et bourse commune de Chessy Zombies. 13 : serrure. */
+        internal const val VERSION = 13
         const val DUREE_CODE = 10 * 60_000L
         internal const val SILENCE = 130_000
         private const val RYTHME = 50L

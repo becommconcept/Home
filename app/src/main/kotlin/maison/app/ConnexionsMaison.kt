@@ -104,7 +104,7 @@ private fun Essai(resultat: List<String>?, attente: Boolean, essayer: () -> Unit
 
 /** Le compte est accepté, mais l'appareil n'a pas pu être lu : la raison et un nouvel essai. */
 @Composable
-private fun LectureImpossible(e: EtatConnexion, relire: () -> Unit) {
+internal fun LectureImpossible(e: EtatConnexion, relire: () -> Unit) {
     val raison = e.probleme ?: return
     Corps("Lecture impossible. $raison.")
     Bouton(if (e.attente) "Lecture en cours…" else "Réessayer la lecture", Modifier.fillMaxWidth(), fort = true, actif = !e.attente, clic = relire)

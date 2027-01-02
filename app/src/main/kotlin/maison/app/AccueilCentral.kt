@@ -50,7 +50,7 @@ object AccueilCentral {
     fun ordonner(modules: List<ModuleApp>) = modules.sortedBy { m -> TUILES.indexOfFirst { it.first == m } }
 
     /** Problèmes des robots et de la tondeuse. Ceux des autres appareils ne préviennent que les téléphones. */
-    fun alertes(x: Contexte): List<Doc> = (ServiceRobot.tous(x.docs).map { it.id } + ServiceTondeuse.ID).let { ids -> Alertes.actives(x.docs).filter { a -> ids.any { a.id == it || a.id == "$it$PANNE" } } }
+    fun alertes(x: Contexte): List<Doc> = (ServiceRobot.tous(x.docs).map { it.id } + ServiceTondeuse.ID).let { ids -> Alertes.visibles(x.docs, x.maintenant).filter { a -> ids.any { a.id == it || a.id == "$it$PANNE" } } }
 
     /** Celles qui n'ont pas déjà leur tuile. */
     fun bandeaux(x: Contexte) = alertes(x).filter { !it.id.endsWith(PANNE) }

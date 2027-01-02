@@ -36,6 +36,7 @@ import maison.jeux.commun.Etape
 import maison.jeux.commun.Seance
 import maison.jeux.commun.Votes
 import maison.regles.Alertes
+import maison.regles.Pauses
 import maison.regles.Arrivees
 import maison.regles.Conversation
 import maison.regles.Echecs
@@ -158,11 +159,12 @@ class Avis(private val app: Maison, private val horloge: () -> Long = System::cu
         val attente = if (rappels) Taches.aFaire(x.docs, x.aujourdhui, x.minutes, moi) else emptyList()
         rappeler(x, attente, r, maintenant, zone)
         val annonce = (if (rappels) Taches.plusTard(x.docs, x.aujourdhui, x.minutes, moi).minOrNull() else null)?.let { x.aujourdhui.atTime(it / 60, it % 60).atZone(zone).toInstant().toEpochMilli() }
-        programmer(attente.isNotEmpty(), listOfNotNull(annonce, coffre).minOrNull(), r, maintenant)
+        programmer(attente.isNotEmpty(), listOfNotNull(annonce, coffre, Pauses.prochaine(x.docs, maintenant)).minOrNull(), r, maintenant)
     }
 
     private fun alerter(x: Contexte, r: ReglageAvis, maintenant: Long, zone: ZoneId) {
-        val actives = Alertes.actives(x.docs)
+        // En pause, une alerte est comme oubliée : toujours présente à la fin, elle prévient de nouveau.
+        val actives = Alertes.visibles(x.docs, maintenant)
         val nouvelles = suiviAlertes.nouveaux(actives)
         suiviAlertes = suiviAlertes.signaler(actives)
         prefs.edit().putString("alertes", json.encodeToString(suiviAlertes)).apply()

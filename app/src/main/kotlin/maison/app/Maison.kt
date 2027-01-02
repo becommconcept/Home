@@ -26,6 +26,7 @@ import maison.regles.Agendas
 import maison.regles.ArbitreAlarme
 import maison.regles.ArbitreMisesAJour
 import maison.regles.ArbitreNaval
+import maison.regles.ArbitreSerrure
 import maison.regles.Distance
 import maison.regles.MotDePasse
 import maison.regles.Naval
@@ -155,7 +156,7 @@ class Maison : Application() {
     }
 
     private fun demarrerCentral() {
-        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval(), ArbitreSalle(Territoires), ArbitreSalle(Bombe), ArbitreAlarme(), ArbitreChessy(), ArbitreMisesAJour(), ArbitreScores(listOf(Naval, Territoires, Bombe))))
+        val n = Central(dossierCentral, arbitres = listOf(ArbitreNaval(), ArbitreSalle(Territoires), ArbitreSalle(Bombe), ArbitreAlarme(), ArbitreSerrure(), ArbitreChessy(), ArbitreMisesAJour(), ArbitreScores(listOf(Naval, Territoires, Bombe))))
         _noeud.value = n
         minuterie.suivre(n)
         chronometrer(n)

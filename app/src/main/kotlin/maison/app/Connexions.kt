@@ -30,6 +30,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -41,6 +43,8 @@ import kotlinx.coroutines.flow.first
 import maison.regles.Taches
 import maison.regles.Alarme
 import maison.regles.Conversation
+import maison.regles.PhaseSerrure
+import maison.regles.Serrure
 import maison.services.Actualites
 import maison.services.Autorisation
 import maison.services.Bmw
@@ -62,7 +66,9 @@ import maison.services.ServiceConges
 import maison.services.ServiceMeteo
 import maison.services.ServiceOhme
 import maison.services.ServiceRobot
+import maison.services.ServiceSerrure
 import maison.services.ServiceTondeuse
+import maison.services.Welock
 import maison.services.Stiga
 import maison.services.retirerAncienWifi
 import maison.socle.Central
@@ -122,6 +128,8 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
     val stigaPossible get() = stiga.stiga.possible
     val raccordOhme = Raccord(ohme, { ohme.ohme.relie }, "Ohme ne répond pas. Réessayez dans quelques minutes.", { a, m -> ohme.ohme.relier(a, m) }, { ohme.ohme.motDePasseParMail(it) }) { ohme.ohme.oublier(); ohme.retirer() }
     val raccordStiga = Raccord(stiga, { stiga.stiga.relie }, "Stiga ne répond pas. Réessayez dans quelques minutes.", { a, m -> stiga.stiga.relier(a, m) }, { stiga.stiga.motDePasseParMail(it) }, { stiga.stiga.essayer() }, stiga::oublier)
+    private val serrure = ServiceSerrure(central, Welock(coffre, InternetDirect, BluetoothAndroid(app)))
+    val raccordSerrure = Raccord(serrure, { serrure.welock.relie }, "WELOCK ne répond pas. Réessayez dans quelques minutes.", { a, m -> serrure.welock.relier(a, m) }, defaire = serrure::oublier)
     private val meteo = ServiceMeteo(central, Meteo(InternetDirect))
     private val conges = ServiceConges(central, CalendrierScolaire(InternetDirect))
     private val actualites = ServiceActualites(central, Actualites(InternetDirect))
@@ -133,9 +141,11 @@ class Connexions(app: Maison, private val central: Central, coffre: Coffre = Cof
         suivre(Mutex()) { meteo.tour() }
         suivre(Mutex()) { conges.tour() }
         suivre(Mutex()) { actualites.tour() }
-        raccordOhme.demarrer(); raccordStiga.demarrer()
+        raccordOhme.demarrer(); raccordStiga.demarrer(); raccordSerrure.demarrer()
+        // Une lecture lente ne doit pas retarder une ouverture.
+        portee.launch { central.docs.map { Serrure.etat(it) }.distinctUntilChanged().filter { it.phase == PhaseSerrure.DEMANDEE }.collect { runCatching { serrure.servir() } } }
         portee.launch { verrouRobots.withLock { suivreRobots() } }
-        portee.launch { while (isActive) { runCatching { System.currentTimeMillis().let { Conversation.purger(central, it); Alarme.purger(central, it); java.time.LocalDate.now().let { j -> Taches.desEnfants(central, j); Taches.entretenir(central, j) }; central.fichiers.nettoyer(central.docs.value.values, it) } }; delay(3_600_000) } }
+        portee.launch { while (isActive) { runCatching { System.currentTimeMillis().let { Conversation.purger(central, it); Alarme.purger(central, it); Serrure.purger(central, it); java.time.LocalDate.now().let { j -> Taches.desEnfants(central, j); Taches.entretenir(central, j) }; central.fichiers.nettoyer(central.docs.value.values, it) } }; delay(3_600_000) } }
     }
 
     private fun suivre(verrou: Mutex, tour: () -> Unit) = portee.launch {

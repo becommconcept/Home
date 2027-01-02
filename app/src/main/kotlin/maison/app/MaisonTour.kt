@@ -171,6 +171,8 @@ data class Lieu(val x: Float, val y: Float, val haut: Float) {
         val TONDEUSE = Lieu(-95.8f, 91.1f, -31.2f)
         /** Borne de recharge, à gauche de la porte du garage. */
         val BORNE = Lieu(21.5f, 25.9f, -26.6f)
+        /** Porte de la véranda, côté terrasse. */
+        val VERANDA = Lieu(132f, -277f, 45f)
         private val FAITE = Lieu(174f, 26f, 128f) to Lieu(-105f, -271f, 128f)
 
         /** Le haut du toit se voit de tous les côtés : `nombre` places y sont réparties. */

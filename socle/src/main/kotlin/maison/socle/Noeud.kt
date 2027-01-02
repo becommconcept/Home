@@ -40,7 +40,7 @@ fun Noeud.supprimer(type: String, id: String) = modifier(Modif(nouvelId(), type,
 
 fun Map<Cle, Doc>.deType(type: String): List<Doc> = values.filter { it.type == type && !it.supprime }
 
-internal fun Any?.enJson(): JsonElement = when (this) {
+fun Any?.enJson(): JsonElement = when (this) {
     null -> JsonNull
     is JsonElement -> this
     is Boolean -> JsonPrimitive(this)

@@ -29,6 +29,7 @@ import maison.app.modules.PhotosApp
 import maison.app.modules.PresenceApp
 import maison.app.modules.RechargeApp
 import maison.app.modules.RobotsApp
+import maison.app.modules.SerrureApp
 import maison.app.modules.TableauApp
 import maison.app.modules.TachesApp
 import maison.app.modules.TondeuseApp
@@ -104,7 +105,7 @@ interface ModuleApp {
     @Composable fun Ecran(x: Contexte)
 }
 
-val MODULES: List<ModuleApp> = listOf(AlarmeApp, MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, MiroirApp, TableauApp, PhotosApp, NavalApp, TerritoiresApp, BombeApp, EchecsApp, ChessyApp)
+val MODULES: List<ModuleApp> = listOf(AlarmeApp, MeteoApp, MessagesApp, AppelsApp, MenuApp, MinuteursApp, AgendaApp, AnniversairesApp, PresenceApp, ArriveesApp, ActivitesApp, CoursesApp, TachesApp, NotesApp, RobotsApp, TondeuseApp, SerrureApp, RechargeApp, VoitureApp, WifiApp, MusiqueApp, FilmsApp, MiroirApp, TableauApp, PhotosApp, NavalApp, TerritoiresApp, BombeApp, EchecsApp, ChessyApp)
 /**
  * Sous-section d'un onglet : tous ses modules sont sur une même page.
  * `page` : identifiant d'une page propre à la rubrique, d'où chaque module s'ouvre seul. Aucun module ne doit porter ce nom.
@@ -113,7 +114,7 @@ class Rubrique(val nom: String, val onglet: Onglet, vararg val modules: ModuleAp
 
 /** Dans l'ordre du sous-menu. Un module coupé disparaît de sa rubrique ; une rubrique vide n'est pas montrée. */
 val RUBRIQUES = listOf(
-    Rubrique("Appareils", Onglet.MAISON, RobotsApp, TondeuseApp),
+    Rubrique("Appareils", Onglet.MAISON, RobotsApp, TondeuseApp, SerrureApp),
     Rubrique("Voiture", Onglet.MAISON, VoitureApp, RechargeApp),
     Rubrique("Météo", Onglet.MAISON, MeteoApp),
     Rubrique("Alarme, Wi-Fi", Onglet.MAISON, AlarmeApp, WifiApp),
